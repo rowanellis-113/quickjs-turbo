@@ -86,9 +86,10 @@ docker run --rm -p 127.0.0.1:9229:9229 -v "\${PWD}:/work" \\
     label: "CMake",
     lang: "cmake",
     filename: "CMakeLists.txt",
-    code: `# Vendor directly or link a prebuilt SDK
-add_subdirectory(vendor/quickjs-turbo/vm)
-# find_package(quickjs-turbo CONFIG REQUIRED)
+    code: `# Set CMAKE_PREFIX_PATH to the unpacked SDK.
+find_package(quickjs-turbo CONFIG REQUIRED)
+# For vendored sources, replace find_package with
+# add_subdirectory(vendor/quickjs-turbo/vm)
 
 target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)`,
   },
@@ -110,17 +111,25 @@ cmake --build build/release --parallel
     lang: "c",
     filename: "embed.c",
     code: `#include "quickjs.h"
-#include "quickjs-turbo.h"
 
-void init_worker(void) {
-    QJSTurboOptions opts;
-    QJS_TurboOptionsInit(&opts);
-    opts.own_bytecode_tail = QJS_TURBO_OFF; /* zero tail copy */
-    opts.property_ic_warmup = 16;           /* lazy IC warmup */
-    QJS_SetTurboDefaults(&opts);
-
+int main(void) {
     JSRuntime *rt = JS_NewRuntime();
-    JS_PurgePropertyIC(rt);                 /* reclaim idle slabs */
+    if (!rt)
+        return 1;
+    JS_SetMemoryLimit(rt, 16 * 1024 * 1024);
+
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        JS_FreeRuntime(rt);
+        return 1;
+    }
+    const char src[] = "6 * 7";
+    JSValue result = JS_Eval(ctx, src, sizeof(src) - 1, "app.js", JS_EVAL_TYPE_GLOBAL);
+    int failed = JS_IsException(result);
+    JS_FreeValue(ctx, result);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return failed;
 }`,
   },
   {
@@ -172,8 +181,8 @@ let selectedRwCategory = "all";
 let rwSearch = "";
 let rwSort = "vs_ng";
 let selectedVersionIdx = 0;
-let selectedQs = "docker";
-let selectedHeroCmd = "docker";
+let selectedQs = "cmake";
+let selectedHeroCmd = "sdk";
 let selectedSdkTarget = "linux-x86_64";
 let LIVE_RELEASE = null;
 
@@ -198,45 +207,76 @@ function updateThemeButton() {
 }
 
 function renderPeerSummary() {
-  const measurements = (id) =>
-    Object.fromEntries(
-      DATA.heroMetrics
-        .find((m) => m.id === id)
-        .engines.map((e) => [e.id, e.value]),
+  const metric = (id) => DATA.heroMetrics.find((m) => m.id === id).engines;
+  const scores = metric("v8v7");
+  const rss = new Map(metric("rss").map((e) => [e.id, e.value]));
+  const times = new Map(metric("js17").map((e) => [e.id, e.value]));
+  const turbo = scores.find((e) => e.id === "turbo");
+  const peers = scores.filter((e) => e !== turbo);
+  const names = {
+    node: "Node.js --jitless",
+    ng: "QuickJS-NG",
+    bellard: "Bellard QuickJS",
+    turbo: "QuickJS-Turbo",
+  };
+  const points = (n) => n.toLocaleString("en-US", {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+  });
+  const xMax = Math.ceil(Math.max(...rss.values()) / 100) * 100;
+  const yMax = Math.ceil(Math.max(...scores.map((e) => e.value)) / 1000) * 1000;
+  const ticks = (limit, count, axis) =>
+    Array.from({ length: count + 1 }, (_, i) =>
+      `<span class="tick tick-${axis}" style="--pos:${100 * i / count}%">${limit * i / count}</span>`
+    ).join("");
+
+  document.getElementById("comparison-build").textContent =
+    `${DATA.benchmarkCohort} · ${DATA.executionMode} · Linux x86-64`;
+  const select = document.getElementById("peer-select");
+  select.innerHTML = peers.map((e) =>
+    `<option value="${e.id}">${escapeHtml(e.label)}</option>`
+  ).join("");
+
+  const plot = document.getElementById("plot");
+  plot.innerHTML = ticks(xMax, 5, "x") + ticks(yMax, 6, "y") +
+    scores.map(({ id, value, label }) => {
+      const desc = escapeHtml(`${label}, ${points(value)} points, ${rss.get(id).toFixed(1)} MiB`);
+      const tag = id === "turbo" ? "span" : "button";
+      const attrs = id === "turbo" ? 'role="img"' : `type="button" data-engine="${id}"`;
+      return `<${tag} ${attrs} class="dot dot-${id}" title="${desc}" aria-label="${desc}"
+        style="left:${100 * rss.get(id) / xMax}%; bottom:${100 * value / yMax}%">
+        <span>${names[id]}</span>
+      </${tag}>`;
+    }).join("");
+
+  const buttons = plot.querySelectorAll("button");
+  function compare(id) {
+    select.value = id;
+    buttons.forEach((btn) =>
+      btn.setAttribute("aria-pressed", String(btn.dataset.engine === id))
     );
-  const scores = measurements("v8v7");
-  const micro = measurements("micro56");
-  const rss = measurements("rss");
-
-  document.getElementById("kpi-node-v8").textContent =
-    ((100 * scores.turbo) / scores.node).toFixed(1) + "%";
-  document.getElementById("kpi-node-scores").textContent =
-    `${scores.turbo.toLocaleString("en-US", { maximumFractionDigits: 1 })} vs ${scores.node.toLocaleString("en-US", { maximumFractionDigits: 1 })} pts`;
-
-  document.getElementById("kpi-node-micro").textContent =
-    (micro.node / micro.turbo).toFixed(2) + "×";
-  document.getElementById("kpi-node-micro-sub").textContent =
-    `${micro.turbo.toFixed(2)} vs ${micro.node.toFixed(2)} ns/op`;
-
-  document.getElementById("kpi-turbo-rss").textContent =
-    rss.turbo.toFixed(1) + " MiB";
-  document.getElementById("kpi-node-rss").textContent =
-    `Node used ${(rss.node / rss.turbo).toFixed(1)}× as much`;
-
-  const cm = DATA.compilerMemory;
-  if (cm && cm.bundles.length) {
-    const pcts = cm.bundles.map((b) => Math.abs(b.deltaVsNgPct));
-    const hi = Math.max(...pcts).toFixed(0);
-    const cmNgShort = (cm.upstreamVersion || "0.17.0")
-      .split(".")
-      .slice(0, 2)
-      .join(".");
-    document.getElementById("kpi-compile-heap").textContent = `−${hi}%`;
-    document.getElementById("kpi-compile-sub").textContent =
-      `Archive · ${cm.receipt.split("/").at(-2)} vs NG ${cmNgShort}`;
-  } else {
-    document.getElementById("kpi-compile-heap").textContent = "0 RWX";
+    const peer = peers.find((e) => e.id === id);
+    const ratio = turbo.value / peer.value;
+    const delta = rss.get("turbo") - rss.get(id);
+    const time = times.get("turbo");
+    const otherTime = times.get(id);
+    document.getElementById("peer-summary").innerHTML = `
+      <div class="pair">
+        <strong>${ratio.toFixed(2)}×</strong>
+        <div>V8-v7 score<span>${points(turbo.value)} vs ${points(peer.value)}</span></div>
+      </div>
+      <div class="pair">
+        <strong>${delta < 0 ? "−" : "+"}${Math.abs(100 * delta / rss.get(id)).toFixed(1)}%</strong>
+        <div>Peak RSS<span>${rss.get("turbo").toFixed(1)} vs ${rss.get(id).toFixed(1)} MiB</span></div>
+      </div>
+      <p>JetStream-17 took <b>${time.toFixed(2)} ms</b> on Turbo and
+        ${otherTime.toFixed(2)} ms on ${names[id]}.</p>`;
   }
+
+  buttons.forEach((btn) =>
+    btn.addEventListener("click", () => compare(btn.dataset.engine))
+  );
+  select.addEventListener("change", () => compare(select.value));
+  compare("node");
 }
 
 function renderHero() {
@@ -1653,20 +1693,6 @@ async function init() {
   });
   renderHistory();
   new ResizeObserver(renderHistoryChart).observe(chart);
-
-  const linux = DATA.platforms["linux-x86_64"];
-  const regexp = linux.v8SubtestBars.find((row) => row.name === "RegExp");
-  document.getElementById("feature-regexp").textContent =
-    `${linux.baselineLabel} · V8-v7 RegExp · ${(regexp.turbo / regexp.stock).toFixed(2)}× stock NG`;
-  const cmBundles = DATA.compilerMemory?.bundles || [];
-  if (cmBundles.length) {
-    const ngPcts = cmBundles.map((b) => Math.abs(b.deltaVsNgPct));
-    document.getElementById("feature-memory").textContent =
-      `${DATA.compilerMemory.receipt.split("/").at(-2)} · −${Math.min(...ngPcts).toFixed(1)}% to −${Math.max(...ngPcts).toFixed(1)}% heap vs NG 0.17`;
-  } else {
-    document.getElementById("feature-memory").textContent =
-      `${linux.baselineLabel} · 0 RWX`;
-  }
 
   renderQuickStart();
   selectedSdkTarget = detectDefaultSdkTarget();
