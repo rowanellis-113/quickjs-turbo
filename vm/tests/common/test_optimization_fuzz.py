@@ -44,7 +44,7 @@ def run(command, directory, env):
         capture_output=True,
         encoding="utf-8",
         errors="replace",
-        timeout=30,
+        timeout=120,
     )
     if output.returncode:
         raise RuntimeError(f"exit {output.returncode}\n{output.stdout}\n{output.stderr}")

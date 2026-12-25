@@ -297,10 +297,36 @@ jobs:
           elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -E "aot-(tvm|tjit)-hybrid-gc$" \
+              -E "(aot-(tvm|tjit)-hybrid-gc|aot-unit-qbc-tbc-comprehensive)$" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
+            CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}" \
+              cmake -S vm -B build/host-qjsc-gc-stress -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DQJS_FRAME_BACKEND=PORTABLE \
+                -DQJS_ENABLE_TALARIA_AOT=ON \
+                -DQJS_BUILD_CLI=ON
+            cmake --build build/host-qjsc-gc-stress --parallel 4 --target qjsc
+            libc_args=()
+            if [[ -f "build/${{ matrix.slug }}/libqjs-libc.a" ]]; then
+              libc_args=(--libqjs-libc "$PWD/build/${{ matrix.slug }}/libqjs-libc.a")
+            else
+              libc_args=(--build-libc)
+            fi
+            python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+              --host-qjsc \
+              --qjsc "$PWD/build/host-qjsc-gc-stress/qjsc" \
+              --qjs "$PWD/build/${{ matrix.slug }}/qjs" \
+              --libqjs "$PWD/build/${{ matrix.slug }}/libqjs.a" \
+              "${libc_args[@]}" \
+              --cc "${{ matrix.cc }}" \
+              --cc-id GNU \
+              --system-name Linux \
+              --upstream-dir "$PWD" \
+              --vm-dir "$PWD/vm" \
+              --work-dir "$PWD/build/${{ matrix.slug }}/tests-qjsc-talaria-aot-comp" \
+              --case qbc-tbc-comprehensive
           else
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
