@@ -329,15 +329,15 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         break;
       case 0x1e: // SEQ_GET
         rd(2, a); rd(0, b);
-        wr(sub === 0 ? 0 : sub === 1 ? 1 : (sub === 2 || sub === 3) ? 4 : sub === 4 ? 3 : 2, dst);
+        wr(sub === 0 ? 0 : sub === 1 ? 1 : (sub === 2 || sub === 3) ? 4 : (sub === 4 || sub === 21) ? 3 : 2, dst);
         break;
       case 0x1f: { // SEQ_SET
-        const vbk = sub === 0 || sub === 5 ? 0 : sub === 1 ? 1 : sub === 3 ? 3 : sub === 4 ? 2 : 4;
+        const vbk = sub === 0 || sub === 5 || sub === 6 ? 0 : sub === 1 ? 1 : sub === 3 ? 3 : sub === 4 ? 2 : 4;
         rd(2, dst); rd(0, a); rd(vbk, b);
         break;
       }
       case 0x20: // STR_OP
-        if (sub === 0) { rd(3, a); rd(0, b); wr(0, dst); }
+        if (sub === 0 || sub === 21) { rd(3, a); rd(0, b); wr(0, dst); }
         else if (sub === 1 || sub === 2) { rd(3, a); rd(1, b); wr(0, dst); }
         else if (sub === 3) { rd(3, a); rd(1, b); wr(3, dst); }
         else if (sub === 4 || sub === 14 || sub === 16) { rd(0, a); wr(3, dst); }
@@ -347,6 +347,7 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         else if (sub === 13) { rd(3, a); rd(0, b); wr(3, dst); }
         else if (sub === 18) { rd(0, a); rd(0, b); wr(3, dst); }
         else if (sub === 19) { rd(1, a); rd(0, b); wr(3, dst); }
+        else if (sub === 20) { rd(2, a); rd(3, b); wr(3, dst); }
         else if (sub === 6 || sub === 7) {
           rd(3, a); rd(1, b);
           if (extU16[0] !== 0) rd(1, extU16[1]);
@@ -837,16 +838,16 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         break;
       case 0x1e: // SEQ_GET
         ins.a = finalMaps[2][ins.a]; ins.b = finalMaps[0][ins.b];
-        ins.dst = finalMaps[ins.sub === 0 ? 0 : ins.sub === 1 ? 1 : (ins.sub === 2 || ins.sub === 3) ? 4 : ins.sub === 4 ? 3 : 2][ins.dst];
+        ins.dst = finalMaps[ins.sub === 0 ? 0 : ins.sub === 1 ? 1 : (ins.sub === 2 || ins.sub === 3) ? 4 : (ins.sub === 4 || ins.sub === 21) ? 3 : 2][ins.dst];
         break;
       case 0x1f: { // SEQ_SET
-        const vbk = ins.sub === 0 || ins.sub === 5 ? 0 : ins.sub === 1 ? 1 : ins.sub === 3 ? 3 : ins.sub === 4 ? 2 : 4;
+        const vbk = ins.sub === 0 || ins.sub === 5 || ins.sub === 6 ? 0 : ins.sub === 1 ? 1 : ins.sub === 3 ? 3 : ins.sub === 4 ? 2 : 4;
         ins.dst = finalMaps[2][ins.dst]; ins.a = finalMaps[0][ins.a];
         ins.b = finalMaps[vbk][ins.b];
         break;
       }
       case 0x20: // STR_OP
-        if (ins.sub === 0) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[0][ins.dst]; }
+        if (ins.sub === 0 || ins.sub === 21) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[0][ins.dst]; }
         else if (ins.sub === 1 || ins.sub === 2) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[1][ins.b]; ins.dst = finalMaps[0][ins.dst]; }
         else if (ins.sub === 3) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[1][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 4 || ins.sub === 14 || ins.sub === 16) { ins.a = finalMaps[0][ins.a]; ins.dst = finalMaps[3][ins.dst]; }
@@ -856,6 +857,7 @@ function optimizeWorkerRegisters(cw, allWorkers) {
         else if (ins.sub === 13) { ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 18) { ins.a = finalMaps[0][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 19) { ins.a = finalMaps[1][ins.a]; ins.b = finalMaps[0][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
+        else if (ins.sub === 20) { ins.a = finalMaps[2][ins.a]; ins.b = finalMaps[3][ins.b]; ins.dst = finalMaps[3][ins.dst]; }
         else if (ins.sub === 6 || ins.sub === 7) {
           ins.a = finalMaps[3][ins.a]; ins.b = finalMaps[1][ins.b];
           if (ins.extU16[0] !== 0) ins.extU16[1] = finalMaps[1][ins.extU16[1]];
@@ -1054,18 +1056,19 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
     workerMetaList.push({ rw, sroaMap });
   }
 
-  // Ensure all default string literals in kernel shell params are in globalStrPool
-  for (const k of allKernels) {
-    const fn = k.bld.fn;
-    if (fn.blocks.length > 0) {
-      for (const ins of fn.blocks[0].instrs) {
-        if (!ins.dead && ins.op === "Param" && ins.extra.hasConstDefault && typeof ins.extra.defaultConst === "string") {
-          const dc = ins.extra.defaultConst;
-          if (!globalStrPool.has(dc)) globalStrPool.set(dc, globalStrPool.size);
-        }
-      }
+  // Compact static string pool strictly to strings referenced by surviving workers/kernels
+  const oldIdToStr = new Map();
+  for (const [sVal, sId] of globalStrPool.entries()) oldIdToStr.set(sId, sVal);
+  const liveStrPool = new Map();
+  const internLiveStr = (sVal) => {
+    let id = liveStrPool.get(sVal);
+    if (id === undefined) {
+      id = liveStrPool.size;
+      liveStrPool.set(sVal, id);
     }
-  }
+    return id;
+  };
+  const internOldStrId = (oldId) => internLiveStr(oldIdToStr.get(oldId) ?? "");
 
   const atomList = ["length", ...[...atomSet].filter((a) => a !== "length").sort()];
   const atomToIdx = new Map();
@@ -1292,7 +1295,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
         return;
       }
       if (dTy === TypeKind.PLAIN_OBJ && sTy === TBC_NULL_TYPE) {
-        emitInst(TBC_OP.CONST_SPECIAL, 0, dstReg, 0, 0);
+        emitInst(TBC_OP.CONST_SPECIAL, fn.instrById.get(srcVid)?.extra?.isUndef ? 1 : 0, dstReg, 0, 0);
         return;
       }
       if (dTy === TBC_STR_TYPE && sTy === TBC_NULL_TYPE) {
@@ -1388,17 +1391,6 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
         const dst = valSlot.get(ins.id) ?? 0;
         switch (ins.op) {
           case "Param":
-            if (ins.type === TBC_SEQ_TYPE && !fn.hasCallSelf && b.id === fn.blocks[0].id && !fn.boxedElemSeqs?.has(ins.id)) {
-              // Null-guard sequence param at entry
-              const okTmp = allocSlot(TBC_TY.I32);
-              emitInst(TBC_OP.TO_BOOL, 3, okTmp, dst, 0);
-              const brPc = curPc();
-              emitInst(TBC_OP.BRANCH, 0, okTmp, 0, 0);
-              const deoptPc = curPc();
-              emitInst(TBC_OP.DEOPT, 0, 0, 0, 0);
-              const contPc = curPc();
-              branchPatches.push({ wordPc: brPc, trueTarget: { kind: "pc", pc: contPc }, falseTarget: { kind: "pc", pc: deoptPc } });
-            }
             break;
           case "AssertStdIter":
             if (ins.args.length === 0) emitInst(TBC_OP.ASSERT_STD_ITER, 0, 0, 0, 0);
@@ -1424,20 +1416,20 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             emitConstI32To(dst, ins.extra.cid | 0, true);
             break;
           case "ConstStr":
-            emitInst(TBC_OP.CONST_STR, 0, dst, ins.extra.strId, 0);
+            emitInst(TBC_OP.CONST_STR, 0, dst, internOldStrId(ins.extra.strId), 0);
             break;
           case "TypeOf": {
             const aTy = fn.instrById.get(ins.args[0])?.type;
             const tIds = c2cTargetMap.typeofStrIds;
-            if (aTy === TypeKind.INT32 || aTy === TypeKind.FLOAT64) emitInst(TBC_OP.CONST_STR, 0, dst, tIds.number, 0);
-            else if (aTy === TypeKind.BOOL) emitInst(TBC_OP.CONST_STR, 0, dst, tIds.boolean, 0);
-            else if (aTy === TBC_NULL_TYPE) emitInst(TBC_OP.CONST_STR, 0, dst, tIds.object, 0);
+            if (aTy === TypeKind.INT32 || aTy === TypeKind.FLOAT64) emitInst(TBC_OP.CONST_STR, 0, dst, internOldStrId(tIds.number), 0);
+            else if (aTy === TypeKind.BOOL) emitInst(TBC_OP.CONST_STR, 0, dst, internOldStrId(tIds.boolean), 0);
+            else if (aTy === TBC_NULL_TYPE) emitInst(TBC_OP.CONST_STR, 0, dst, internOldStrId(tIds.object), 0);
             else if (aTy === TBC_STR_TYPE) {
-              emitInst(TBC_OP.PRED, 6, dst, valSlot.get(ins.args[0]), tIds.string);
-              emitExt4(tIds.object, 0, 0, 0);
+              emitInst(TBC_OP.PRED, 6, dst, valSlot.get(ins.args[0]), internOldStrId(tIds.string));
+              emitExt4(internOldStrId(tIds.object), 0, 0, 0);
             } else {
-              emitInst(TBC_OP.PRED, 7, dst, valSlot.get(ins.args[0]), tIds.function);
-              emitExt4(tIds.object, tIds.undefined, 0, 0);
+              emitInst(TBC_OP.PRED, 7, dst, valSlot.get(ins.args[0]), internOldStrId(tIds.function));
+              emitExt4(internOldStrId(tIds.object), internOldStrId(tIds.undefined), 0, 0);
             }
             break;
           }
@@ -1653,6 +1645,8 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
               } else {
                 emitInst(TBC_OP.CMP_REF, isEq ? 12 : 13, dst, valSlot.get(ins.args[0]), valSlot.get(ins.args[1]));
               }
+            } else if (lTy === TBC_BOXED_ELEM && rTy === TBC_BOXED_ELEM && (ins.extra.op === "===" || ins.extra.op === "!==")) {
+              emitInst(TBC_OP.CMP_REF, isEq ? 18 : 19, dst, valSlot.get(ins.args[0]), valSlot.get(ins.args[1]));
             } else if ((lTy === TBC_BOXED_ELEM && rTy === TBC_NULL_TYPE) || (rTy === TBC_BOXED_ELEM && lTy === TBC_NULL_TYPE)) {
               const isStrict = ins.extra.op === "===" || ins.extra.op === "!==";
               const nIns = lTy === TBC_NULL_TYPE ? lIns : rIns;
@@ -1683,7 +1677,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             const strReg = valSlot.get(ins.args[0]);
             const idxIns = fn.instrById.get(ins.args[1]);
             if (idxIns?.type === TypeKind.INT32) {
-              emitInst(TBC_OP.STR_OP, 0, dst, strReg, valSlot.get(ins.args[1]));
+              emitInst(TBC_OP.STR_OP, ins.extra._oobNeg1 ? 21 : 0, dst, strReg, valSlot.get(ins.args[1]));
             } else {
               emitInst(TBC_OP.STR_OP, 1, dst, strReg, ensureF64(ins.args[1]));
             }
@@ -1709,6 +1703,10 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             } else {
               emitInst(TBC_OP.STR_OP, 19, dst, ensureF64(ins.args[0]), radReg);
             }
+            break;
+          }
+          case "StrJoin": {
+            emitInst(TBC_OP.STR_OP, 20, dst, valSlot.get(ins.args[0]) ?? 0, valSlot.get(ins.args[1]) ?? 0);
             break;
           }
           case "StrSlice":
@@ -1743,7 +1741,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             let sub = 1; // f64
             if (ins.type === TBC_BOXED_ELEM) sub = 3;
             else if (ins.type === TypeKind.PLAIN_OBJ) sub = 2;
-            else if (ins.type === TBC_STR_TYPE) sub = 4;
+            else if (ins.type === TBC_STR_TYPE) sub = ins.extra._coercePrimStr ? 21 : 4;
             else if (ins.type === TBC_SEQ_TYPE) {
               const isRo = fn.writtenSeqs.has(ins.id) ? 0 : 1;
               const reqIter = fn.stdIterSeqs.has(ins.id) ? 1 : 0;
@@ -1757,6 +1755,10 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
           case "SetElem": {
             const seqReg = valSlot.get(ins.args[0]);
             const idxReg = ensureExactIdxI32(ins.args[1]);
+            if (ins.extra.isPop) {
+              emitInst(TBC_OP.SEQ_SET, 6, seqReg, idxReg, idxReg);
+              break;
+            }
             const valIns = fn.instrById.get(ins.args[2]);
             const vTy = valIns?.type;
             if (vTy === TBC_BOXED_ELEM || vTy === TypeKind.PLAIN_OBJ || vTy === TBC_NULL_TYPE) {
@@ -1794,6 +1796,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             }
             if (ins.extra.mustExist) seqFlags |= 0x8000;
             if (ins.extra.ownOnly) seqFlags |= 0x4000;
+            if (ins.extra._coercePrimStr) seqFlags |= 0x2000;
             emitInst(TBC_OP.GET_PROP, dstTbc, dst, valSlot.get(objId), atomIdx);
             emitExt4(picIdx, seqFlags, 0, 0);
             break;
@@ -1846,7 +1849,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             const mAtomIdx = ins.extra.method ? atomToIdx.get(ins.extra.method) : 0xffff;
             const pic1 = picCounter++;
             const pic2 = picCounter++;
-            emitInst(TBC_OP.GUARD_PROTO, 0, recvReg, ctorReg, mAtomIdx);
+            emitInst(TBC_OP.GUARD_PROTO, ins.extra.isProtoGetter ? 1 : 0, recvReg, ctorReg, mAtomIdx);
             emitExt4(pic1, pic2, 0, 0);
             break;
           }
@@ -1927,6 +1930,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
               const isBox = fn.boxedElemSeqs?.has(ins.id) ? 1 : 0;
               dfl = isRo | (reqIter << 1) | (snap << 2) | (isBox << 3);
             }
+            if (ins.extra._coercePrimStr) dfl |= 0x2000;
             emitInst(TBC_OP.DYN_PROP, dstTbc, dst, valSlot.get(objId) ?? 0, valSlot.get(keyId) ?? 0);
             emitExt4(picIdx, keyTbc, dfl, 0);
             break;
@@ -2148,7 +2152,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
             }
           } else if (typeof dc === "string") {
             defKind = 3;
-            defVal = globalStrPool.get(dc) ?? 0;
+            defVal = internLiveStr(dc);
           }
         }
       }
@@ -2177,7 +2181,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
       workerIdx: uidToWorkerIdx.get(k.uid),
       bodyWeight,
       entryWeight,
-      flags: (fn.hasCallComparator ? 1 : 0) | (bld.usesThis ? 2 : 0) | (k.isPassiveC2C ? 16 : 0),
+      flags: (fn.hasCallComparator ? 1 : 0) | (bld.usesThis ? 2 : 0) | (shellParams.some((sp) => sp.srcKind === 0 && (sp.unboxTy === 7 || sp.unboxTy === 8)) ? 4 : 0) | (k.isPassiveC2C ? 16 : 0),
       captures: k.captures || [],
       mutCapCount: mutCapTypes.length,
       mutCapSlots,
@@ -2205,7 +2209,7 @@ export function generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrP
   }
 
   // 5. Serialize entire TBC v1 binary blob
-  const sortedStrs = [...globalStrPool.entries()].sort((a, b) => a[1] - b[1]);
+  const sortedStrs = [...liveStrPool.entries()].sort((a, b) => a[1] - b[1]);
   const w = new BinWriter();
 
   // Header (32B)

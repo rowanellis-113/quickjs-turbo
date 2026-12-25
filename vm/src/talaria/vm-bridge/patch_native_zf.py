@@ -460,7 +460,22 @@ TLR_HIDDEN void JS_TalariaRegisterTableRT(JSRuntime *rt, const TlrZeroFrameTable
     tlr_spin_unlock(&g_tlr_rt_lock);
 } TLR_HIDDEN int JS_TalariaPollInterrupt(JSContext *ctx) {
     return (ctx && ctx->rt && ctx->rt->interrupt_handler) ? __js_poll_interrupts(ctx) : 0; }
-TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx->std_array_prototype) ? qjs_default_array_iter_ctx_ok(ctx, NULL) : 0;
+TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) {
+    if (unlikely(!ctx || !ctx->std_array_prototype)) return 0;
+    if (likely(qjs_default_array_iter_ctx_ok(ctx, NULL))) return 1;
+    if (JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY]) && JS_IsObject(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR])) {
+        JSObject *ap = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
+        JSObject *aip = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+        JSProperty *pr = NULL;
+        JSShapeProperty *ps = find_own_property(&pr, ap, JS_ATOM_Symbol_iterator);
+        if (ps && (ps->flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT)
+            JS_FreeValue(ctx, JS_GetProperty(ctx, ctx->class_proto[JS_CLASS_ARRAY], JS_ATOM_Symbol_iterator));
+        ps = find_own_property(&pr, aip, JS_ATOM_next);
+        if (ps && (ps->flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT)
+            JS_FreeValue(ctx, JS_GetProperty(ctx, ctx->class_proto[JS_CLASS_ARRAY_ITERATOR], JS_ATOM_next));
+        return qjs_default_array_iter_ctx_ok(ctx, NULL);
+    }
+    return 0;
 } TLR_HIDDEN JSValue JS_TalariaNewShapedObject(JSContext *ctx, JSValue *p_tmpl, int count, const JSAtom *atoms, const JSValue *values) {
     if (unlikely(!ctx || count < 0)) return JS_EXCEPTION;
     if (count == 0) return JS_NewObject(ctx);
@@ -698,10 +713,16 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
 #ifdef QJS_TALARIA_INLINE_BC
     uint8_t orig_fk = b->tlr_orig_fk; b->tlr_kernel_id = 0; b->tlr_deopt_cnt = 0; b->tlr_orig_fk = 0;
     JSRuntime *rt = ctx ? ctx->rt : (b->realm ? b->realm->rt : NULL); if (b->tjit_code && rt) {
-        TJitCode *jc = b->tjit_code; if (jc->entry == (uint8_t *)(uintptr_t)tlr_tjit_state_entry || (rt->tjit_rt && jc->entry == rt->tjit_rt->tlr_state_entry))
-            tjit_detach_and_retire_or_free_code(rt, b, jc, 0); }
+        TJitCode *jc = b->tjit_code; if (jc->entry == (uint8_t *)(uintptr_t)tlr_tjit_state_entry || (rt->tjit_rt && jc->entry == rt->tjit_rt->tlr_state_entry)) {
+            b->tjit_code = NULL;
+            if (rt->tjit_rt) { jc->disabled = 1u; tjit_sync_code_call_entries(rt->tjit_rt, jc); }
+            if (rt->tjit_rt) { jc->next_retired = rt->tjit_rt->retired_code_list; rt->tjit_rt->retired_code_list = jc; }
+            else free(jc);
+        } }
     FRAME_KIND(b) = orig_fk;
-    if (b->tjit_hotness != UINT32_MAX && b->tjit_hotness < 64u) b->tjit_hotness = 64u;
+    if (unlikely(!b->byte_code_buf && b->lazy_state && (ctx || b->realm)))
+        (void)qjs_lazy_materialize_func(ctx ? ctx : b->realm, b);
+    if (b->byte_code_buf && b->tjit_hotness != UINT32_MAX && b->tjit_hotness < 64u) b->tjit_hotness = 64u;
 #else
     (void)ctx; uint8_t orig_fk = 0;
 #ifndef QJS_TALARIA_FK_KERNEL
@@ -743,7 +764,7 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
         }
         g_tlr_tls_ctx = ctx;
     }
-    uint16_t ncap = (uint16_t)(desc->num_captures & 0x7FFFu);
+    uint16_t ncap = (uint16_t)(desc->num_captures & 0x3FFFu);
     if (ncap > 0 && tlr_atomic_load_u16(&desc->cap_map[0]) == 65535u) {
         for (int k = (int)ncap - 1; k >= 0; k--) {
             JSAtom ca = JS_NewAtom(ctx, desc->capture_names[k]); if (ca == JS_ATOM_NULL) return 0;
@@ -767,6 +788,11 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
     b->tlr_orig_fk = FRAME_KIND(b); b->tlr_deopt_cnt = 0;
     b->tlr_kernel_id = kid1; FRAME_KIND(b) = 0x80u;
     JSRuntime *rt = ctx->rt; TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
+    if (jrt && tjit_is_enabled_rt(rt) && (tbl->descs[kid1 - 1u].num_captures & 0x4000u) != 0u && !getenv("TALARIA_REQUIRE_HITS")) {
+        b->tlr_kernel_id = 0; FRAME_KIND(b) = b->tlr_orig_fk; b->tlr_orig_fk = 0;
+        tlr_stash_pending_kid(b, kid1);
+        return;
+    }
     if (jrt && tjit_is_enabled_rt(rt)) {
 #if defined(__aarch64__)
         (void)tjit_a64_ensure_direct_call_stub(jrt);
@@ -813,13 +839,17 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
 { if (unlikely(ctx->rt->interrupt_handler != NULL)) {
         if (__js_poll_interrupts(ctx)) { *out_ret = JS_EXCEPTION; return 1; } }
 #ifdef QJS_TALARIA_INLINE_BC
+    if (unlikely(!b->byte_code_buf && b->lazy_state && ctx->rt->tjit_rt != NULL))
+        (void)qjs_lazy_materialize_func(ctx, b);
+#endif
+#ifdef QJS_TALARIA_INLINE_BC
     uint16_t kid1 = b->tlr_kernel_id;
 #else
     uint16_t kid1 = tlr_bc_fast_kid(b);
 #endif
     const TlrZeroFrameTable *tbl = tlr_fast_rt_table(ctx->rt); if (likely(kid1 != 0 && tbl && (uint32_t)(kid1 - 1u) < tbl->count)) {
         const TlrZeroFrameDesc *desc = &tbl->descs[kid1 - 1u];
-        if (unlikely((g_tlr_tls_ctx != b->realm && tbl->ensure_ctx) || ((desc->num_captures & 0x7FFFu) > 0 && tlr_atomic_load_u16(&desc->cap_map[0]) == 65535u))) {
+        if (unlikely((g_tlr_tls_ctx != b->realm && tbl->ensure_ctx) || ((desc->num_captures & 0x3FFFu) > 0 && tlr_atomic_load_u16(&desc->cap_map[0]) == 65535u))) {
             if (!tlr_lazy_prepare_call(b->realm, b, tbl, desc)) { tlr_unbind_bytecode(ctx, b); goto fb_call; } }
         int rc = desc->fn(b->realm, b, func_obj, this_val, argc, (const JSValue *)argv, desc->cap_map, out_ret);
         if (likely(rc == 0)) return 0; if (rc == -2) { tlr_unbind_bytecode(ctx, b); return 0; }
@@ -872,7 +902,7 @@ TLR_HIDDEN TLR_HOT int tlr_tvm_bridge( JSFrameRegisterState *state, JSContext *c
 #endif
     const TlrZeroFrameTable *tbl = tlr_fast_rt_table(ctx->rt); if (likely(kid1 != 0 && tbl && (uint32_t)(kid1 - 1u) < tbl->count)) {
         const TlrZeroFrameDesc *desc = &tbl->descs[kid1 - 1u];
-        if (unlikely((g_tlr_tls_ctx != b->realm && tbl->ensure_ctx) || ((desc->num_captures & 0x7FFFu) > 0 && tlr_atomic_load_u16(&desc->cap_map[0]) == 65535u))) {
+        if (unlikely((g_tlr_tls_ctx != b->realm && tbl->ensure_ctx) || ((desc->num_captures & 0x3FFFu) > 0 && tlr_atomic_load_u16(&desc->cap_map[0]) == 65535u))) {
             if (!tlr_lazy_prepare_call(b->realm, b, tbl, desc)) { tlr_unbind_bytecode(ctx, b); goto tvm_fb; } }
         int rc = desc->fn(b->realm, b, fn, tval, argc, (const JSValue *)argv, desc->cap_map, &state->result);
         if (likely(rc == 0)) return 0; if (rc == -2) { tlr_unbind_bytecode(ctx, b); return 0; }

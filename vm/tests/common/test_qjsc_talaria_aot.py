@@ -678,7 +678,23 @@ console.log(hotHash("talaria_self_hosted_probe"));
                 f"Expected qbc_tbc aot_hits > 0 (JIT={jit_flag}), got {qres.stderr}"
             )
 
-    sh_tag = " shared_tlr_exports=8" if args.shared else ""
+    stats_qbc = case_dir / "stats_probe.qbc"
+    stats_res = subprocess.run(
+        target_cmd(
+            args,
+            [str(args.qjsc), "--aot", "--aot-stats", "-b", "-o", str(stats_qbc), str(js_small)],
+        ),
+        cwd=case_dir,
+        env=make_isolated_env(no_node_path, case_dir, args),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    if "[Talaria AOT Coverage & Bailout Report]" not in stats_res.stderr:
+        raise AssertionError(f"Expected --aot-stats report on stderr, got:\n{stats_res.stderr}")
+
+    sh_tag = " shared_zero_leaks=1" if args.shared else ""
     print(f"QJSC_TALARIA_AOT_SELF_HOSTED_CLI_PASS tbc_hits={qhits} e_hits={e_hits}{sh_tag}")
 
 

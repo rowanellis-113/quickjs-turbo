@@ -156,13 +156,37 @@ function isFnNode(n) {
 function walkAst(node, cb, parent = null) {
   if (!node || typeof node !== "object") return;
   cb(node, parent);
-  forEachAstChild(node, (ch) => walkAst(ch, cb, node));
+  const keys = getAstKeys(node);
+  for (let i = 0; i < keys.length; i++) {
+    const ch = node[keys[i]];
+    if (!ch) continue;
+    if (Array.isArray(ch)) {
+      for (let j = 0; j < ch.length; j++) {
+        const it = ch[j];
+        if (it && typeof it.type === "string") walkAst(it, cb, node);
+      }
+    } else if (typeof ch.type === "string") {
+      walkAst(ch, cb, node);
+    }
+  }
 }
 
 function walkBodyNoNestedFn(node, cb, parent = null) {
   if (!node || typeof node !== "object") return;
   cb(node, parent);
-  forEachAstChild(node, (ch) => { if (!isFnNode(ch)) walkBodyNoNestedFn(ch, cb, node); });
+  const keys = getAstKeys(node);
+  for (let i = 0; i < keys.length; i++) {
+    const ch = node[keys[i]];
+    if (!ch) continue;
+    if (Array.isArray(ch)) {
+      for (let j = 0; j < ch.length; j++) {
+        const it = ch[j];
+        if (it && typeof it.type === "string" && !isFnNode(it)) walkBodyNoNestedFn(it, cb, node);
+      }
+    } else if (typeof ch.type === "string" && !isFnNode(ch)) {
+      walkBodyNoNestedFn(ch, cb, node);
+    }
+  }
 }
 
 const SUPPORTED_MATH_1 = new Set([
@@ -195,20 +219,23 @@ function isSimpleDestructId(id, allowTbcComputed = false) {
   }
   return false;
 }
-const INLINE_HOF_NAMES = new Set(["forEach", "reduce", "every", "some"]);
+const INLINE_HOF_NAMES = new Set(["forEach", "reduce", "every", "some", "map", "filter", "find", "findIndex", "sort"]);
 
-function isRecognizedInlineHofCall(callNode) {
+function isRecognizedInlineHofCall(callNode, bundleOopInfo = null) {
   if (
     !callNode ||
     callNode.type !== "CallExpression" ||
     callNode.callee.type !== "MemberExpression" ||
     callNode.callee.computed ||
-    callNode.callee.property.type !== "Identifier"
+    callNode.callee.property.type !== "Identifier" ||
+    callNode.callee.object.type === "ThisExpression"
   ) {
     return false;
   }
   const m = callNode.callee.property.name;
   if (!INLINE_HOF_NAMES.has(m)) return false;
+  if ((m === "map" || m === "filter") && bundleOopInfo?.arraySubclasses?.size > 0) return false;
+  if (m === "sort" && (bundleOopInfo?.methodsByName?.has("sort") || bundleOopInfo?.kernelMethodRetTy?.has("sort"))) return false;
   if (m === "reduce") {
     if (callNode.arguments.length !== 2) return false;
     if (callNode.arguments[1].type === "SpreadElement") return false;
@@ -218,7 +245,12 @@ function isRecognizedInlineHofCall(callNode) {
   const cb = callNode.arguments[0];
   if (cb.type !== "ArrowFunctionExpression" && cb.type !== "FunctionExpression") return false;
   if (cb.async || cb.generator) return false;
-  if (cb.params.length < 1 || cb.params.length > 3) return false;
+  if (m === "sort") {
+    if (cb.params.length !== 2) return false;
+  } else {
+    const minP = m === "reduce" ? 1 : 0;
+    if (cb.params.length < minP || cb.params.length > 3) return false;
+  }
   for (const p of cb.params) {
     if (p.type !== "Identifier") return false;
   }
@@ -243,19 +275,6 @@ class UniversalSSABuilder {
     this.cmpCalleeVars = new Set();
     this.optUndefOnlyParams = new Set();
     this.nullableOptParams = new Set();
-    if (fnNode.body) {
-      const pSet = new Set(this.origParamNames);
-      const derefed = new Set();
-      const eqCmped = new Set();
-      walkBodyNoNestedFn(fnNode.body, (n) => {
-        if (n.type === "MemberExpression" && n.object.type === "Identifier" && pSet.has(n.object.name)) derefed.add(n.object.name);
-        if (n.type === "BinaryExpression" && ["==", "!=", "===", "!=="].includes(n.operator)) {
-          if (n.left.type === "Identifier" && pSet.has(n.left.name)) eqCmped.add(n.left.name);
-          if (n.right.type === "Identifier" && pSet.has(n.right.name)) eqCmped.add(n.right.name);
-        }
-      });
-      for (const pn of eqCmped) if (!derefed.has(pn)) this.nullableOptParams.add(pn);
-    }
     this.nullishGuardedAssignParams = new Set();
     this.nullishParamInfo = new Map();
     this.hasSelfCalls = false;
@@ -282,6 +301,8 @@ class UniversalSSABuilder {
     const params = [];
     this.paramDefaults = [];
     this.minArgs = fnNode.params.length;
+    this.paramDestructs = [];
+    this.localInlineHelpers = new Map();
     for (let pi = 0; pi < fnNode.params.length; pi++) {
       const p = fnNode.params[pi];
       if (p.type === "Identifier") {
@@ -293,6 +314,17 @@ class UniversalSSABuilder {
         params.push(p.left.name);
         this.paramDefaults.push(p.right);
         this.localDecls.add(p.left.name);
+      } else if (this.isTbcTarget && isSimpleDestructId(p, true)) {
+        const synName = `__dp_${pi}`;
+        params.push(synName);
+        this.paramDefaults.push(null);
+        this.localDecls.add(synName);
+        const bIds = p.type === "ObjectPattern" ? p.properties.map((pr) => pr.value) : p.elements.filter(Boolean);
+        for (const bi of bIds) {
+          bi._isPatternBind = true;
+          this.localDecls.add(bi.name);
+        }
+        this.paramDestructs.push({ synName, pattern: p });
       } else {
         this.abortedReason = "non-identifier param";
         break;
@@ -305,6 +337,8 @@ class UniversalSSABuilder {
     }
     if (fnNode.async || fnNode.generator) {
       this.abortedReason = "async/generator";
+    } else if (fnNode.body && fnNode.body.end - fnNode.body.start > 40000) {
+      this.abortedReason = "oversized fn";
     }
 
     this.origParamNames = params;
@@ -337,16 +371,131 @@ class UniversalSSABuilder {
 
   prescanBody(rootBody) {
     if (rootBody && rootBody.end - rootBody.start > 40000) { this.abortedReason = "oversized fn"; return; }
-    // Allow inline HOF callbacks inside rootBody without aborting!
+    // Allow inline HOF callbacks & non-escaping local helper functions inside rootBody without aborting!
     const allowedInlineCbs = new Set();
     let activeLabelStack = [];
     const isLoopAst = (nd) => nd && (nd.type === "WhileStatement" || nd.type === "DoWhileStatement" || nd.type === "ForStatement" || nd.type === "ForOfStatement");
+    if (this.isTbcTarget && rootBody && rootBody.type === "BlockStatement") {
+      const topDeclCounts = new Map();
+      for (const pn of this.origParamNames) topDeclCounts.set(pn, (topDeclCounts.get(pn) || 0) + 1);
+      walkAst(rootBody, (nd) => {
+        if (nd.type === "VariableDeclarator" && nd.id.type === "Identifier") {
+          topDeclCounts.set(nd.id.name, (topDeclCounts.get(nd.id.name) || 0) + 1);
+        } else if ((nd.type === "FunctionDeclaration" || nd.type === "ClassDeclaration") && nd.id?.name) {
+          topDeclCounts.set(nd.id.name, (topDeclCounts.get(nd.id.name) || 0) + 1);
+        }
+      });
+      const localHelperCands = [];
+      const collectHelperBlocks = (blk) => {
+        if (!blk || typeof blk !== "object") return;
+        if (blk.type === "BlockStatement") {
+          for (const st of blk.body) {
+            if (st.type === "FunctionDeclaration" && st.id?.name) {
+              localHelperCands.push({ hName: st.id.name, fnAst: st, idNode: st.id, isVarDecl: false, declBlock: blk });
+            } else if (st.type === "VariableDeclaration") {
+              for (const d of st.declarations) {
+                if (d.id.type === "Identifier" && isFnNode(d.init) && !d.init.id) {
+                  localHelperCands.push({ hName: d.id.name, fnAst: d.init, idNode: d.id, isVarDecl: true, declBlock: blk });
+                }
+              }
+            }
+          }
+        }
+        forEachAstChild(blk, (ch) => {
+          if (ch && typeof ch === "object" && !isFnNode(ch) && ch.type !== "ClassDeclaration" && ch.type !== "ClassExpression") {
+            collectHelperBlocks(ch);
+          }
+        });
+      };
+      collectHelperBlocks(rootBody);
+      for (const cand of localHelperCands) {
+        const { hName, fnAst, idNode, isVarDecl, declBlock } = cand;
+        if ((topDeclCounts.get(hName) || 0) !== 1) continue;
+        if (fnAst.async || fnAst.generator || fnAst.params.length > 6 || !fnAst.params.every((p) => p.type === "Identifier")) continue;
+        const innerLocals = new Set(fnAst.params.map((p) => p.name));
+        if (innerLocals.size !== fnAst.params.length) continue;
+        let bodyOk = true, stmtCnt = 0;
+        if (fnAst.body.type === "BlockStatement") {
+          if (fnAst.body.body.length === 0 || fnAst.body.body.length > 16 || fnAst.body.end - fnAst.body.start > 1600) continue;
+        } else if (fnAst.body.end - fnAst.body.start > 1200) {
+          continue;
+        }
+        const directBodyStmts = fnAst.body.type === "BlockStatement" ? new Set(fnAst.body.body) : null;
+        walkAst(fnAst.body, (cn) => {
+          if (!bodyOk) return;
+          if (isLoopAst(cn) || cn.type === "ForInStatement" || cn.type === "SwitchStatement" ||
+              cn.type === "TryStatement" || cn.type === "WithStatement" || cn.type === "Super" ||
+              cn.type === "YieldExpression" || cn.type === "AwaitExpression" || cn.type === "SpreadElement" ||
+              (cn !== fnAst.body && (isFnNode(cn) || cn.type === "ClassDeclaration" || cn.type === "ClassExpression"))) {
+            bodyOk = false;
+            return;
+          }
+          if (cn.type === "ThisExpression" && fnAst.type !== "ArrowFunctionExpression") { bodyOk = false; return; }
+          if (cn.type === "Identifier" && (cn.name === "arguments" || cn.name === "eval" || cn.name === hName)) { bodyOk = false; return; }
+          if (cn.type === "VariableDeclaration") {
+            if (cn.kind === "var" && (!directBodyStmts || !directBodyStmts.has(cn))) { bodyOk = false; return; }
+            for (const dd of cn.declarations) {
+              if (dd.id.type !== "Identifier") { bodyOk = false; return; }
+              innerLocals.add(dd.id.name);
+            }
+          }
+          if (cn.type === "ExpressionStatement" || cn.type === "ReturnStatement" || cn.type === "IfStatement" || cn.type === "VariableDeclaration") {
+            if (++stmtCnt > 20) bodyOk = false;
+          }
+        });
+        if (!bodyOk) continue;
+        let nameCollision = false, badRef = false, callCount = 0;
+        const checkOuter = (nd, par, inFnAst) => {
+          if (!nd || typeof nd !== "object" || nameCollision || badRef) return;
+          const nowIn = inFnAst || nd === fnAst;
+          if (!nowIn && nd.type === "Identifier") {
+            const isPropKey = (par?.type === "MemberExpression" && par.property === nd && !par.computed) ||
+                              (par?.type === "Property" && par.key === nd && !par.computed);
+            if (!isPropKey && nd !== idNode) {
+              if (innerLocals.has(nd.name) && (topDeclCounts.get(nd.name) || 0) === 0) {
+                nameCollision = true;
+                return;
+              }
+              if (nd.name === hName) {
+                if (par?.type === "CallExpression" && par.callee === nd &&
+                    par.arguments.length === fnAst.params.length &&
+                    !par.arguments.some((a) => a.type === "SpreadElement") &&
+                    nd.start >= declBlock.start && nd.end <= declBlock.end &&
+                    (!isVarDecl || nd.start > fnAst.end)) {
+                  callCount++;
+                } else {
+                  badRef = true;
+                  return;
+                }
+              }
+            }
+          }
+          forEachAstChild(nd, (ch) => checkOuter(ch, nd, nowIn));
+        };
+        for (const defEx of this.paramDefaults) if (defEx) checkOuter(defEx, this.fnNode, false);
+        checkOuter(rootBody, this.fnNode, false);
+        const bodyChars = fnAst.body.end - fnAst.body.start;
+        const maxCalls = bodyChars <= 240 ? 64 : bodyChars <= 600 ? 24 : 12;
+        if (nameCollision || badRef || callCount < 1 || callCount > maxCalls) continue;
+        this.localInlineHelpers.set(hName, fnAst);
+        allowedInlineCbs.add(fnAst);
+        this.localDecls.add(hName);
+        this.localConsts.add(hName);
+        for (const nm of innerLocals) this.localDecls.add(nm);
+      }
+    }
     const scanPass1 = (n, parent) => {
       if (this.abortedReason || !n || typeof n !== "object") return;
-      if (n.type === "CallExpression" && isRecognizedInlineHofCall(n)) {
+      if (n.type === "CallExpression" && this.isTbcTarget &&
+          n.callee.type === "MemberExpression" && !n.callee.computed &&
+          n.callee.property.type === "Identifier" && n.callee.property.name === "slice" &&
+          n.arguments.length === 0) {
+        this.loopCount++;
+      }
+      if (n.type === "CallExpression" && isRecognizedInlineHofCall(n, this.bundleOopInfo)) {
         const cb = n.arguments[0];
         allowedInlineCbs.add(cb);
-        this.loopCount++;
+        this.loopCount += n.callee.property.name === "sort" ? 3 : 1;
         for (const p of cb.params) this.localDecls.add(p.name);
         if (cb.type === "FunctionExpression") {
           // Non-arrow FunctionExpression callback inside HOF without thisArg binds undefined/global `this`; reject if it uses `this`
@@ -417,6 +566,11 @@ class UniversalSSABuilder {
           seenObjKeys.add(kName);
         }
       }
+      if (n.type === "ExpressionStatement" && n.expression?.type === "CallExpression") {
+        n.expression._canCallJsVoid = true;
+      } else if (n.type === "ReturnStatement" && !this.insideInlineCb && n.argument?.type === "CallExpression") {
+        n.argument._canCallJsTail = true;
+      }
       if (n.type === "ChainExpression") {
         const isBoolCtx = Boolean(
           (parent?.type === "IfStatement" && parent.test === n) ||
@@ -427,12 +581,13 @@ class UniversalSSABuilder {
           (parent?.type === "UnaryExpression" && parent.operator === "!" && parent.argument === n)
         );
         const isNullishLhs = Boolean(parent?.type === "LogicalExpression" && parent.operator === "??" && parent.left === n);
+        const isOrLhs = Boolean(this.isTbcTarget && parent?.type === "LogicalExpression" && parent.operator === "||" && parent.left === n);
         const isVoidStmt = Boolean(parent?.type === "ExpressionStatement");
-        if (!isBoolCtx && !isNullishLhs && !isVoidStmt) {
+        if (!isBoolCtx && !isNullishLhs && !isOrLhs && !isVoidStmt && !this.isTbcTarget) {
           this.abortedReason = "unsupported value ChainExpression";
           return;
         }
-        n._chainMode = isNullishLhs ? "nullish" : isBoolCtx ? "bool" : "void";
+        n._chainMode = isNullishLhs ? "nullish" : isOrLhs ? "or_lhs" : isBoolCtx ? "bool" : isVoidStmt ? "void" : "value";
         const hasOpt = (nd) => Boolean(nd && ((nd.type === "MemberExpression" && (nd.optional || hasOpt(nd.object))) || (nd.type === "CallExpression" && (nd.optional || hasOpt(nd.callee)))));
         const steps = [];
         let cur = n.expression;
@@ -468,7 +623,11 @@ class UniversalSSABuilder {
       if (n.type === "ForOfStatement") {
         if (n.await) { this.abortedReason = "for-await-of"; return; }
         if (n.left.type === "VariableDeclaration") {
-          if (n.left.declarations.length !== 1 || n.left.declarations[0].id.type !== "Identifier") {
+          if (n.left.declarations.length !== 1) {
+            this.abortedReason = "destructuring for-of"; return;
+          }
+          const d0Id = n.left.declarations[0].id;
+          if (d0Id.type !== "Identifier" && !(this.isTbcTarget && isSimpleDestructId(d0Id, true))) {
             this.abortedReason = "destructuring for-of"; return;
           }
         } else if (n.left.type !== "Identifier") { this.abortedReason = "non-ident for-of"; return; }
@@ -513,10 +672,11 @@ class UniversalSSABuilder {
       if (n.type === "VariableDeclaration") {
         for (const d of n.declarations) {
           if (d.id.type === "Identifier") {
+            if (this.localInlineHelpers.get(d.id.name) === d.init) continue;
             this.localDecls.add(d.id.name);
             if (n.kind === "const") this.localConsts.add(d.id.name);
             if (n.kind === "var" && !this.insideInlineCb) this.hoistedVars.add(d.id.name);
-          } else if (d.init && isSimpleDestructId(d.id, this.isTbcTarget)) {
+          } else if ((d.init || parent?.type === "ForOfStatement") && isSimpleDestructId(d.id, this.isTbcTarget)) {
             const bIds = d.id.type === "ObjectPattern" ? d.id.properties.map((p) => p.value) : d.id.elements.filter(Boolean);
             for (const bi of bIds) {
               bi._isPatternBind = true;
@@ -637,11 +797,12 @@ class UniversalSSABuilder {
             return;
           }
           if (!this.localDecls.has(n.name) && parent?.type === "NewExpression" && parent.callee === n) {
-            if (this.taAliases.has(n.name) && parent.arguments.length === 1) {
+            if (this.taAliases.has(n.name) && (parent.arguments.length === 1 || (this.isTbcTarget && parent.arguments.length === 0))) {
               // TypedArray constructor
             } else if (n.name === "Array" && (parent.arguments.length === 0 || (this.isTbcTarget && parent.arguments.length === 1))) {
               // new Array() or new Array(len)
             } else if (this.isTbcTarget && this.bundleOopInfo?.arraySubclasses.has(n.name) && parent.arguments.length === 0) {
+              this.hasSubArrayNew = true;
               if (this.isAnyScriptGlobal(n.name)) {
                 this.usedScriptGlobals.add(n.name);
               } else {
@@ -675,7 +836,9 @@ class UniversalSSABuilder {
             }
           } else if (!this.localDecls.has(n.name) && !BUILTIN_GLOBALS.has(n.name) && !this.outerConsts.has(n.name) && !(this.taAliases.has(n.name) && parent?.type === "NewExpression" && parent.callee === n)) {
             if (parent?.type === "CallExpression" && parent.callee === n && this.visibleHelperNames.has(n.name)) {
-              this.directHelperCalls.push({ name: n.name, argc: parent.arguments.length });
+              const canJs = Boolean(this.isTbcTarget && (parent._canCallJsVoid || parent._canCallJsTail) &&
+                                    parent.arguments.length <= 16 && !parent.arguments.some((a) => a.type === "SpreadElement"));
+              this.directHelperCalls.push({ name: n.name, argc: parent.arguments.length, canCallJsVoid: Boolean(parent._canCallJsVoid), canCallJs: canJs });
             } else if (!this.bundleCmpInfo.byName.has(n.name)) {
               if (this.isTbcTarget && n.name === "undefined") {
                 // global undefined literal in TBC mode
@@ -726,6 +889,7 @@ class UniversalSSABuilder {
     for (const defEx of this.paramDefaults) if (defEx) scanPass2(defEx, this.fnNode);
     scanPass2(rootBody, this.fnNode);
     if (this.abortedReason) return;
+    this.ownSyntacticCaps = new Set(this.capturedSet);
     // Transitive capture & free-class propagation across inlineable constructors, static methods & instance/private methods
     if (this.bundleOopInfo) {
       const visitedInl = new Set();
@@ -769,6 +933,30 @@ class UniversalSSABuilder {
           }
         });
       };
+      this.protoGetterMap = new Map();
+      this.activeProtoGetters = new Set();
+      if (this.isTbcTarget && this.enclosingClasses.length > 0) {
+        const visitGetterSites = (nd, par) => {
+          if (!nd || typeof nd !== "object" || isFnNode(nd)) return;
+          if (nd.type === "MemberExpression" && !nd.computed && nd.object.type === "ThisExpression" &&
+              nd.property.type === "Identifier" &&
+              !(par?.type === "AssignmentExpression" && par.left === nd) &&
+              !(par?.type === "UpdateExpression" && par.argument === nd) &&
+              !(par?.type === "CallExpression" && par.callee === nd)) {
+            const pg = this.resolveSelfProtoGetter(nd.property.name);
+            if (pg) this.protoGetterMap.set(pg.prop, pg);
+          } else if (nd.type === "VariableDeclarator" && nd.id.type === "ObjectPattern" && nd.init?.type === "ThisExpression") {
+            for (const pr of nd.id.properties || []) {
+              if (pr.type === "Property" && !pr.computed && pr.key?.type === "Identifier") {
+                const pg = this.resolveSelfProtoGetter(pr.key.name);
+                if (pg) this.protoGetterMap.set(pg.prop, pg);
+              }
+            }
+          }
+          forEachAstChild(nd, (ch) => visitGetterSites(ch, nd));
+        };
+        visitGetterSites(rootBody, this.fnNode);
+      }
       enqueueAstForInl(rootBody, this.enclosingClasses);
       while (inlQueue.length > 0) {
         const { item, clsList } = inlQueue.pop();
@@ -906,6 +1094,13 @@ class UniversalSSABuilder {
             checkNullishOpt(nd.consequent, nd);
             return;
           }
+        }
+        if (nd.type === "LogicalExpression" && nd.operator === "&&" &&
+            nd.left.type === "Identifier" && nd.left.name === pn &&
+            (((par?.type === "IfStatement" || par?.type === "ConditionalExpression" || par?.type === "WhileStatement") && par.test === nd) ||
+             (par?.type === "UnaryExpression" && par.operator === "!" && par.argument === nd))) {
+          sawNullishRef = true;
+          return;
         }
         if (isBoundIdRef(nd, par, pn)) {
           const okOpt = (par?.type === "MemberExpression" && par.object === nd && par.optional === true) ||
@@ -1078,7 +1273,7 @@ class UniversalSSABuilder {
       if (st.optional) {
         const nullId = this.fn.emit(this.curBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED }).id;
         const okCond = this.fn.emit(this.curBlock, "CmpOp", [curVal, nullId], {
-          op: "!==", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
+          op: this.isTbcTarget ? "!=" : "!==", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
         }).id;
         const okB = this.fn.createBlock("chain_ok");
         okB.loopDepth = this.curBlock.loopDepth;
@@ -1095,7 +1290,7 @@ class UniversalSSABuilder {
       if (callStep.optional) {
         const nullId = this.fn.emit(this.curBlock, "ConstNull", [], { initType: NULL_TYPE, initOwn: OwnKind.BORROWED }).id;
         const okCond = this.fn.emit(this.curBlock, "CmpOp", [curVal, nullId], {
-          op: "!==", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
+          op: this.isTbcTarget ? "!=" : "!==", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
         }).id;
         const callDeoptB = this.fn.createBlock("chain_call_deopt");
         callDeoptB.loopDepth = this.curBlock.loopDepth;
@@ -1238,6 +1433,10 @@ class UniversalSSABuilder {
         this.sealBlock(joinB);
         this.curBlock = joinB;
       }
+      for (const pd of this.paramDestructs) {
+        const pVid = this.readVariable(this.resolveVar(pd.synName), this.curBlock);
+        this.bindDestructPattern(pd.pattern, pVid, false, (nm) => this.declareVar(nm, true));
+      }
       if (this.fnNode.body.type === "BlockStatement") {
         this.lowerStmt(this.fnNode.body);
       } else {
@@ -1353,9 +1552,15 @@ class UniversalSSABuilder {
         this.curBlock = exitB.preds.length > 0 ? exitB : null;
         return;
       }
+      case "FunctionDeclaration":
+        if (stmt.id?.name && this.localInlineHelpers.get(stmt.id.name) === stmt) return;
+        throw new Error("nested FunctionDeclaration");
       case "BlockStatement":
         this.pushScope();
-        for (const s of stmt.body) if (s.type === "VariableDeclaration" && s.kind !== "var") for (const d of s.declarations) for (const bi of (d.id.type === "Identifier" ? [d.id] : d.id.type === "ObjectPattern" ? d.id.properties.map((p) => p.value) : d.id.elements.filter(Boolean))) this.scopeStack[this.scopeStack.length - 1].set(bi.name, "__TDZ__");
+        for (const s of stmt.body) if (s.type === "VariableDeclaration" && s.kind !== "var") for (const d of s.declarations) {
+          if (d.id.type === "Identifier" && this.localInlineHelpers.get(d.id.name) === d.init) continue;
+          for (const bi of (d.id.type === "Identifier" ? [d.id] : d.id.type === "ObjectPattern" ? d.id.properties.map((p) => p.value) : d.id.elements.filter(Boolean))) this.scopeStack[this.scopeStack.length - 1].set(bi.name, "__TDZ__");
+        }
         for (const s of stmt.body) {
           this.lowerStmt(s);
           if (!this.curBlock || this.isTerminated(this.curBlock)) break;
@@ -1364,33 +1569,14 @@ class UniversalSSABuilder {
         return;
       case "VariableDeclaration":
         for (const d of stmt.declarations) {
+          if (d.id.type === "Identifier" && this.localInlineHelpers.get(d.id.name) === d.init) continue;
           const atRoot = stmt.kind === "var" && !this.inlineReturnTarget;
           if (!atRoot) for (const bi of (d.id.type === "Identifier" ? [d.id] : d.id.type === "ObjectPattern" ? d.id.properties.map((p) => p.value) : d.id.elements.filter(Boolean))) if (!this.scopeStack[this.scopeStack.length - 1].has(bi.name)) this.scopeStack[this.scopeStack.length - 1].set(bi.name, "__TDZ__");
           const declKey = (nm) => (atRoot ? this.resolveVar(nm) || this.declareVar(nm, true) : this.declareVar(nm, false));
-          if (d.id.type === "ObjectPattern") {
+          if (d.id.type === "ObjectPattern" || d.id.type === "ArrayPattern") {
+            const isSelfInit = d.init?.type === "ThisExpression";
             const rhs = this.lowerExpr(d.init);
-            for (const prop of d.id.properties) {
-              if (prop.computed) {
-                const keyVid = this.lowerExpr(prop.key);
-                const pv = this.fn.emit(this.curBlock, "GetDynProp", [rhs, keyVid], {}).id;
-                this.writeVariable(declKey(prop.value.name), this.curBlock, pv);
-              } else {
-                const pName = prop.key.type === "Identifier" ? prop.key.name : String(prop.key.value);
-                const pv = pName === "length"
-                  ? this.fn.emit(this.curBlock, "GetLen", [rhs], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id
-                  : this.emitGetPropWithHints(rhs, pName);
-                this.writeVariable(declKey(prop.value.name), this.curBlock, pv);
-              }
-            }
-          } else if (d.id.type === "ArrayPattern") {
-            const rhs = this.lowerExpr(d.init);
-            this.fn.emit(this.curBlock, "AssertStdIter", [rhs], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED });
-            for (let ix = 0; ix < d.id.elements.length; ix++) {
-              const el = d.id.elements[ix];
-              if (!el) continue;
-              const ev = this.fn.emit(this.curBlock, "GetElem", [rhs, this.emitConstNum(this.curBlock, ix)]).id;
-              this.writeVariable(declKey(el.name), this.curBlock, ev);
-            }
+            this.bindDestructPattern(d.id, rhs, isSelfInit, declKey);
           } else {
             if (d.init) {
               const v = this.lowerExpr(d.init);
@@ -1441,11 +1627,32 @@ class UniversalSSABuilder {
           for (const mc of this.mutatedCaptureList) rArgs.push(this.readVariable(this.resolveVar(mc), this.curBlock));
           this.fn.emit(this.curBlock, "Return", rArgs, { implicitUndef: true });
         } else {
-          const v = this.lowerExpr(stmt.argument);
-          this.sawValueReturn = true;
-          const rArgs = [v];
-          for (const mc of this.mutatedCaptureList) rArgs.push(this.readVariable(this.resolveVar(mc), this.curBlock));
-          this.fn.emit(this.curBlock, "Return", rArgs);
+          const emitTailRet = (rex) => {
+            if (!this.curBlock || this.isTerminated(this.curBlock)) return;
+            if (this.isTbcTarget && !this.hasSelfCalls && rex.type === "ConditionalExpression") {
+              const cond = this.lowerTestBool(rex.test);
+              const preB = this.curBlock;
+              const tB = this.fn.createBlock("ret_t"), fB = this.fn.createBlock("ret_f");
+              tB.loopDepth = preB.loopDepth; fB.loopDepth = preB.loopDepth;
+              this.fn.addEdge(preB, tB); this.fn.addEdge(preB, fB);
+              this.fn.emit(preB, "Branch", [cond], { ifTrue: tB.id, ifFalse: fB.id });
+              this.sealBlock(tB); this.sealBlock(fB);
+              this.curBlock = tB; emitTailRet(rex.consequent);
+              this.curBlock = fB; emitTailRet(rex.alternate);
+              this.curBlock = null;
+              return;
+            }
+            if (this.isTbcTarget && !this.hasSelfCalls && rex.type === "CallExpression") {
+              rex._tailRetBoxed = true;
+            }
+            const v = this.lowerExpr(rex);
+            if (!this.curBlock || this.isTerminated(this.curBlock)) return;
+            this.sawValueReturn = true;
+            const rArgs = [v];
+            for (const mc of this.mutatedCaptureList) rArgs.push(this.readVariable(this.resolveVar(mc), this.curBlock));
+            this.fn.emit(this.curBlock, "Return", rArgs);
+          };
+          emitTailRet(stmt.argument);
         }
         return;
       }
@@ -1700,23 +1907,30 @@ class UniversalSSABuilder {
       }
       case "ForOfStatement": {
         const loopLabels = this.consumePendingLabels();
+        const isDecl = stmt.left.type === "VariableDeclaration";
+        const lhsId = isDecl ? stmt.left.declarations[0].id : stmt.left;
+        const atRoot = isDecl && stmt.left.kind === "var" && !this.inlineReturnTarget;
+        const declKey = (nm) => (atRoot ? this.resolveVar(nm) || this.declareVar(nm, true) : this.declareVar(nm, false));
         if (stmt._unrollLitForOf) {
           this.fn.emit(this.curBlock, "AssertStdIter", [], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED });
           const vals = stmt.right.elements.map((el) => this.lowerExpr(el));
           this.pushScope();
-          let iterKey;
-          if (stmt.left.type === "VariableDeclaration") {
-            const d0 = stmt.left.declarations[0];
-            const atRoot = stmt.left.kind === "var" && !this.inlineReturnTarget;
-            iterKey = atRoot ? this.resolveVar(d0.id.name) || this.declareVar(d0.id.name, true) : this.declareVar(d0.id.name, false);
-          } else iterKey = this.resolveVar(stmt.left.name);
+          let iterKey = null;
+          const patKeys = new Map();
+          if (lhsId.type === "Identifier") {
+            iterKey = isDecl ? declKey(lhsId.name) : this.resolveVar(lhsId.name);
+          } else {
+            const bIds = lhsId.type === "ObjectPattern" ? lhsId.properties.map((p) => p.value) : lhsId.elements.filter(Boolean);
+            for (const bi of bIds) patKeys.set(bi.name, declKey(bi.name));
+          }
           const exitB = this.fn.createBlock("forof_lit_exit");
           exitB.loopDepth = this.curBlock.loopDepth;
           for (let ui = 0; ui < vals.length; ui++) {
             if (!this.curBlock || this.isTerminated(this.curBlock)) break;
             const stepB = ui + 1 < vals.length ? this.fn.createBlock(`forof_lit_${ui + 1}`) : exitB;
             stepB.loopDepth = this.curBlock.loopDepth;
-            this.writeVariable(iterKey, this.curBlock, vals[ui]);
+            if (iterKey) this.writeVariable(iterKey, this.curBlock, vals[ui]);
+            else this.bindDestructPattern(lhsId, vals[ui], false, (nm) => patKeys.get(nm));
             this.ctrlStack.push({ breakBlock: exitB, continueBlock: stepB, unlabeledBreak: true, labels: loopLabels });
             this.lowerStmt(stmt.body);
             this.ctrlStack.pop();
@@ -1743,16 +1957,14 @@ class UniversalSSABuilder {
         const idxKey = this.declareVar("__forof_i", false);
         this.writeVariable(idxKey, this.curBlock, this.emitConstNum(this.curBlock, 0));
 
-        let iterVarKey;
-        if (stmt.left.type === "VariableDeclaration") {
-          const decl = stmt.left.declarations[0];
-          const atRoot = stmt.left.kind === "var" && !this.inlineReturnTarget;
-          iterVarKey = atRoot
-            ? this.resolveVar(decl.id.name) || this.declareVar(decl.id.name, true)
-            : this.declareVar(decl.id.name, false);
-        } else {
-          iterVarKey = this.resolveVar(stmt.left.name);
+        let iterVarKey = null;
+        const patKeys = new Map();
+        if (lhsId.type === "Identifier") {
+          iterVarKey = isDecl ? declKey(lhsId.name) : this.resolveVar(lhsId.name);
           if (!iterVarKey) throw new Error("unresolved for-of target");
+        } else {
+          const bIds = lhsId.type === "ObjectPattern" ? lhsId.properties.map((p) => p.value) : lhsId.elements.filter(Boolean);
+          for (const bi of bIds) patKeys.set(bi.name, declKey(bi.name));
         }
 
         const preB = this.curBlock;
@@ -1779,7 +1991,8 @@ class UniversalSSABuilder {
 
         this.curBlock = bodyB;
         const elemVal = this.fn.emit(bodyB, "GetElem", [seqId, curIdx]).id;
-        this.writeVariable(iterVarKey, bodyB, elemVal);
+        if (iterVarKey) this.writeVariable(iterVarKey, bodyB, elemVal);
+        else this.bindDestructPattern(lhsId, elemVal, false, (nm) => patKeys.get(nm));
 
         this.ctrlStack.push({ breakBlock: exitB, continueBlock: stepB, unlabeledBreak: true, labels: loopLabels });
         this.lowerStmt(stmt.body);
@@ -1824,16 +2037,503 @@ class UniversalSSABuilder {
     }
   }
 
+  bindDestructPattern(pat, rhs, isSelfInit, getKey) {
+    if (pat.type === "ObjectPattern") {
+      for (const prop of pat.properties) {
+        if (prop.computed) {
+          const keyVid = this.lowerExpr(prop.key);
+          const pv = this.fn.emit(this.curBlock, "GetDynProp", [rhs, keyVid], {}).id;
+          this.writeVariable(getKey(prop.value.name), this.curBlock, pv);
+        } else {
+          const pName = prop.key.type === "Identifier" ? prop.key.name : String(prop.key.value);
+          const pv = pName === "length"
+            ? this.fn.emit(this.curBlock, "GetLen", [rhs], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id
+            : this.emitSelfProtoGetterOrProp(rhs, isSelfInit, pName);
+          this.writeVariable(getKey(prop.value.name), this.curBlock, pv);
+        }
+      }
+    } else if (pat.type === "ArrayPattern") {
+      this.fn.emit(this.curBlock, "AssertStdIter", [rhs], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED });
+      for (let ix = 0; ix < pat.elements.length; ix++) {
+        const el = pat.elements[ix];
+        if (!el) continue;
+        const ev = this.fn.emit(this.curBlock, "GetElem", [rhs, this.emitConstNum(this.curBlock, ix)]).id;
+        this.writeVariable(getKey(el.name), this.curBlock, ev);
+      }
+    }
+  }
+
+  lowerLocalInlineHelperCall(fnAst, argVids) {
+    if (this._inlineDepth >= 5) throw new Error("local helper inline depth");
+    this._inlineDepth++;
+    this.pushScope();
+    try {
+      for (let i = 0; i < fnAst.params.length; i++) {
+        const pKey = this.declareVar(fnAst.params[i].name, false);
+        this.writeVariable(pKey, this.curBlock, argVids[i]);
+      }
+      if (fnAst.body.type !== "BlockStatement") {
+        return this.lowerExpr(fnAst.body);
+      }
+      const inlExitB = this.fn.createBlock("linl_exit");
+      inlExitB.loopDepth = this.curBlock.loopDepth;
+      const retKey = this.declareVar("__linl_ret", false);
+      const prevRetTgt = this.inlineReturnTarget;
+      const prevCtrl = this.ctrlStack;
+      const prevPending = this.pendingLabels;
+      const tgt = { exitBlock: inlExitB, retVarKey: retKey, sawBareReturn: false, sawValReturn: false };
+      this.inlineReturnTarget = tgt;
+      this.ctrlStack = [];
+      this.pendingLabels = null;
+      try {
+        for (const s of fnAst.body.body) {
+          this.lowerStmt(s);
+          if (!this.curBlock || this.isTerminated(this.curBlock)) break;
+        }
+        if (this.curBlock && !this.isTerminated(this.curBlock)) {
+          if (tgt.sawValReturn) throw new Error("mixed value & fallthrough return in local helper");
+          this.writeVariable(retKey, this.curBlock, this.emitConstNum(this.curBlock, 0));
+          this.fn.addEdge(this.curBlock, inlExitB);
+          this.fn.emit(this.curBlock, "Jump", [], { target: inlExitB.id });
+        }
+        if (tgt.sawBareReturn && tgt.sawValReturn) throw new Error("mixed bare & value return in local helper");
+      } finally {
+        this.ctrlStack = prevCtrl;
+        this.pendingLabels = prevPending;
+        this.inlineReturnTarget = prevRetTgt;
+      }
+      this.sealBlock(inlExitB);
+      if (inlExitB.preds.length === 0) throw new Error("unreachable local helper exit");
+      this.curBlock = inlExitB;
+      return this.readVariable(retKey, inlExitB);
+    } finally {
+      this.popScope();
+      this._inlineDepth--;
+    }
+  }
+
+  lowerInlineSortCall(ex) {
+    if (!this.isTbcTarget) throw new Error("sort requires TBC target");
+    const seqId = this.lowerExpr(ex.callee.object);
+    const cb = ex.arguments[0];
+    this.fn.emit(this.curBlock, "AssertStdIter", [seqId], {
+      initType: TypeKind.INT32,
+      initOwn: OwnKind.UNBOXED,
+    });
+    const isArr = this.fn.emit(this.curBlock, "ArrayIsArray", [seqId], {
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const arrokB = this.fn.createBlock("sort_arrok");
+    const deoptB = this.fn.createBlock("sort_deopt");
+    const baseD = this.curBlock.loopDepth;
+    arrokB.loopDepth = baseD;
+    deoptB.loopDepth = baseD;
+    this.fn.addEdge(this.curBlock, arrokB);
+    this.fn.addEdge(this.curBlock, deoptB);
+    this.fn.emit(this.curBlock, "Branch", [isArr], { ifTrue: arrokB.id, ifFalse: deoptB.id });
+    this.sealBlock(deoptB);
+    this.sealBlock(arrokB);
+    this.hasThrowDeopt = true;
+    this.fn.emit(deoptB, "Deopt", [], { reason: "non_array_sort" });
+    this.curBlock = arrokB;
+
+    const n = this.fn.emit(arrokB, "GetLen", [seqId], {
+      initType: TypeKind.INT32,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const needSort = this.fn.emit(arrokB, "CmpOp", [n, this.emitConstNum(arrokB, 2)], {
+      op: ">=",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const allocB = this.fn.createBlock("sort_alloc");
+    const doneB = this.fn.createBlock("sort_done");
+    allocB.loopDepth = baseD;
+    doneB.loopDepth = baseD;
+    this.fn.addEdge(arrokB, allocB);
+    this.fn.addEdge(arrokB, doneB);
+    this.fn.emit(arrokB, "Branch", [needSort], { ifTrue: allocB.id, ifFalse: doneB.id });
+    this.sealBlock(allocB);
+
+    this.curBlock = allocB;
+    this.pushScope();
+    const tmpSeq = this.fn.emit(allocB, "ArrAlloc", [n], {
+      preSized: true,
+      initType: SEQ_TYPE,
+      initOwn: OwnKind.OWNED,
+    }).id;
+    const wKey = this.declareVar("__srt_w", false);
+    this.writeVariable(wKey, allocB, this.emitConstNum(allocB, 1));
+
+    const wHdrB = this.fn.createBlock("sort_whdr");
+    const wBodyB = this.fn.createBlock("sort_wbody");
+    const wStepB = this.fn.createBlock("sort_wstep");
+    wHdrB.loopDepth = baseD + 1;
+    wHdrB.isLoopHeader = true;
+    wBodyB.loopDepth = baseD + 1;
+    wStepB.loopDepth = baseD + 1;
+    this.fn.addEdge(allocB, wHdrB);
+    this.fn.emit(allocB, "Jump", [], { target: wHdrB.id });
+
+    this.curBlock = wHdrB;
+    const curW = this.readVariable(wKey, wHdrB);
+    const wCond = this.fn.emit(wHdrB, "CmpOp", [curW, n], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    this.fn.addEdge(wHdrB, wBodyB);
+    this.fn.addEdge(wHdrB, doneB);
+    this.fn.emit(wHdrB, "Branch", [wCond], { ifTrue: wBodyB.id, ifFalse: doneB.id });
+    this.sealBlock(wBodyB);
+    this.sealBlock(doneB);
+
+    this.curBlock = wBodyB;
+    const stepW = this.fn.emit(wBodyB, "BitOp", [curW, this.emitConstNum(wBodyB, 1)], {
+      op: "<<",
+      initType: TypeKind.INT32,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const lKey = this.declareVar("__srt_l", false);
+    this.writeVariable(lKey, wBodyB, this.emitConstNum(wBodyB, 0));
+
+    const lHdrB = this.fn.createBlock("sort_lhdr");
+    const lBodyB = this.fn.createBlock("sort_lbody");
+    const lStepB = this.fn.createBlock("sort_lstep");
+    lHdrB.loopDepth = baseD + 2;
+    lHdrB.isLoopHeader = true;
+    lBodyB.loopDepth = baseD + 2;
+    lStepB.loopDepth = baseD + 2;
+    this.fn.addEdge(wBodyB, lHdrB);
+    this.fn.emit(wBodyB, "Jump", [], { target: lHdrB.id });
+
+    this.curBlock = lHdrB;
+    const curL = this.readVariable(lKey, lHdrB);
+    const mid = this.fn.emit(lHdrB, "BinOp", [curL, curW], { op: "+" }).id;
+    const lCond = this.fn.emit(lHdrB, "CmpOp", [mid, n], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    this.fn.addEdge(lHdrB, lBodyB);
+    this.fn.addEdge(lHdrB, wStepB);
+    this.fn.emit(lHdrB, "Branch", [lCond], { ifTrue: lBodyB.id, ifFalse: wStepB.id });
+    this.sealBlock(lBodyB);
+    this.sealBlock(wStepB);
+
+    this.curBlock = lBodyB;
+    const rCand = this.fn.emit(lBodyB, "BinOp", [curL, stepW], { op: "+" }).id;
+    const rLt = this.fn.emit(lBodyB, "CmpOp", [rCand, n], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const rKey = this.declareVar("__srt_r", false);
+    const rThenB = this.fn.createBlock("sort_rthen");
+    const rElseB = this.fn.createBlock("sort_relse");
+    const rJoinB = this.fn.createBlock("sort_rjoin");
+    rThenB.loopDepth = baseD + 2;
+    rElseB.loopDepth = baseD + 2;
+    rJoinB.loopDepth = baseD + 2;
+    this.fn.addEdge(lBodyB, rThenB);
+    this.fn.addEdge(lBodyB, rElseB);
+    this.fn.emit(lBodyB, "Branch", [rLt], { ifTrue: rThenB.id, ifFalse: rElseB.id });
+    this.sealBlock(rThenB);
+    this.writeVariable(rKey, rThenB, rCand);
+    this.fn.addEdge(rThenB, rJoinB);
+    this.fn.emit(rThenB, "Jump", [], { target: rJoinB.id });
+    this.sealBlock(rElseB);
+    this.writeVariable(rKey, rElseB, n);
+    this.fn.addEdge(rElseB, rJoinB);
+    this.fn.emit(rElseB, "Jump", [], { target: rJoinB.id });
+    this.sealBlock(rJoinB);
+
+    this.curBlock = rJoinB;
+    const right = this.readVariable(rKey, rJoinB);
+    const cKey = this.declareVar("__srt_c", false);
+    this.writeVariable(cKey, rJoinB, curL);
+    const cHdrB = this.fn.createBlock("sort_chdr");
+    const cBodyB = this.fn.createBlock("sort_cbody");
+    const mInitB = this.fn.createBlock("sort_minit");
+    cHdrB.loopDepth = baseD + 3;
+    cHdrB.isLoopHeader = true;
+    cBodyB.loopDepth = baseD + 3;
+    mInitB.loopDepth = baseD + 2;
+    this.fn.addEdge(rJoinB, cHdrB);
+    this.fn.emit(rJoinB, "Jump", [], { target: cHdrB.id });
+
+    this.curBlock = cHdrB;
+    const curC = this.readVariable(cKey, cHdrB);
+    const cCond = this.fn.emit(cHdrB, "CmpOp", [curC, right], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    this.fn.addEdge(cHdrB, cBodyB);
+    this.fn.addEdge(cHdrB, mInitB);
+    this.fn.emit(cHdrB, "Branch", [cCond], { ifTrue: cBodyB.id, ifFalse: mInitB.id });
+    this.sealBlock(cBodyB);
+    this.sealBlock(mInitB);
+
+    this.curBlock = cBodyB;
+    const cEl = this.fn.emit(cBodyB, "GetElem", [seqId, curC], { _matchSeqElem: true }).id;
+    this.fn.emit(cBodyB, "SetElem", [tmpSeq, curC, cEl]);
+    const nxtC = this.fn.emit(cBodyB, "BinOp", [curC, this.emitConstNum(cBodyB, 1)], { op: "+" }).id;
+    this.writeVariable(cKey, cBodyB, nxtC);
+    this.fn.addEdge(cBodyB, cHdrB);
+    this.fn.emit(cBodyB, "Jump", [], { target: cHdrB.id });
+    this.sealBlock(cHdrB);
+
+    this.curBlock = mInitB;
+    const iKey = this.declareVar("__srt_i", false);
+    const jKey = this.declareVar("__srt_j", false);
+    const kKey = this.declareVar("__srt_k", false);
+    this.writeVariable(iKey, mInitB, curL);
+    this.writeVariable(jKey, mInitB, mid);
+    this.writeVariable(kKey, mInitB, curL);
+    const mHdrB = this.fn.createBlock("sort_mhdr");
+    const mChkJB = this.fn.createBlock("sort_mchkj");
+    const mBodyB = this.fn.createBlock("sort_mbody");
+    const tHdrB = this.fn.createBlock("sort_thdr");
+    mHdrB.loopDepth = baseD + 3;
+    mHdrB.isLoopHeader = true;
+    mChkJB.loopDepth = baseD + 3;
+    mBodyB.loopDepth = baseD + 3;
+    tHdrB.loopDepth = baseD + 3;
+    tHdrB.isLoopHeader = true;
+    this.fn.addEdge(mInitB, mHdrB);
+    this.fn.emit(mInitB, "Jump", [], { target: mHdrB.id });
+
+    this.curBlock = mHdrB;
+    const curI = this.readVariable(iKey, mHdrB);
+    const iCond = this.fn.emit(mHdrB, "CmpOp", [curI, mid], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    this.fn.addEdge(mHdrB, mChkJB);
+    this.fn.addEdge(mHdrB, tHdrB);
+    this.fn.emit(mHdrB, "Branch", [iCond], { ifTrue: mChkJB.id, ifFalse: tHdrB.id });
+    this.sealBlock(mChkJB);
+
+    this.curBlock = mChkJB;
+    const curJ = this.readVariable(jKey, mChkJB);
+    const jCond = this.fn.emit(mChkJB, "CmpOp", [curJ, right], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    this.fn.addEdge(mChkJB, mBodyB);
+    this.fn.addEdge(mChkJB, tHdrB);
+    this.fn.emit(mChkJB, "Branch", [jCond], { ifTrue: mBodyB.id, ifFalse: tHdrB.id });
+    this.sealBlock(mBodyB);
+
+    this.curBlock = mBodyB;
+    const elA = this.fn.emit(mBodyB, "GetElem", [tmpSeq, curI]).id;
+    const elB = this.fn.emit(mBodyB, "GetElem", [tmpSeq, curJ]).id;
+    const uNull = this.fn.emit(mBodyB, "ConstNull", [], {
+      initType: NULL_TYPE,
+      initOwn: OwnKind.BORROWED,
+      isUndef: true,
+    }).id;
+    const isUA = this.fn.emit(mBodyB, "CmpOp", [elA, uNull], {
+      op: "===",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const udAB = this.fn.createBlock("sort_uda");
+    const okAB = this.fn.createBlock("sort_oka");
+    udAB.loopDepth = baseD + 3;
+    okAB.loopDepth = baseD + 3;
+    this.fn.addEdge(mBodyB, udAB);
+    this.fn.addEdge(mBodyB, okAB);
+    this.fn.emit(mBodyB, "Branch", [isUA], { ifTrue: udAB.id, ifFalse: okAB.id });
+    this.sealBlock(udAB);
+    this.fn.emit(udAB, "Deopt", [], { reason: "sort_undef_a" });
+    this.sealBlock(okAB);
+
+    this.curBlock = okAB;
+    const isUB = this.fn.emit(okAB, "CmpOp", [elB, uNull], {
+      op: "===",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const udBB = this.fn.createBlock("sort_udb");
+    const okBB = this.fn.createBlock("sort_okb");
+    udBB.loopDepth = baseD + 3;
+    okBB.loopDepth = baseD + 3;
+    this.fn.addEdge(okAB, udBB);
+    this.fn.addEdge(okAB, okBB);
+    this.fn.emit(okAB, "Branch", [isUB], { ifTrue: udBB.id, ifFalse: okBB.id });
+    this.sealBlock(udBB);
+    this.fn.emit(udBB, "Deopt", [], { reason: "sort_undef_b" });
+    this.sealBlock(okBB);
+
+    this.curBlock = okBB;
+    const cbExitB = this.fn.createBlock("sort_cbexit");
+    cbExitB.loopDepth = baseD + 3;
+    this.pushScope();
+    const pA = this.declareVar(cb.params[0].name, false);
+    const pB = this.declareVar(cb.params[1].name, false);
+    this.writeVariable(pA, okBB, elA);
+    this.writeVariable(pB, okBB, elB);
+    const cbRetKey = this.declareVar("__srt_cbret", false);
+    if (cb.body.type !== "BlockStatement") {
+      const v = this.lowerExpr(cb.body);
+      this.writeVariable(cbRetKey, this.curBlock, v);
+      this.fn.addEdge(this.curBlock, cbExitB);
+      this.fn.emit(this.curBlock, "Jump", [], { target: cbExitB.id });
+    } else {
+      const prevRetTgt = this.inlineReturnTarget;
+      const prevCtrl = this.ctrlStack;
+      const prevPending = this.pendingLabels;
+      const tgt = { exitBlock: cbExitB, retVarKey: cbRetKey, sawBareReturn: false, sawValReturn: false };
+      this.inlineReturnTarget = tgt;
+      this.ctrlStack = [];
+      this.pendingLabels = null;
+      for (const s of cb.body.body) {
+        this.lowerStmt(s);
+        if (!this.curBlock || this.isTerminated(this.curBlock)) break;
+      }
+      this.ctrlStack = prevCtrl;
+      this.pendingLabels = prevPending;
+      this.inlineReturnTarget = prevRetTgt;
+      if (this.curBlock && !this.isTerminated(this.curBlock)) {
+        throw new Error("sort comparator missing return");
+      }
+      if (tgt.sawBareReturn) throw new Error("sort comparator bare return");
+    }
+    this.popScope();
+    this.sealBlock(cbExitB);
+    if (cbExitB.preds.length === 0) throw new Error("unreachable sort comparator exit");
+
+    this.curBlock = cbExitB;
+    const cmpVal = this.readVariable(cbRetKey, cbExitB);
+    const curK = this.readVariable(kKey, cbExitB);
+    const takeRight = this.fn.emit(cbExitB, "CmpOp", [cmpVal, this.emitConstNum(cbExitB, 0)], {
+      op: ">",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const takeRB = this.fn.createBlock("sort_taker");
+    const takeLB = this.fn.createBlock("sort_takel");
+    const mNextB = this.fn.createBlock("sort_mnext");
+    takeRB.loopDepth = baseD + 3;
+    takeLB.loopDepth = baseD + 3;
+    mNextB.loopDepth = baseD + 3;
+    this.fn.addEdge(cbExitB, takeRB);
+    this.fn.addEdge(cbExitB, takeLB);
+    this.fn.emit(cbExitB, "Branch", [takeRight], { ifTrue: takeRB.id, ifFalse: takeLB.id });
+    this.sealBlock(takeRB);
+    this.fn.emit(takeRB, "SetElem", [seqId, curK, elB]);
+    this.writeVariable(
+      jKey,
+      takeRB,
+      this.fn.emit(takeRB, "BinOp", [curJ, this.emitConstNum(takeRB, 1)], { op: "+" }).id
+    );
+    this.fn.addEdge(takeRB, mNextB);
+    this.fn.emit(takeRB, "Jump", [], { target: mNextB.id });
+
+    this.sealBlock(takeLB);
+    this.fn.emit(takeLB, "SetElem", [seqId, curK, elA]);
+    this.writeVariable(
+      iKey,
+      takeLB,
+      this.fn.emit(takeLB, "BinOp", [curI, this.emitConstNum(takeLB, 1)], { op: "+" }).id
+    );
+    this.fn.addEdge(takeLB, mNextB);
+    this.fn.emit(takeLB, "Jump", [], { target: mNextB.id });
+
+    this.sealBlock(mNextB);
+    this.writeVariable(
+      kKey,
+      mNextB,
+      this.fn.emit(mNextB, "BinOp", [curK, this.emitConstNum(mNextB, 1)], { op: "+" }).id
+    );
+    this.fn.addEdge(mNextB, mHdrB);
+    this.fn.emit(mNextB, "Jump", [], { target: mHdrB.id });
+    this.sealBlock(mHdrB);
+
+    this.curBlock = tHdrB;
+    const remI = this.readVariable(iKey, tHdrB);
+    const tCond = this.fn.emit(tHdrB, "CmpOp", [remI, mid], {
+      op: "<",
+      initType: TypeKind.BOOL,
+      initOwn: OwnKind.UNBOXED,
+    }).id;
+    const tBodyB = this.fn.createBlock("sort_tbody");
+    tBodyB.loopDepth = baseD + 3;
+    this.fn.addEdge(tHdrB, tBodyB);
+    this.fn.addEdge(tHdrB, lStepB);
+    this.fn.emit(tHdrB, "Branch", [tCond], { ifTrue: tBodyB.id, ifFalse: lStepB.id });
+    this.sealBlock(tBodyB);
+    this.sealBlock(lStepB);
+
+    this.curBlock = tBodyB;
+    const remK = this.readVariable(kKey, tBodyB);
+    const tEl = this.fn.emit(tBodyB, "GetElem", [tmpSeq, remI], { _matchSeqElem: true }).id;
+    this.fn.emit(tBodyB, "SetElem", [seqId, remK, tEl]);
+    this.writeVariable(
+      iKey,
+      tBodyB,
+      this.fn.emit(tBodyB, "BinOp", [remI, this.emitConstNum(tBodyB, 1)], { op: "+" }).id
+    );
+    this.writeVariable(
+      kKey,
+      tBodyB,
+      this.fn.emit(tBodyB, "BinOp", [remK, this.emitConstNum(tBodyB, 1)], { op: "+" }).id
+    );
+    this.fn.addEdge(tBodyB, tHdrB);
+    this.fn.emit(tBodyB, "Jump", [], { target: tHdrB.id });
+    this.sealBlock(tHdrB);
+
+    this.curBlock = lStepB;
+    this.writeVariable(
+      lKey,
+      lStepB,
+      this.fn.emit(lStepB, "BinOp", [curL, stepW], { op: "+" }).id
+    );
+    this.fn.addEdge(lStepB, lHdrB);
+    this.fn.emit(lStepB, "Jump", [], { target: lHdrB.id });
+    this.sealBlock(lHdrB);
+
+    this.curBlock = wStepB;
+    this.writeVariable(wKey, wStepB, stepW);
+    this.fn.addEdge(wStepB, wHdrB);
+    this.fn.emit(wStepB, "Jump", [], { target: wHdrB.id });
+    this.sealBlock(wHdrB);
+
+    this.popScope();
+    this.curBlock = doneB;
+    return seqId;
+  }
+
   lowerInlineHofCall(ex) {
     if (ex.callee.object.type === "ThisExpression") {
       throw new Error("this.hof custom collection receiver");
     }
     const method = ex.callee.property.name;
+    if (method === "sort") return this.lowerInlineSortCall(ex);
+    if ((method === "map" || method === "filter") && (!this.isTbcTarget || this.bundleOopInfo?.arraySubclasses?.size > 0)) {
+      throw new Error("unsupported map/filter target");
+    }
     const seqId = this.lowerExpr(ex.callee.object);
     this.fn.emit(this.curBlock, "AssertStdIter", [seqId], {
       initType: TypeKind.INT32,
       initOwn: OwnKind.UNBOXED,
     });
+    if (method === "map" || method === "filter") {
+      const isArr = this.fn.emit(this.curBlock, "ArrayIsArray", [seqId], { initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+      const okB = this.fn.createBlock(`hof_${method}_arrok`), deoptB = this.fn.createBlock(`hof_${method}_deopt`);
+      okB.loopDepth = this.curBlock.loopDepth; deoptB.loopDepth = this.curBlock.loopDepth;
+      this.fn.addEdge(this.curBlock, okB); this.fn.addEdge(this.curBlock, deoptB);
+      this.fn.emit(this.curBlock, "Branch", [isArr], { ifTrue: okB.id, ifFalse: deoptB.id });
+      this.sealBlock(deoptB); this.sealBlock(okB);
+      this.hasThrowDeopt = true;
+      this.fn.emit(deoptB, "Deopt", [], { reason: "non_array_hof" });
+      this.curBlock = okB;
+    }
     const cb = ex.arguments[0];
     const initVal = method === "reduce" ? this.lowerExpr(ex.arguments[1]) : null;
 
@@ -1841,15 +2541,33 @@ class UniversalSSABuilder {
     const idxKey = this.declareVar("__hof_i", false);
     this.writeVariable(idxKey, this.curBlock, this.emitConstNum(this.curBlock, 0));
 
-    // Snapshot length once before loop per ECMA-262 Array.prototype.{forEach,reduce,every,some}
+    // Snapshot length once before loop per ECMA-262 Array.prototype.{forEach,reduce,every,some,map,filter,find,findIndex}
     const snapLen = this.fn.emit(this.curBlock, "GetLen", [seqId], {
       initType: TypeKind.INT32,
       initOwn: OwnKind.UNBOXED,
     }).id;
 
     const resKey = this.declareVar("__hof_res", false);
+    let outSeq = null;
+    let outLenKey = null;
     if (method === "reduce") {
       this.writeVariable(resKey, this.curBlock, initVal);
+    } else if (method === "map") {
+      this.hasThrowDeopt = true;
+      outSeq = this.fn.emit(this.curBlock, "ArrAlloc", [snapLen], { preSized: true, initType: SEQ_TYPE, initOwn: OwnKind.OWNED }).id;
+      this.writeVariable(resKey, this.curBlock, outSeq);
+    } else if (method === "filter") {
+      this.hasThrowDeopt = true;
+      outSeq = this.fn.emit(this.curBlock, "ArrAlloc", [], { initType: SEQ_TYPE, initOwn: OwnKind.OWNED }).id;
+      outLenKey = this.declareVar("__hof_olen", false);
+      this.writeVariable(outLenKey, this.curBlock, this.emitConstNum(this.curBlock, 0));
+      this.writeVariable(resKey, this.curBlock, outSeq);
+    } else if (method === "findIndex") {
+      this.writeVariable(resKey, this.curBlock, this.emitConstNum(this.curBlock, -1));
+    } else if (method === "find") {
+      const u = this.fn.emit(this.curBlock, "ConstUndef", [], { initType: TypeKind.ANY_JS }).id;
+      this.undefIds.add(u);
+      this.writeVariable(resKey, this.curBlock, u);
     } else if (method === "every") {
       this.writeVariable(
         resKey,
@@ -1920,8 +2638,10 @@ class UniversalSSABuilder {
         this.writeVariable(pIx, bodyB, curIdx);
       }
     } else {
-      const pEl = this.declareVar(cb.params[0].name, false);
-      this.writeVariable(pEl, bodyB, elemVal);
+      if (cb.params.length >= 1) {
+        const pEl = this.declareVar(cb.params[0].name, false);
+        this.writeVariable(pEl, bodyB, elemVal);
+      }
       if (cb.params.length >= 2) {
         const pIx = this.declareVar(cb.params[1].name, false);
         this.writeVariable(pIx, bodyB, curIdx);
@@ -1954,13 +2674,13 @@ class UniversalSSABuilder {
       this.pendingLabels = prevPending;
       this.inlineReturnTarget = prevRetTgt;
       if (this.curBlock && !this.isTerminated(this.curBlock)) {
-        if (method === "reduce") throw new Error("reduce callback missing return");
+        if (method === "reduce" || method === "map") throw new Error("hof callback missing return");
         this.writeVariable(cbRetKey, this.curBlock, this.emitConstNum(this.curBlock, 0));
         this.fn.addEdge(this.curBlock, cbExitB);
         this.fn.emit(this.curBlock, "Jump", [], { target: cbExitB.id });
       }
-      if (method === "reduce" && tgt.sawBareReturn) {
-        throw new Error("reduce callback bare return");
+      if ((method === "reduce" || method === "map") && tgt.sawBareReturn) {
+        throw new Error("hof callback bare return");
       }
     }
     this.popScope();
@@ -2013,6 +2733,33 @@ class UniversalSSABuilder {
       );
       this.fn.addEdge(shortB, exitB);
       this.fn.emit(shortB, "Jump", [], { target: exitB.id });
+    } else if (method === "map") {
+      this.fn.emit(cbExitB, "SetElem", [outSeq, curIdx, cbVal]);
+      this.fn.addEdge(cbExitB, stepB);
+      this.fn.emit(cbExitB, "Jump", [], { target: stepB.id });
+    } else if (method === "filter") {
+      const keepB = this.fn.createBlock("hof_filter_keep");
+      keepB.loopDepth = d;
+      this.fn.addEdge(cbExitB, keepB);
+      this.fn.addEdge(cbExitB, stepB);
+      this.fn.emit(cbExitB, "Branch", [cbVal], { ifTrue: keepB.id, ifFalse: stepB.id });
+      this.sealBlock(keepB);
+      const curOlen = this.readVariable(outLenKey, keepB);
+      this.fn.emit(keepB, "SetElem", [outSeq, curOlen, elemVal]);
+      const nxtOlen = this.fn.emit(keepB, "BinOp", [curOlen, this.emitConstNum(keepB, 1)], { op: "+" }).id;
+      this.writeVariable(outLenKey, keepB, nxtOlen);
+      this.fn.addEdge(keepB, stepB);
+      this.fn.emit(keepB, "Jump", [], { target: stepB.id });
+    } else if (method === "findIndex" || method === "find") {
+      const foundB = this.fn.createBlock(`hof_${method}_found`);
+      foundB.loopDepth = d;
+      this.fn.addEdge(cbExitB, foundB);
+      this.fn.addEdge(cbExitB, stepB);
+      this.fn.emit(cbExitB, "Branch", [cbVal], { ifTrue: foundB.id, ifFalse: stepB.id });
+      this.sealBlock(foundB);
+      this.writeVariable(resKey, foundB, method === "findIndex" ? curIdx : elemVal);
+      this.fn.addEdge(foundB, exitB);
+      this.fn.emit(foundB, "Jump", [], { target: exitB.id });
     }
 
     this.sealBlock(stepB);
@@ -2323,12 +3070,15 @@ class UniversalSSABuilder {
           return phi.id;
         }
         if (ex.operator !== "&&" && ex.operator !== "||") throw new Error("unsupported logical op");
-        const l = this.lowerExpr(ex.left);
-        const preB = this.curBlock;
+        const baseDepthL = this.curBlock.loopDepth;
         const rhsB = this.fn.createBlock("logic_rhs");
         const joinB = this.fn.createBlock("logic_join");
-        rhsB.loopDepth = preB.loopDepth;
-        joinB.loopDepth = preB.loopDepth;
+        rhsB.loopDepth = baseDepthL;
+        joinB.loopDepth = baseDepthL;
+        const l = (ex.operator === "||" && ex.left.type === "ChainExpression" && ex.left._chainMode === "or_lhs")
+          ? this.lowerChainStepsToTarget(ex.left, rhsB)
+          : this.lowerExpr(ex.left);
+        const preB = this.curBlock;
         if (ex.operator === "&&") {
           this.fn.addEdge(preB, rhsB);
           this.fn.addEdge(preB, joinB);
@@ -2386,33 +3136,43 @@ class UniversalSSABuilder {
         return phi.id;
       }
       case "ChainExpression": {
-        if (ex._chainMode !== "bool") throw new Error("non-bool ChainExpression");
+        if (ex._chainMode !== "bool" && ex._chainMode !== "value") throw new Error("non-bool ChainExpression");
+        const isValChain = ex._chainMode === "value";
         const baseDepth = this.curBlock.loopDepth;
-        const shortB = this.fn.createBlock("chain_false");
+        const shortB = this.fn.createBlock(isValChain ? "chain_undef" : "chain_false");
         const joinB = this.fn.createBlock("chain_join");
         shortB.loopDepth = baseDepth;
         joinB.loopDepth = baseDepth;
         const cVal = this.lowerChainStepsToTarget(ex, shortB);
         const okEnd = this.curBlock;
-        const neg1 = this.fn.emit(okEnd, "UnaryOp", [cVal], { op: "!", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
-        const asBoolVal = this.fn.emit(okEnd, "UnaryOp", [neg1], { op: "!", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+        let okVal = cVal;
+        if (!isValChain) {
+          const neg1 = this.fn.emit(okEnd, "UnaryOp", [cVal], { op: "!", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+          okVal = this.fn.emit(okEnd, "UnaryOp", [neg1], { op: "!", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+        }
         this.fn.addEdge(okEnd, joinB);
         this.fn.emit(okEnd, "Jump", [], { target: joinB.id });
         this.sealBlock(shortB);
         if (shortB.preds.length === 0) {
           this.sealBlock(joinB);
           this.curBlock = joinB;
-          return asBoolVal;
+          return okVal;
         }
-        const fVal = this.fn.emit(shortB, "ConstBool", [], { value: false, initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+        let fVal;
+        if (isValChain) {
+          fVal = this.fn.emit(shortB, "ConstUndef", [], { initType: TypeKind.ANY_JS }).id;
+          this.undefIds.add(fVal);
+        } else {
+          fVal = this.fn.emit(shortB, "ConstBool", [], { value: false, initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+        }
         this.fn.addEdge(shortB, joinB);
         this.fn.emit(shortB, "Jump", [], { target: joinB.id });
         this.sealBlock(joinB);
         this.curBlock = joinB;
-        const phi = this.fn.emitPhi(joinB, "chain_b");
-        phi.extra.incomings.set(okEnd.id, asBoolVal);
+        const phi = this.fn.emitPhi(joinB, isValChain ? "chain_v" : "chain_b");
+        phi.extra.incomings.set(okEnd.id, okVal);
         phi.extra.incomings.set(shortB.id, fVal);
-        phi.args = [asBoolVal, fVal];
+        phi.args = [okVal, fVal];
         return phi.id;
       }
       case "TemplateLiteral": {
@@ -2438,9 +3198,9 @@ class UniversalSSABuilder {
         }
         const cName = ex.callee.name;
         const hasVar = Boolean(this.resolveVar(cName));
-        if (!hasVar && this.taAliases.has(cName) && ex.arguments.length === 1) {
+        if (!hasVar && this.taAliases.has(cName) && (ex.arguments.length === 1 || (this.isTbcTarget && ex.arguments.length === 0))) {
           const taKind = this.taAliases.get(cName);
-          const argId = this.lowerExpr(ex.arguments[0]);
+          const argId = ex.arguments.length === 1 ? this.lowerExpr(ex.arguments[0]) : this.emitConstNum(this.curBlock, 0);
           this.hasThrowDeopt = true;
           return this.fn.emit(this.curBlock, "NewTypedArray", [argId], {
             taKind,
@@ -2544,6 +3304,9 @@ class UniversalSSABuilder {
               initOwn: OwnKind.UNBOXED,
             }).id;
           }
+          if (ex.object.type === "ThisExpression") {
+            return this.emitSelfProtoGetterOrProp(obj, true, pName);
+          }
           const objIns = this.fn.instrById.get(obj);
           if (objIns?.op === "ObjAlloc" && objIns.extra?.ctorName && this.bundleOopInfo) {
             const gMap = this.bundleOopInfo.classGetters.get(objIns.extra.ctorName);
@@ -2567,8 +3330,11 @@ class UniversalSSABuilder {
       }
       case "CallExpression": {
         // 1. Inline HOF Loop Fusion (.reduce / .forEach / .every / .some)
-        if (isRecognizedInlineHofCall(ex)) return this.lowerInlineHofCall(ex);
+        if (isRecognizedInlineHofCall(ex, this.bundleOopInfo)) return this.lowerInlineHofCall(ex);
         const evalArgs = () => ex.arguments.map((a) => { if (a.type === "SpreadElement") throw new Error("spread arg"); return this.lowerExpr(a); });
+        if (ex.callee.type === "Identifier" && this.localInlineHelpers.has(ex.callee.name)) {
+          return this.lowerLocalInlineHelperCall(this.localInlineHelpers.get(ex.callee.name), evalArgs());
+        }
         // 2. Direct Self-Recursion (both loop-bearing and loop-free tree/AST traversal kernels)
         if (ex.callee.type === "Identifier" && ex.callee.name === this.selfName && this.hasSelfCalls &&
             ex.arguments.length >= this.minArgs && ex.arguments.length <= this.origParamNames.length) {
@@ -2763,6 +3529,116 @@ class UniversalSSABuilder {
             !(ex.callee.object.type === "Identifier" && (BUILTIN_GLOBALS.has(ex.callee.object.name) || ex.callee.object.name === "Reflect") && !this.resolveVar(ex.callee.object.name)) &&
             !ex.arguments.some((a) => a.type === "SpreadElement")) {
           const m = ex.callee.property.name;
+          if (m === "pop" && ex.arguments.length === 0 &&
+              !this.bundleOopInfo?.methodsByName.has("pop") && !this.bundleOopInfo?.kernelMethodRetTy.has("pop")) {
+            const sObj = this.lowerExpr(ex.callee.object);
+            this.fn.emit(this.curBlock, "AssertStdIter", [sObj], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED });
+            const isArr = this.fn.emit(this.curBlock, "ArrayIsArray", [sObj], { initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+            const okB = this.fn.createBlock("pop_arrok"), deoptB = this.fn.createBlock("pop_deopt");
+            const ld = this.curBlock.loopDepth;
+            okB.loopDepth = ld; deoptB.loopDepth = ld;
+            this.fn.addEdge(this.curBlock, okB); this.fn.addEdge(this.curBlock, deoptB);
+            this.fn.emit(this.curBlock, "Branch", [isArr], { ifTrue: okB.id, ifFalse: deoptB.id });
+            this.sealBlock(deoptB); this.sealBlock(okB);
+            this.hasThrowDeopt = true;
+            this.fn.emit(deoptB, "Deopt", [], { reason: "non_array_pop" });
+            this.curBlock = okB;
+            const curLen = this.fn.emit(okB, "GetLen", [sObj], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id;
+            const hasEl = this.fn.emit(okB, "CmpOp", [curLen, this.emitConstNum(okB, 0)], {
+              op: ">", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED,
+            }).id;
+            if (ex._stmtVoid) {
+              const doB = this.fn.createBlock("pop_do"), joinB = this.fn.createBlock("pop_vjoin");
+              doB.loopDepth = ld; joinB.loopDepth = ld;
+              this.fn.addEdge(okB, doB); this.fn.addEdge(okB, joinB);
+              this.fn.emit(okB, "Branch", [hasEl], { ifTrue: doB.id, ifFalse: joinB.id });
+              this.sealBlock(doB);
+              const lastIdx = this.fn.emit(doB, "BinOp", [curLen, this.emitConstNum(doB, 1)], { op: "-" }).id;
+              this.fn.emit(doB, "SetElem", [sObj, lastIdx, lastIdx], { isPop: true });
+              this.fn.addEdge(doB, joinB);
+              this.fn.emit(doB, "Jump", [], { target: joinB.id });
+              this.sealBlock(joinB);
+              this.curBlock = joinB;
+              return this.emitConstNum(joinB, 0);
+            }
+            const neB = this.fn.createBlock("pop_ne"), empB = this.fn.createBlock("pop_emp"), joinB = this.fn.createBlock("pop_join");
+            neB.loopDepth = ld; empB.loopDepth = ld; joinB.loopDepth = ld;
+            this.fn.addEdge(okB, neB); this.fn.addEdge(okB, empB);
+            this.fn.emit(okB, "Branch", [hasEl], { ifTrue: neB.id, ifFalse: empB.id });
+            this.sealBlock(neB);
+            const lastIdx = this.fn.emit(neB, "BinOp", [curLen, this.emitConstNum(neB, 1)], { op: "-" }).id;
+            const elVal = this.fn.emit(neB, "GetElem", [sObj, lastIdx]).id;
+            this.fn.emit(neB, "SetElem", [sObj, lastIdx, lastIdx], { isPop: true });
+            this.fn.addEdge(neB, joinB);
+            this.fn.emit(neB, "Jump", [], { target: joinB.id });
+            this.sealBlock(empB);
+            const uVal = this.fn.emit(empB, "ConstUndef", [], {
+              initType: TypeKind.ANY_JS,
+              _fromEmptyPop: true,
+              _popNeBlockId: neB.id,
+              _popEmpBlockId: empB.id,
+              _popJoinBlockId: joinB.id,
+              _popElVid: elVal,
+            }).id;
+            this.undefIds.add(uVal);
+            this.fn.addEdge(empB, joinB);
+            this.fn.emit(empB, "Jump", [], { target: joinB.id });
+            this.sealBlock(joinB);
+            this.curBlock = joinB;
+            const phi = this.fn.emitPhi(joinB, "pop_val");
+            phi.extra.incomings.set(neB.id, elVal);
+            phi.extra.incomings.set(empB.id, uVal);
+            phi.args = [elVal, uVal];
+            return phi.id;
+          }
+          if (m === "slice" && !ex._stmtVoid && ex.arguments.length === 0 &&
+              !this.bundleOopInfo?.methodsByName.has("slice") && !this.bundleOopInfo?.kernelMethodRetTy.has("slice") &&
+              !(this.bundleOopInfo?.arraySubclasses?.size > 0)) {
+            const sObj = this.lowerExpr(ex.callee.object);
+            this.fn.emit(this.curBlock, "AssertStdIter", [sObj], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED });
+            const isArr = this.fn.emit(this.curBlock, "ArrayIsArray", [sObj], { initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+            const okB = this.fn.createBlock("slc_arrok"), deoptB = this.fn.createBlock("slc_deopt");
+            const ld = this.curBlock.loopDepth;
+            okB.loopDepth = ld; deoptB.loopDepth = ld;
+            this.fn.addEdge(this.curBlock, okB); this.fn.addEdge(this.curBlock, deoptB);
+            this.fn.emit(this.curBlock, "Branch", [isArr], { ifTrue: okB.id, ifFalse: deoptB.id });
+            this.sealBlock(deoptB); this.sealBlock(okB);
+            this.hasThrowDeopt = true;
+            this.fn.emit(deoptB, "Deopt", [], { reason: "non_array_slice" });
+            this.curBlock = okB;
+            const snapLen = this.fn.emit(okB, "GetLen", [sObj], { initType: TypeKind.INT32, initOwn: OwnKind.UNBOXED }).id;
+            const outSeq = this.fn.emit(okB, "ArrAlloc", [snapLen], { preSized: true, initType: SEQ_TYPE, initOwn: OwnKind.OWNED }).id;
+            this.pushScope();
+            const idxKey = this.declareVar("__slc_i", false);
+            this.writeVariable(idxKey, okB, this.emitConstNum(okB, 0));
+            const hdrB = this.fn.createBlock("slc_hdr"), bodyB = this.fn.createBlock("slc_body"), exitB = this.fn.createBlock("slc_exit");
+            hdrB.loopDepth = ld + 1; hdrB.isLoopHeader = true;
+            bodyB.loopDepth = ld + 1; exitB.loopDepth = ld;
+            this.fn.addEdge(okB, hdrB);
+            this.fn.emit(okB, "Jump", [], { target: hdrB.id });
+            this.curBlock = hdrB;
+            const curIdx = this.readVariable(idxKey, hdrB);
+            const cond = this.fn.emit(hdrB, "CmpOp", [curIdx, snapLen], { op: "<", initType: TypeKind.BOOL, initOwn: OwnKind.UNBOXED }).id;
+            this.fn.addEdge(hdrB, bodyB); this.fn.addEdge(hdrB, exitB);
+            this.fn.emit(hdrB, "Branch", [cond], { ifTrue: bodyB.id, ifFalse: exitB.id });
+            this.sealBlock(bodyB); this.sealBlock(exitB);
+            this.curBlock = bodyB;
+            const el = this.fn.emit(bodyB, "GetElem", [sObj, curIdx], { _matchSeqElem: true }).id;
+            this.fn.emit(bodyB, "SetElem", [outSeq, curIdx, el]);
+            this.writeVariable(idxKey, bodyB, this.fn.emit(bodyB, "BinOp", [curIdx, this.emitConstNum(bodyB, 1)], { op: "+" }).id);
+            this.fn.addEdge(bodyB, hdrB);
+            this.fn.emit(bodyB, "Jump", [], { target: hdrB.id });
+            this.sealBlock(hdrB);
+            this.popScope();
+            this.curBlock = exitB;
+            return outSeq;
+          }
+          if (m === "join" && !ex._stmtVoid && ex.arguments.length <= 1 && !this.bundleOopInfo?.methodsByName.has("join")) {
+            const aObj = this.lowerExpr(ex.callee.object);
+            const sepVid = ex.arguments.length === 1 ? this.lowerExpr(ex.arguments[0]) : this.emitConstStr(this.curBlock, ",");
+            this.hasThrowDeopt = true;
+            return this.fn.emit(this.curBlock, "StrJoin", [aObj, sepVid], { initType: STR_TYPE, initOwn: OwnKind.BORROWED }).id;
+          }
           if (ex.arguments.length === 1) {
             if (m === "toString" && !ex._stmtVoid && !this.bundleOopInfo?.methodsByName.has("toString")) {
               const nObj = this.lowerExpr(ex.callee.object);
@@ -2810,8 +3686,10 @@ class UniversalSSABuilder {
           this.fn.emit(this.curBlock, "Deopt", [], { reason: "guarded_opt_cb" });
           return this.emitConstNum(this.curBlock, 0);
         }
-        // 10. P1-1 (TBC): State-Synchronizing External JS Call-Out (e.g. this.cbs.ontext(...))
-        if (this.isTbcTarget && Boolean(ex._stmtVoid) && !ex.arguments.some((a) => a.type === "SpreadElement") && ex.arguments.length <= 16) {
+        // 10. P1-1 (TBC): State-Synchronizing External JS Call-Out (void statement or zero-deopt BOXED_ELEM tail return)
+        if (this.isTbcTarget && Boolean(ex._stmtVoid || ex._tailRetBoxed) && !ex.arguments.some((a) => a.type === "SpreadElement") && ex.arguments.length <= 16) {
+          const isVoidC = Boolean(ex._stmtVoid);
+          const extraTy = isVoidC ? { initType: VOID_UNDEF } : { tailRetBoxed: true, initType: BOXED_ELEM, initOwn: OwnKind.BORROWED };
           if (ex.callee.type === "MemberExpression" && !ex.callee.computed &&
               ex.callee.property.type === "Identifier" && ex.callee.object.type !== "Super") {
             const recvVid = this.lowerExpr(ex.callee.object);
@@ -2820,8 +3698,8 @@ class UniversalSSABuilder {
             return this.fn.emit(this.curBlock, "CallJS", [recvVid, ...aVids], {
               prop: ex.callee.property.name,
               isPropCall: true,
-              isVoid: Boolean(ex._stmtVoid),
-              ...(ex._stmtVoid ? { initType: VOID_UNDEF } : {}),
+              isVoid: isVoidC,
+              ...extraTy,
             }).id;
           }
           if (ex.callee.type === "Identifier") {
@@ -2831,8 +3709,8 @@ class UniversalSSABuilder {
             this.hasThrowDeopt = true;
             return this.fn.emit(this.curBlock, "CallJS", [gVid, ...aVids, fnVid], {
               isPropCall: false,
-              isVoid: Boolean(ex._stmtVoid),
-              ...(ex._stmtVoid ? { initType: VOID_UNDEF } : {}),
+              isVoid: isVoidC,
+              ...extraTy,
             }).id;
           }
         }
@@ -2865,13 +3743,50 @@ class UniversalSSABuilder {
     return this.scriptGlobals?._lex?.has(name) ? this.getGlobalLexObjVid() : this.getGlobalObjVid();
   }
 
+  resolveSelfProtoGetter(pName) {
+    if (!this.isTbcTarget || !this.bundleOopInfo || this.enclosingClasses.length === 0) return null;
+    const selfCls = this.enclosingClasses[this.enclosingClasses.length - 1];
+    const gInfo = this.bundleOopInfo.resolvableGetters.get(selfCls)?.get(pName);
+    if (!gInfo || gInfo.fnNode === this.fnNode) return null;
+    if (this.localDecls.has(gInfo.ownerClass)) return null;
+    if (!this.isAnyScriptGlobal(gInfo.ownerClass) && !this.fnNode._visibleLexBindings?.has(gInfo.ownerClass)) return null;
+    return { helperName: `__get$${gInfo.ownerClass}$${gInfo.prop}`, ...gInfo };
+  }
+
+  emitSelfProtoGetterOrProp(recvVid, isSelfThis, pName) {
+    if (isSelfThis && this.activeProtoGetters?.has(pName)) {
+      const pg = this.protoGetterMap?.get(pName);
+      if (pg && this.helperCaptureMap.has(pg.helperName) && this.canRefCtorInCaller(pg.ownerClass)) {
+        const ctorVid = this.getCtorRefVid(pg.ownerClass);
+        if (ctorVid !== null) {
+          this.hasThrowDeopt = true;
+          this.fn.emit(this.curBlock, "GuardProto", [recvVid, ctorVid], {
+            ctorName: pg.ownerClass,
+            method: pg.prop,
+            isProtoGetter: true,
+          });
+          const gArgs = [recvVid];
+          for (const capName of this.helperCaptureMap.get(pg.helperName)) {
+            const cKey = this.resolveVar(capName);
+            if (!cKey) throw new Error(`missing helper cap ${capName}`);
+            gArgs.push(this.readVariable(cKey, this.curBlock));
+          }
+          return this.fn.emit(this.curBlock, "CallDirect", gArgs, { callee: pg.helperName }).id;
+        }
+      }
+    }
+    return this.emitGetPropWithHints(recvVid, pName);
+  }
+
   emitGetPropWithHints(objVid, prop, extra = {}) {
     const hObj = Boolean(this.bundleOopInfo?.strictObjFields.has(prop));
     const hBool = !hObj && Boolean(this.bundleOopInfo?.strictBoolFields.has(prop));
+    const hStr = !hObj && !hBool && Boolean(this.bundleOopInfo?.strictStrFields.has(prop));
     return this.fn.emit(this.curBlock, "GetProp", [objVid], {
       prop,
       ...(hObj ? { hintObj: true } : {}),
       ...(hBool ? { hintBool: true } : {}),
+      ...(hStr ? { hintStr: true } : {}),
       ...extra,
     }).id;
   }
@@ -3788,6 +4703,18 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
       } else if (ins.op === "CharCodeAt" || ins.op === "StrCodePointAt" || ins.op === "StrCharAt" || ins.op === "StrElemAt" || ins.op === "StrSlice" || ins.op === "StrSubstring") {
         strProducers.add(ins.args[0]);
         if (ins.op !== "StrSlice") strictStrProducers.add(ins.args[0]);
+      } else if (ins.op === "StrJoin") {
+        elemSeqProducers.add(ins.args[0]);
+        strProducers.add(ins.args[1]);
+        strProducers.add(ins.id);
+        strictStrProducers.add(ins.id);
+        for (const jb of fn.blocks) {
+          for (const ji of jb.instrs) {
+            if (!ji.dead && ji.op === "SetElem" && ji.args[0] === ins.args[0]) {
+              boxedProducers.add(ji.args[2]);
+            }
+          }
+        }
       } else if (ins.op === "StrIndexOf" || ins.op === "StrLastIndexOf" || ins.op === "StrStartsEnds") {
         strProducers.add(ins.args[0]);
         strProducers.add(ins.args[1]);
@@ -3850,6 +4777,26 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
       if (!scalarUse) objProducers.add(ins.id);
     }
   }
+  for (const b of fn.blocks) {
+    for (const ins of b.instrs) {
+      if (ins.dead || ins.op !== "GetProp" || !ins.extra.hintStr) continue;
+      if (objProducers.has(ins.id) || elemSeqProducers.has(ins.id)) continue;
+      let scalarUse = false;
+      for (const b2 of fn.blocks) {
+        for (const u of b2.instrs) {
+          if (u.dead || !u.args.includes(ins.id)) continue;
+          if (["BinOpI32Wrap", "BitOp", "MathIntrinsic", "NumPred"].includes(u.op) ||
+              (u.op === "BinOp" && u.extra.op !== "+") ||
+              (u.op === "UnaryOp" && u.extra.op !== "!")) {
+            scalarUse = true;
+            break;
+          }
+        }
+        if (scalarUse) break;
+      }
+      if (!scalarUse) strProducers.add(ins.id);
+    }
+  }
 
   // Bidirectional Phi category closure (propagates PLAIN_OBJ / STR_TYPE / SEQ_TYPE across loop Phis & ConstNull,
   // while sparing genuinely polymorphic TBC Phis whose incoming branches produce disjoint concrete categories!)
@@ -3875,7 +4822,10 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
       for (const phi of b.phis) {
         if (phi.dead) continue;
         const ids = [phi.id, ...phi.extra.incomings.values()];
-        const nonNullIds = ids.filter((id) => fn.instrById.get(id)?.op !== "ConstNull");
+        const nonNullIds = ids.filter((id) => {
+          const op = fn.instrById.get(id)?.op;
+          return op !== "ConstNull" && op !== "ConstUndef";
+        });
         for (const catSet of [objProducers, strProducers, strictStrProducers, elemSeqProducers]) {
           if (ids.some((id) => catSet.has(id))) {
             if (_tbcPolyPhiOk && !catSet.has(phi.id) && nonNullIds.some((id) => id !== phi.id && isDisjointFromCat(id, catSet))) {
@@ -3946,10 +4896,40 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
         const [a, c] = ins.args;
         const ia = fn.instrById.get(a);
         const ic = fn.instrById.get(c);
-        if (strProducers.has(a) && ic?.op !== "ConstNull" && !strProducers.has(c)) { strProducers.add(c); catChanged = true; }
-        if (strProducers.has(c) && ia?.op !== "ConstNull" && !strProducers.has(a)) { strProducers.add(a); catChanged = true; }
-        if (objProducers.has(a) && ic?.op !== "ConstNull" && !objProducers.has(c)) { objProducers.add(c); catChanged = true; }
-        if (objProducers.has(c) && ia?.op !== "ConstNull" && !objProducers.has(a)) { objProducers.add(a); catChanged = true; }
+        if (strProducers.has(a) && ic?.op !== "ConstNull" && ic?.op !== "ConstUndef" && !strProducers.has(c)) { strProducers.add(c); catChanged = true; }
+        if (strProducers.has(c) && ia?.op !== "ConstNull" && ia?.op !== "ConstUndef" && !strProducers.has(a)) { strProducers.add(a); catChanged = true; }
+        if (objProducers.has(a) && ic?.op !== "ConstNull" && ic?.op !== "ConstUndef" && !objProducers.has(c)) { objProducers.add(c); catChanged = true; }
+        if (objProducers.has(c) && ia?.op !== "ConstNull" && ia?.op !== "ConstUndef" && !objProducers.has(a)) { objProducers.add(a); catChanged = true; }
+      }
+    }
+    // Intra-procedural SetProp(objId, valId, prop) -> GetProp(objId, prop) category propagation (e.g. `state.pending += slice`)
+    const propSets = new Map(), propGets = new Map();
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (ins.dead || !ins.extra?.prop) continue;
+        if (ins.op === "SetProp") {
+          const k = `${ins.args[0]}:${ins.extra.prop}`;
+          let arr = propSets.get(k);
+          if (!arr) { arr = []; propSets.set(k, arr); }
+          arr.push(ins.args[1]);
+        } else if (ins.op === "GetProp" && !ins.extra.isBrandGuard) {
+          const k = `${ins.args[0]}:${ins.extra.prop}`;
+          let arr = propGets.get(k);
+          if (!arr) { arr = []; propGets.set(k, arr); }
+          arr.push(ins.id);
+        }
+      }
+    }
+    for (const [k, gIds] of propGets.entries()) {
+      const sVals = propSets.get(k);
+      if (!sVals || sVals.length === 0) continue;
+      for (const catSet of [strProducers, objProducers, elemSeqProducers]) {
+        if (!sVals.some((vid) => catSet.has(vid))) continue;
+        if (sVals.some((vid) => { const op = fn.instrById.get(vid)?.op; return op !== "ConstNull" && op !== "ConstUndef" && isDisjointFromCat(vid, catSet); })) continue;
+        if (gIds.some((gid) => isDisjointFromCat(gid, catSet))) continue;
+        for (const gid of gIds) {
+          if (!catSet.has(gid)) { catSet.add(gid); catChanged = true; }
+        }
       }
     }
   }
@@ -4184,10 +5164,11 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
         else if (strProducers.has(ins.id)) { ins.type = STR_TYPE; ins.own = OwnKind.BORROWED; }
         else if (seqProducers.has(ins.id)) { ins.type = SEQ_TYPE; ins.own = OwnKind.BORROWED; }
         else if (objProducers.has(ins.id)) { ins.type = TypeKind.PLAIN_OBJ; ins.own = OwnKind.BORROWED; }
-        else if (ins.extra.hintBool) { ins.type = TypeKind.BOOL; ins.own = OwnKind.UNBOXED; }
+        else if (ins.extra.hintBool && !_tbcPolyPhiOk) { ins.type = TypeKind.BOOL; ins.own = OwnKind.UNBOXED; }
         else { ins.type = TypeKind.FLOAT64; ins.own = OwnKind.UNBOXED; }
       } else if (ins.op === "CallJS") {
         if (ins.extra.isVoid) { ins.type = VOID_UNDEF; ins.own = OwnKind.UNBOXED; }
+        else if (ins.extra.tailRetBoxed) { ins.type = BOXED_ELEM; ins.own = OwnKind.BORROWED; }
         else if (strProducers.has(ins.id)) { ins.type = STR_TYPE; ins.own = OwnKind.BORROWED; }
         else if (seqProducers.has(ins.id)) { ins.type = SEQ_TYPE; ins.own = OwnKind.BORROWED; }
         else if (objProducers.has(ins.id)) { ins.type = TypeKind.PLAIN_OBJ; ins.own = OwnKind.BORROWED; }
@@ -4339,10 +5320,17 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
   const nonNumSetSeqs = new Set();
   for (const b of fn.blocks) {
     for (const ins of b.instrs) {
-      if (ins.dead || ins.op !== "SetElem") continue;
-      const vt = fn.instrById.get(ins.args[2])?.type;
-      if (vt && vt !== TypeKind.INT32 && vt !== TypeKind.FLOAT64) {
-        nonNumSetSeqs.add(ins.args[0]);
+      if (ins.dead) continue;
+      if (ins.op === "SetElem" && !ins.extra.isPop) {
+        const vt = fn.instrById.get(ins.args[2])?.type;
+        if (vt && vt !== TypeKind.INT32 && vt !== TypeKind.FLOAT64) {
+          nonNumSetSeqs.add(ins.args[0]);
+        }
+      } else if (ins.op === "GetElem" && fn.writtenSeqs.has(ins.args[0])) {
+        const et = ins.type;
+        if (et && et !== TypeKind.INT32 && et !== TypeKind.FLOAT64) {
+          nonNumSetSeqs.add(ins.args[0]);
+        }
       }
     }
   }
@@ -4407,19 +5395,28 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
                         (u.op === "CollectionSet" && (u.args[1] === ins.id || u.args[2] === ins.id) && u.args[0] !== ins.id) ||
                         (u.op === "SetDynProp" && u.args[2] === ins.id && u.args[0] !== ins.id) ||
                         (u.op === "CallJS" && u.args[0] !== ins.id && (u.extra.isPropCall || u.args[u.args.length - 1] !== ins.id));
+              if (!okT && u.op === "CmpOp" && (u.extra.op === "===" || u.extra.op === "!==")) {
+                const peerId = u.args[0] === ins.id ? u.args[1] : u.args[0];
+                const peerIns = fn.instrById.get(peerId);
+                if (peerIns && (peerIns.type === BOXED_ELEM || peerIns.type === NULL_TYPE ||
+                    ((peerIns.op === "GetElem" || peerIns.op === "GetProp" || peerIns.op === "GetDynProp") && peerIns.type === TypeKind.FLOAT64))) {
+                  okT = true;
+                }
+              }
               if (!okT && u.op === "SetProp" && u.args[1] === ins.id && u.args[0] !== ins.id) {
                 okT = ins.op === "GetProp" || ins.op === "GetDynProp" || nonNumSetSeqs.has(ins.args[0]) || boxedElemSeqs.has(ins.args[0]);
               }
-              if (!okT && u.op === "SetElem" && u.args[2] === ins.id && u.args[0] !== ins.id && u.args[1] !== ins.id) {
+              if (!okT && u.op === "SetElem" && !u.extra.isPop && u.args[2] === ins.id && u.args[0] !== ins.id && u.args[1] !== ins.id) {
                 const dSeq = u.args[0], dDef = fn.instrById.get(dSeq);
-                let canBox = nonNumSetSeqs.has(dSeq) || boxedElemSeqs.has(dSeq) || dDef?.op === "ArrAlloc";
+                const srcNonNum = ins.op === "GetElem" && (nonNumSetSeqs.has(ins.args[0]) || boxedElemSeqs.has(ins.args[0]));
+                let canBox = nonNumSetSeqs.has(dSeq) || boxedElemSeqs.has(dSeq) || srcNonNum || (!ins.extra._matchSeqElem && dDef?.op === "ArrAlloc");
                 if (!canBox && isBoxParam && dDef?.op !== "NewTypedArray" && !fn.stdIterSeqs.has(dSeq)) {
                   canBox = true;
                   for (const b3 of fn.blocks) {
                     for (const u3 of b3.instrs) {
                       if (u3.dead || u3.args[0] !== dSeq) continue;
                       if (u3.op === "GetElem" && (u3.type === TypeKind.INT32 || u3.type === TypeKind.FLOAT64)) canBox = false;
-                      else if (u3.op === "SetElem" && u3.args[2] !== ins.id) {
+                      else if (u3.op === "SetElem" && !u3.extra.isPop && u3.args[2] !== ins.id) {
                         const ovt = fn.instrById.get(u3.args[2])?.type;
                         if (ovt === TypeKind.INT32 || ovt === TypeKind.FLOAT64) canBox = false;
                       }
@@ -4445,6 +5442,32 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
               addedSeq = true;
             }
             if (addedSeq) propagateNonNumSeqs();
+          }
+        }
+      }
+    }
+  }
+
+  if (_isTbcInferEarly) {
+    for (const b of fn.blocks) {
+      for (const u of b.instrs) {
+        if (u.dead || u.op !== "CmpOp" || (u.extra.op !== "===" && u.extra.op !== "!==")) continue;
+        const i0 = fn.instrById.get(u.args[0]), i1 = fn.instrById.get(u.args[1]);
+        if (!i0 || !i1) continue;
+        if ((i0.type === BOXED_ELEM && i1.type !== BOXED_ELEM && i1.type !== NULL_TYPE) ||
+            (i1.type === BOXED_ELEM && i0.type !== BOXED_ELEM && i0.type !== NULL_TYPE)) {
+          // Revert unmatched peer back to FLOAT64 if the other side couldn't upgrade to BOXED_ELEM
+          if (i0.type === BOXED_ELEM && (i0.op === "GetElem" || i0.op === "GetProp" || i0.op === "GetDynProp")) {
+            i0.type = TypeKind.FLOAT64; i0.own = OwnKind.UNBOXED;
+          }
+          if (i1.type === BOXED_ELEM && (i1.op === "GetElem" || i1.op === "GetProp" || i1.op === "GetDynProp")) {
+            i1.type = TypeKind.FLOAT64; i1.own = OwnKind.UNBOXED;
+          }
+        } else if (i0.type === BOXED_ELEM && i1.type === BOXED_ELEM) {
+          for (const bi of [i0, i1]) {
+            if (bi.op === "GetElem" && !nonNumSetSeqs.has(bi.args[0])) {
+              boxedElemSeqs.add(bi.args[0]);
+            }
           }
         }
       }
@@ -4608,17 +5631,53 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           }
           for (const ui of ub.instrs) {
             if (ui.dead) continue;
-            if (ui.op === "GetLen" && undefWeb.has(ui.args[0])) badStrConsumer = true;
-            if (!ui.args.includes(ins.id)) continue;
+            if (!ui.args.some((a) => undefWeb.has(a))) continue;
             if (ui.op === "CmpOp") {
-              const other = ui.args[0] === ins.id ? ui.args[1] : ui.args[0];
-              const oty = fn.instrById.get(other)?.type;
-              if (oty === TypeKind.PLAIN_OBJ || oty === BOXED_ELEM) { hasObjPeer = true; badStrConsumer = true; }
-              else if (oty === STR_TYPE || strProducers.has(other)) { hasStrPeer = true; badObjConsumer = true; }
-              else if (oty === NULL_TYPE) { /* neutral */ }
-              else { badObjConsumer = true; badStrConsumer = true; }
-            } else if (ui.op === "Branch" || ui.op === "Return" || (ui.op === "SetProp" && ui.args[1] === ins.id) || (ui.op === "SetDynProp" && ui.args[2] === ins.id) || (ui.op === "CollectionAdd" && ui.args[1] === ins.id) || (ui.op === "CollectionSet" && (ui.args[1] === ins.id || ui.args[2] === ins.id)) || ui.op === "ObjAlloc") {
+              const lIn = undefWeb.has(ui.args[0]), rIn = undefWeb.has(ui.args[1]);
+              if (lIn && rIn) {
+                if (!["===", "!==", "==", "!="].includes(ui.extra.op)) { badObjConsumer = true; badStrConsumer = true; }
+              } else {
+                const other = lIn ? ui.args[1] : ui.args[0];
+                const oty = fn.instrById.get(other)?.type;
+                if (["===", "!==", "==", "!="].includes(ui.extra.op)) {
+                  if (oty === TypeKind.PLAIN_OBJ || oty === BOXED_ELEM) { hasObjPeer = true; badStrConsumer = true; }
+                  else if (oty === STR_TYPE || strProducers.has(other)) { hasStrPeer = true; badObjConsumer = true; }
+                  else if (oty === NULL_TYPE) { /* neutral */ }
+                  else { badObjConsumer = true; badStrConsumer = true; }
+                } else {
+                  badObjConsumer = true; badStrConsumer = true;
+                }
+              }
+            } else if (ui.op === "Branch" || ui.op === "Return" || ui.op === "ReturnAgg" || ui.op === "TypeOf" ||
+                       (ui.op === "UnaryOp" && ui.extra.op === "!") || ui.op === "ArrayIsArray" ||
+                       (ui.op === "SetProp" && !undefWeb.has(ui.args[0])) ||
+                       (ui.op === "SetDynProp" && !undefWeb.has(ui.args[0]) && !undefWeb.has(ui.args[1])) ||
+                       (ui.op === "SetElem" && !undefWeb.has(ui.args[0]) && !undefWeb.has(ui.args[1]) &&
+                        (nonNumSetSeqs.has(ui.args[0]) || boxedElemSeqs.has(ui.args[0]) || fn.instrById.get(ui.args[0])?.op === "ArrAlloc")) ||
+                       ((ui.op === "CollectionAdd" || ui.op === "CollectionHas" || ui.op === "CollectionGet") && !undefWeb.has(ui.args[0])) ||
+                       (ui.op === "CollectionSet" && !undefWeb.has(ui.args[0])) ||
+                       (ui.op === "ObjAlloc" && (!ui.extra.hasCtorArg || !undefWeb.has(ui.args[ui.args.length - 1]))) ||
+                       (ui.op === "ArrAlloc" && !ui.extra.preSized && !ui.extra.isSubArray) ||
+                       (ui.op === "CallJS" && !undefWeb.has(ui.args[0]) && (ui.extra.isPropCall || !undefWeb.has(ui.args[ui.args.length - 1])))) {
               // compatible with both PLAIN_OBJ and STR_TYPE ConstNull(isUndef)
+            } else if ((ui.op === "GetProp" || ui.op === "GetDynProp" || ui.op === "GuardProto" || ui.op === "CallMethodKernel") &&
+                       undefWeb.has(ui.args[0])) {
+              // PLAIN_OBJ rv[] holds JS_UNDEFINED; dereferencing checks JS_TAG_OBJECT and safely deopts if reached
+              badStrConsumer = true;
+            } else if (ui.op === "CallDirect") {
+              const cs = c2cSigs.get(ui.extra.callee);
+              if (cs && cs.paramTypes.length === ui.args.length) {
+                for (let ai = 0; ai < ui.args.length; ai++) {
+                  if (!undefWeb.has(ui.args[ai])) continue;
+                  const pt = cs.paramTypes[ai];
+                  if (pt === TypeKind.PLAIN_OBJ) { hasObjPeer = true; badStrConsumer = true; }
+                  else if (pt === STR_TYPE) { hasStrPeer = true; badObjConsumer = true; }
+                  else if (pt !== BOXED_ELEM) { badObjConsumer = true; badStrConsumer = true; }
+                }
+              } else {
+                badObjConsumer = true;
+                badStrConsumer = true;
+              }
             } else if (ui.op === "ToStr" || (ui.op === "BinOp" && ui.extra.op === "+")) {
               badObjConsumer = true;
             } else {
@@ -4632,6 +5691,36 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
           ins.extra.isUndef = true;
           ins.type = NULL_TYPE;
           upgradedUndef = true;
+        } else if (ins.extra._fromEmptyPop) {
+          const empB = fn.blocks.find((x) => x.id === ins.extra._popEmpBlockId);
+          const joinB = fn.blocks.find((x) => x.id === ins.extra._popJoinBlockId);
+          const popPhi = joinB?.phis.find((p) => !p.dead && p.args.length === 2 && p.args.includes(ins.id));
+          if (empB && joinB && popPhi) {
+            const elVid = ins.extra._popElVid;
+            ins.dead = true;
+            empB.instrs = empB.instrs.filter((i) => !i.dead && i.op !== "Jump");
+            empB.succs = [];
+            joinB.preds = joinB.preds.filter((pid) => pid !== empB.id);
+            fn.emit(empB, "Deopt", [], { reason: "empty_num_pop" });
+            fn.hasDeopt = true;
+            popPhi.dead = true;
+            for (const rb of fn.blocks) {
+              for (const rp of rb.phis) {
+                if (rp.dead) continue;
+                for (const [k, v] of rp.extra.incomings.entries()) {
+                  if (v === popPhi.id) rp.extra.incomings.set(k, elVid);
+                }
+                rp.args = [...new Set(rp.extra.incomings.values())];
+              }
+              for (const ri of rb.instrs) {
+                if (ri.dead) continue;
+                for (let ai = 0; ai < ri.args.length; ai++) {
+                  if (ri.args[ai] === popPhi.id) ri.args[ai] = elVid;
+                }
+              }
+            }
+            upgradedUndef = true;
+          }
         }
       }
     }
@@ -4672,11 +5761,119 @@ function inferUniversalTypes(fn, c2cSigs = new Map()) {
       pIns.extra._coerceStrParam = true;
     }
   }
+  if (_isTbcInfer) {
+    let addedStrSeq = false;
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (ins.dead || (ins.op !== "GetElem" && ins.op !== "GetProp" && ins.op !== "GetDynProp")) continue;
+        if (ins.op === "GetProp" && ins.extra.isBrandGuard) continue;
+        if (ins.type !== STR_TYPE && ins.type !== TypeKind.FLOAT64 && ins.type !== TypeKind.INT32) continue;
+        let onlyConcat = true, sawConcat = false;
+        for (const b2 of fn.blocks) {
+          for (const phi of b2.phis) {
+            if (!phi.dead && phi.args.includes(ins.id)) { onlyConcat = false; break; }
+          }
+          if (!onlyConcat) break;
+          for (const u of b2.instrs) {
+            if (u.dead || !u.args.includes(ins.id)) continue;
+            if (u.op === "ToStr" || (u.op === "BinOp" && u.extra.op === "+" && u.type === STR_TYPE)) {
+              sawConcat = true;
+            } else {
+              onlyConcat = false;
+              break;
+            }
+          }
+          if (!onlyConcat) break;
+        }
+        if (onlyConcat && sawConcat) {
+          ins.type = STR_TYPE;
+          ins.own = OwnKind.BORROWED;
+          ins.extra._coercePrimStr = true;
+          if (ins.op === "GetElem" && fn.writtenSeqs.has(ins.args[0]) && !nonNumSetSeqs.has(ins.args[0])) {
+            nonNumSetSeqs.add(ins.args[0]);
+            addedStrSeq = true;
+          }
+        }
+      }
+    }
+    if (addedStrSeq) propagateNonNumSeqs();
+  }
   // (P8b moved above alongside P3 so SetElem / pre-sized ArrAlloc sync boxedElemSeqs cleanly)
   // P4: Enable _nullableOptParam on PLAIN_OBJ / STR_TYPE / SEQ_TYPE optional parameters whose uses treat undefined identically to null
   for (const pIns of entryParamsByIdx) {
     if (pIns && pIns.extra._nullableOptCand && (pIns.type === TypeKind.PLAIN_OBJ || pIns.type === STR_TYPE || pIns.type === SEQ_TYPE)) {
       pIns.extra._nullableOptParam = true;
+    }
+  }
+
+  // P4b (TBC): Upgrade INT32-indexed CharCodeAt webs whose consumers strictly test equality against [0..65535] (or >= 0) to OOB -> -1 (zero lookahead deopt!)
+  if (_isTbcInfer) {
+    const visitedCc = new Set();
+    const getConstCodeUnit = (vid) => {
+      const ci = fn.instrById.get(vid);
+      if (!ci) return null;
+      if (ci.op === "ConstI32") return ci.extra.value;
+      if (ci.op === "ConstF64" && Number.isInteger(ci.extra.value)) return ci.extra.value;
+      return null;
+    };
+    for (const b of fn.blocks) {
+      for (const ins of b.instrs) {
+        if (ins.dead || ins.op !== "CharCodeAt" || visitedCc.has(ins.id)) continue;
+        if (fn.instrById.get(ins.args[1])?.type !== TypeKind.INT32) continue;
+        const web = new Set([ins.id]);
+        const ccNodes = [ins];
+        let webOk = true, wChg = true;
+        while (wChg && webOk) {
+          wChg = false;
+          for (const b2 of fn.blocks) {
+            for (const p of b2.phis) {
+              if (p.dead) continue;
+              const touches = web.has(p.id) || p.args.some((a) => web.has(a));
+              if (!touches) continue;
+              if (!web.has(p.id)) { web.add(p.id); wChg = true; }
+              for (const vid of p.extra.incomings.values()) {
+                if (web.has(vid)) continue;
+                const vin = fn.instrById.get(vid);
+                if (vin && !vin.dead && vin.op === "CharCodeAt" && fn.instrById.get(vin.args[1])?.type === TypeKind.INT32) {
+                  web.add(vid);
+                  ccNodes.push(vin);
+                  wChg = true;
+                } else {
+                  const kv = getConstCodeUnit(vid);
+                  if (kv === null || kv < -1 || kv > 65535) { webOk = false; break; }
+                }
+              }
+              if (!webOk) break;
+            }
+            if (!webOk) break;
+          }
+        }
+        for (const cNode of ccNodes) visitedCc.add(cNode.id);
+        if (!webOk) continue;
+        let sawCmp = false;
+        for (const b2 of fn.blocks) {
+          for (const u of b2.instrs) {
+            if (u.dead || !u.args.some((a) => web.has(a))) continue;
+            if (u.op !== "CmpOp" || (web.has(u.args[0]) && web.has(u.args[1]))) { webOk = false; break; }
+            const isL = web.has(u.args[0]);
+            const kv = getConstCodeUnit(isL ? u.args[1] : u.args[0]);
+            if (kv === null) { webOk = false; break; }
+            const op = u.extra.op;
+            if ((op === "===" || op === "!==" || op === "==" || op === "!=") && kv >= 0 && kv <= 65535) {
+              sawCmp = true;
+            } else if (((isL && (op === ">=" || op === ">")) || (!isL && (op === "<=" || op === "<"))) && kv >= 0) {
+              sawCmp = true;
+            } else {
+              webOk = false;
+              break;
+            }
+          }
+          if (!webOk) break;
+        }
+        if (webOk && sawCmp) {
+          for (const cNode of ccNodes) cNode.extra._oobNeg1 = true;
+        }
+      }
     }
   }
 
@@ -4793,7 +5990,7 @@ const WORK_COUNTED_OPS = new Set([
   "BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","NumPred","GetElem","SetElem",
   "GetProp","SetProp","GetDynProp","SetDynProp","CollectionGet","CollectionHas","CollectionAdd","CollectionSet",
   "CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt","StrSlice","StrSubstring",
-  "StrIndexOf","StrLastIndexOf","StrStartsEnds","StrFromCharCode","StrRadix","ToStr",
+  "StrIndexOf","StrLastIndexOf","StrStartsEnds","StrFromCharCode","StrRadix","StrJoin","ToStr",
   "ObjAlloc","ArrAlloc","NewTypedArray","CallDirect","CallSelf","CallComparator","CallMethodKernel","CallJS"
 ]);
 
@@ -4968,7 +6165,79 @@ function computeFunctionC2CSig(fn) {
 
 const isStressAdmission = () => (typeof globalThis !== 'undefined' && (globalThis.__TALARIA_STRESS_ADMISSION === true || (typeof process !== 'undefined' && process && process.env && process.env.TALARIA_STRESS_ADMISSION === '1')));
 const getMinSlWork = () => isStressAdmission() ? 1 : 96;
+function hasLoopFreeSubArrayAlloc(fn) {
+  if (hasAnyLoopHeader(fn) || fn.hasCallSelf) return false;
+  let sawSubArr = false;
+  for (const b of fn.blocks) {
+    for (const ins of b.instrs) {
+      if (ins.dead) continue;
+      if (ins.op === "ArrAlloc" && ins.extra?.isSubArray) sawSubArr = true;
+      else if (ins.op === "CallJS" || ins.op === "SetProp" || ins.op === "SetDynProp" ||
+               ins.op === "CollectionAdd" || ins.op === "CollectionSet" || ins.op === "ReturnAgg") {
+        return false;
+      }
+    }
+  }
+  return sawSubArr;
+}
+function evaluateCallJsLoopProfitability(fn) {
+  let sawCallJs = false, sawExplicitDeopt = false, inLoopCallJs = 0;
+  const blocked = new Set();
+  for (const b of fn.blocks) {
+    for (const ins of b.instrs) {
+      if (ins.dead) continue;
+      if (ins.op === "CallJS") {
+        sawCallJs = true;
+        blocked.add(b.id);
+        if (b.loopDepth > 0) inLoopCallJs++;
+      } else if (ins.op === "Deopt") {
+        sawExplicitDeopt = true;
+        blocked.add(b.id);
+      }
+    }
+  }
+  if (!sawCallJs) return null;
+  if (sawExplicitDeopt || !hasAnyLoopHeader(fn)) return "VALID: CallJS without hot loop compute";
+  let maxCycleWork = 0;
+  for (const hdr of fn.blocks) {
+    if (!hdr.isLoopHeader || blocked.has(hdr.id)) continue;
+    const reach = new Set([hdr.id]);
+    const q = [hdr];
+    while (q.length > 0) {
+      const cur = q.pop();
+      for (const sid of cur.succs) {
+        if (reach.has(sid) || blocked.has(sid)) continue;
+        const sb = fn.blockById(sid);
+        if (sb && sb.loopDepth >= hdr.loopDepth) {
+          reach.add(sid);
+          q.push(sb);
+        }
+      }
+    }
+    const hasBackEdge = hdr.preds.some((pid) => {
+      if (!reach.has(pid)) return false;
+      const pb = fn.blockById(pid);
+      return Boolean(pb && pb.loopDepth >= hdr.loopDepth);
+    });
+    if (!hasBackEdge) continue;
+    let w = 0;
+    for (const bid of reach) {
+      const rb = fn.blockById(bid);
+      if (!rb || rb.id === hdr.id) continue;
+      for (const ins of rb.instrs) {
+        if (!ins.dead && ["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","CharCodeAt","GetElem","StrSubstring","StrSlice","StrIndexOf"].includes(ins.op)) {
+          w++;
+        }
+      }
+    }
+    if (w > maxCycleWork) maxCycleWork = w;
+  }
+  if (maxCycleWork < 4) return "VALID: CallJS without hot loop compute";
+  if (inLoopCallJs >= 3 && maxCycleWork < inLoopCallJs * 4) return "VALID: CallJS-dominated state dispatch loop";
+  return null;
+}
 function isProfitableLoopFreeCandidate(fn) {
+  if (hasLoopFreeSubArrayAlloc(fn)) return true;
   const slWork = computeStraightLineWork(fn);
   if (isStressAdmission()) return slWork >= 1;
   if (slWork < 48) return false;
@@ -5142,6 +6411,10 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
         if (ins.type !== STR_TYPE || ins.args.length !== 2 || (nt !== TypeKind.INT32 && nt !== TypeKind.FLOAT64) || (rt !== TypeKind.INT32 && rt !== TypeKind.FLOAT64)) return false;
         continue;
       }
+      if (ins.op === "StrJoin") {
+        if (ins.type !== STR_TYPE || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== SEQ_TYPE || fn.instrById.get(ins.args[1])?.type !== STR_TYPE) return false;
+        continue;
+      }
       if (ins.op === "CollectionHas") {
         if (ins.type !== TypeKind.BOOL || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ || !okType(fn.instrById.get(ins.args[1])?.type)) return false;
         continue;
@@ -5219,7 +6492,8 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
         if ((lTy === STR_TYPE || lTy === NULL_TYPE) && (rTy === STR_TYPE || rTy === NULL_TYPE) && (lTy === STR_TYPE || rTy === STR_TYPE || eqOnly)) continue;
         if ((lTy === TypeKind.PLAIN_OBJ || lTy === NULL_TYPE) && (rTy === TypeKind.PLAIN_OBJ || rTy === NULL_TYPE) && eqOnly) continue;
         if ((lTy === SEQ_TYPE || lTy === NULL_TYPE) && (rTy === SEQ_TYPE || rTy === NULL_TYPE) && eqOnly) continue;
-        if (((lTy === BOXED_ELEM && rTy === NULL_TYPE) || (rTy === BOXED_ELEM && lTy === NULL_TYPE)) && eqOnly &&
+        if ((((lTy === BOXED_ELEM && rTy === NULL_TYPE) || (rTy === BOXED_ELEM && lTy === NULL_TYPE)) && eqOnly ||
+             (lTy === BOXED_ELEM && rTy === BOXED_ELEM && (ins.extra.op === "===" || ins.extra.op === "!=="))) &&
             Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true)) continue;
         return false;
       }
@@ -5260,7 +6534,7 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
     let hasCompute = false;
     for (const b of fn.blocks) {
       for (const ins of b.instrs) {
-        if (!ins.dead && ["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","SetElem","CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt","StrSlice","StrSubstring","StrIndexOf","StrLastIndexOf","StrStartsEnds","StrFromCharCode","ToStr","ObjAlloc","ArrAlloc","NewTypedArray","CallDirect","CallSelf"].includes(ins.op)) {
+        if (!ins.dead && ["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","SetElem","CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt","StrSlice","StrSubstring","StrIndexOf","StrLastIndexOf","StrStartsEnds","StrFromCharCode","StrJoin","ToStr","ObjAlloc","ArrAlloc","NewTypedArray","CallDirect","CallSelf"].includes(ins.op)) {
           hasCompute = true; break;
         }
       }
@@ -5268,18 +6542,7 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
     }
     if (!hasCompute) return false;
   }
-  {
-    let sawCallJs = false, sawExplicitDeopt = false, nonCallLoopWork = 0;
-    for (const b of fn.blocks) {
-      for (const ins of b.instrs) {
-        if (ins.dead) continue;
-        if (ins.op === "CallJS") sawCallJs = true;
-        else if (ins.op === "Deopt") sawExplicitDeopt = true;
-        else if (b.loopDepth > 0 && ["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","CharCodeAt","GetElem","StrSubstring","StrSlice","StrIndexOf"].includes(ins.op)) nonCallLoopWork++;
-      }
-    }
-    if (sawCallJs && (sawExplicitDeopt || !hasAnyLoopHeader(fn) || nonCallLoopWork < 4)) return false;
-  }
+  if (evaluateCallJsLoopProfitability(fn) !== null) return false;
   if (checkParamAnchors) {
     // Reject unanchored fallback-FLOAT64 parameters (used strictly in polymorphic === / SetProp / Return / CallMethodKernel with zero numeric evidence)
     const isConcreteNumProducer = (x) => Boolean(x && (
@@ -5334,6 +6597,381 @@ function validateCompiledFunction(fn, c2cSigs = new Map(), requireHotWork = true
     }
   }
   return computeFunctionC2CSig(fn) !== null;
+}
+
+function explainValidationFailure(fn, c2cSigs = new Map(), requireHotWork = true, checkParamAnchors = requireHotWork) {
+  if (fn.fallbackOnly) return fn.fallbackReason ? `TYPE: ${fn.fallbackReason}` : "VALID: fallbackOnly";
+  if (requireHotWork) {
+    if (!hasAnyLoopHeader(fn)) {
+      if (!fn.hasCallSelf) {
+        if (!isProfitableLoopFreeCandidate(fn)) return "VALID: unprofitable loop-free payload";
+      } else if (!isStressAdmission()) {
+        if (!hasProfitableHotPayload(fn)) return "VALID: unprofitable recursive payload";
+        let sawObjAlloc = false, sawArrAlloc = false;
+        for (const b of fn.blocks) {
+          for (const ins of b.instrs) {
+            if (ins.dead) continue;
+            if (ins.op === "SetProp") return "VALID: recursive fn with SetProp";
+            if (ins.op === "ObjAlloc") sawObjAlloc = true;
+            if (ins.op === "ArrAlloc") sawArrAlloc = true;
+          }
+        }
+        if (sawObjAlloc && sawArrAlloc) return "VALID: recursive mixed ObjAlloc+ArrAlloc";
+      }
+    } else if (!isStressAdmission() && !fn.hasCallSelf) {
+      if (!hasProfitableHotPayload(fn)) return "VALID: unprofitable loop payload (low compute/call ratio)";
+    }
+  }
+  const okType = (t) =>
+    t === TypeKind.INT32 || t === TypeKind.FLOAT64 || t === TypeKind.BOOL ||
+    t === TypeKind.PLAIN_OBJ || t === NULL_TYPE || t === SEQ_TYPE || t === STR_TYPE ||
+    t === BOXED_ELEM || t === CMP_FN_TYPE;
+  const selfParams = [];
+  if (fn.hasCallSelf) {
+    for (const ins of fn.blocks[0]?.instrs || []) if (!ins.dead && ins.op === "Param") selfParams[ins.extra.index] = ins.type;
+  }
+  for (const b of fn.blocks) {
+    for (const phi of b.phis) if (!phi.dead && !okType(phi.type)) return `VALID: unresolved Phi (${phi.type})`;
+    for (const ins of b.instrs) {
+      if (ins.dead) continue;
+      if (ins.op === "ConstUndef") return "VALID: residual ConstUndef";
+      if (ins.op === "ConstNull" && ins.extra.isUndef) {
+        const allowStrUndef = Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true);
+        const uWeb = new Set([ins.id]);
+        if (allowStrUndef) {
+          let uwc = true;
+          while (uwc) {
+            uwc = false;
+            for (const cb of fn.blocks) {
+              for (const cp of cb.phis) {
+                if (!cp.dead && !uWeb.has(cp.id) && cp.args.some((a) => uWeb.has(a))) { uWeb.add(cp.id); uwc = true; }
+              }
+            }
+          }
+        }
+        for (const cb of fn.blocks) {
+          for (const cp of cb.phis) {
+            if (!cp.dead && cp.args.includes(ins.id) && (cp.type === SEQ_TYPE || (!allowStrUndef && cp.type === STR_TYPE))) {
+              return "VALID: undefined flows into SEQ/STR Phi";
+            }
+          }
+          for (const ci of cb.instrs) {
+            if (ci.dead) continue;
+            if (allowStrUndef && ci.op === "GetLen" && uWeb.has(ci.args[0])) return "VALID: GetLen on maybe-undefined";
+            if (!ci.args.includes(ins.id)) continue;
+            if (!allowStrUndef && ((ci.op === "BinOp" && ci.type === STR_TYPE) || ci.op === "ToStr" || ci.op.startsWith("Str") || ci.op === "CharCodeAt")) return "VALID: undefined in string op";
+            if (allowStrUndef && (ci.op.startsWith("Str") || ci.op === "CharCodeAt")) return "VALID: undefined in Str method";
+            if ((ci.op === "GetLen" || ci.op === "GetElem" || ci.op === "SetElem") && ci.args[0] === ins.id) return "VALID: undefined as SEQ receiver";
+          }
+        }
+      }
+      if (ins.op === "StrJoin") {
+        if (ins.type !== STR_TYPE || ins.args.length !== 2 || fn.instrById.get(ins.args[0])?.type !== SEQ_TYPE || fn.instrById.get(ins.args[1])?.type !== STR_TYPE) {
+          return "VALID: StrJoin non-SEQ/STR operand";
+        }
+        continue;
+      }
+      if (ins.op === "ObjAlloc") {
+        const fCnt = ins.extra.hasCtorArg ? ins.args.length - 1 : ins.args.length;
+        if (ins.extra.isTuple || ins.type !== TypeKind.PLAIN_OBJ || fCnt < 0 || fCnt > 16 || fCnt !== ins.extra.keys?.length) return "VALID: ObjAlloc >16 fields or tuple";
+        if (ins.extra.hasCtorArg && fn.instrById.get(ins.args[fCnt])?.type !== TypeKind.PLAIN_OBJ) return "VALID: ObjAlloc non-obj ctor";
+        if (ins.args.some((a) => !okType(fn.instrById.get(a)?.type))) return "VALID: ObjAlloc untyped field";
+        continue;
+      }
+      if (ins.op === "CallJS") {
+        if (fn.writtenSeqs?.size > 0 || fn.hasCallComparator) return "VALID: CallJS with mutated SEQ/comparator";
+        if (b.isLoopHeader) return "VALID: CallJS in loop header";
+        const isProp = Boolean(ins.extra.isPropCall);
+        const minL = isProp ? 1 : 2, maxL = isProp ? 17 : 18;
+        if (ins.args.length < minL || ins.args.length > maxL || fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ) return "VALID: CallJS non-PLAIN_OBJ callee/recv";
+        const uArgs = isProp ? ins.args.slice(1) : ins.args.slice(1, -1);
+        if (uArgs.some((a) => !okType(fn.instrById.get(a)?.type))) return "VALID: CallJS untyped arg";
+        if (ins.type !== VOID_UNDEF && !okType(ins.type)) return "VALID: CallJS untyped return";
+        continue;
+      }
+      if (ins.op === "CallDirect" || ins.op === "CallSelf") {
+        const pList = ins.op === "CallSelf" ? selfParams : c2cSigs.get(ins.extra.callee)?.paramTypes;
+        if (!pList || pList.length !== ins.args.length) return "VALID: CallDirect target not C2C-compiled";
+        for (let i = 0; i < ins.args.length; i++) {
+          const at = fn.instrById.get(ins.args[i])?.type, pt = pList[i];
+          const _tbcBoxArg = Boolean(typeof globalThis !== "undefined" && globalThis.__TALARIA_TBC_TARGET === true) &&
+                             pt === BOXED_ELEM && okType(at) && at !== CMP_FN_TYPE;
+          if (at !== pt && !_tbcBoxArg &&
+              !(pt === TypeKind.FLOAT64 && at === TypeKind.INT32) &&
+              !(pt === TypeKind.PLAIN_OBJ && at === NULL_TYPE) &&
+              !(pt === STR_TYPE && at === NULL_TYPE) &&
+              !(pt === SEQ_TYPE && at === NULL_TYPE)) return `VALID: CallDirect arg type mismatch (${at}->${pt})`;
+        }
+        continue;
+      }
+      if (ins.type === TypeKind.ANY_JS || ins.type === TypeKind.BOTTOM || ins.type === VOID_UNDEF) {
+        if (!["Jump", "Branch", "Return", "ReturnAgg", "Deopt", "SetElem", "SetProp", "SetDynProp", "CollectionAdd", "CollectionSet", "AssertStdIter", "GuardProto", "CallMethodKernel", "CallJS", "CallSelf"].includes(ins.op)) {
+          return `VALID: untyped op ${ins.op} (${ins.type})`;
+        }
+      }
+      const isNumTy = (t) => t === TypeKind.INT32 || t === TypeKind.FLOAT64;
+      const isNumOrBool = (t) => isNumTy(t) || t === TypeKind.BOOL;
+      if (ins.op === "CmpOp") {
+        const lTy = fn.instrById.get(ins.args[0])?.type, rTy = fn.instrById.get(ins.args[1])?.type;
+        const eqOnly = ins.extra.op === "===" || ins.extra.op === "!==" || ins.extra.op === "==" || ins.extra.op === "!=";
+        const okCmp =
+          (isNumTy(lTy) && isNumTy(rTy)) ||
+          (lTy === TypeKind.BOOL && rTy === TypeKind.BOOL && eqOnly) ||
+          (lTy === CMP_FN_TYPE && rTy === CMP_FN_TYPE && eqOnly) ||
+          (((isNumOrBool(lTy) && rTy === NULL_TYPE) || (lTy === NULL_TYPE && isNumOrBool(rTy))) && eqOnly) ||
+          ((lTy === STR_TYPE || lTy === NULL_TYPE) && (rTy === STR_TYPE || rTy === NULL_TYPE) && (lTy === STR_TYPE || rTy === STR_TYPE || eqOnly)) ||
+          ((lTy === TypeKind.PLAIN_OBJ || lTy === NULL_TYPE) && (rTy === TypeKind.PLAIN_OBJ || rTy === NULL_TYPE) && eqOnly) ||
+          ((lTy === SEQ_TYPE || lTy === NULL_TYPE) && (rTy === SEQ_TYPE || rTy === NULL_TYPE) && eqOnly) ||
+          (((lTy === BOXED_ELEM && rTy === NULL_TYPE) || (rTy === BOXED_ELEM && lTy === NULL_TYPE)) && eqOnly) ||
+          (lTy === BOXED_ELEM && rTy === BOXED_ELEM && (ins.extra.op === "===" || ins.extra.op === "!=="));
+        if (!okCmp) return `VALID: CmpOp (${ins.extra.op}) mixed types (${lTy} vs ${rTy})`;
+      }
+      if ((ins.op === "GetElem" || ins.op === "SetElem") && fn.instrById.get(ins.args[0])?.type !== SEQ_TYPE) {
+        return `VALID: ${ins.op} non-SEQ receiver (${fn.instrById.get(ins.args[0])?.type})`;
+      }
+      if ((ins.op === "GetProp" || ins.op === "SetProp") && fn.instrById.get(ins.args[0])?.type !== TypeKind.PLAIN_OBJ) {
+        return `VALID: ${ins.op} non-PLAIN_OBJ receiver (${fn.instrById.get(ins.args[0])?.type})`;
+      }
+      if (ins.op === "GetLen") {
+        const sTy = fn.instrById.get(ins.args[0])?.type;
+        if (sTy !== SEQ_TYPE && sTy !== STR_TYPE) return `VALID: GetLen on ${sTy}`;
+      }
+      if (ins.op === "BinOp") {
+        const lt = fn.instrById.get(ins.args[0])?.type, rt = fn.instrById.get(ins.args[1])?.type;
+        const isStrC = (t) => t === STR_TYPE || isNumOrBool(t) || t === NULL_TYPE;
+        if (!(ins.extra.op === "+" && (lt === STR_TYPE || rt === STR_TYPE) && isStrC(lt) && isStrC(rt)) && (!isNumOrBool(lt) || !isNumOrBool(rt))) {
+          return `VALID: BinOp (${ins.extra.op}) non-numeric/str (${lt}, ${rt})`;
+        }
+      }
+    }
+  }
+  { const cjsErr = evaluateCallJsLoopProfitability(fn); if (cjsErr !== null) return cjsErr; }
+  if (checkParamAnchors) {
+    const isConcreteNumProducer = (x) => Boolean(x && (
+      x.type === TypeKind.INT32 ||
+      ["ConstI32","ConstF64","BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","GetLen","CharCodeAt","StrCodePointAt","StrIndexOf","StrLastIndexOf","CallComparator"].includes(x.op) ||
+      (x.op === "UnaryOp" && x.extra.op !== "!")));
+    for (const ins of fn.blocks[0]?.instrs || []) {
+      if (ins.dead || ins.op !== "Param" || ins.type !== TypeKind.FLOAT64) continue;
+      if (ins.extra.hasConstDefault && typeof ins.extra.defaultConst === "number") continue;
+      const comp = new Set([ins.id]);
+      let cc = true;
+      while (cc) {
+        cc = false;
+        for (const b2 of fn.blocks) {
+          for (const p2 of b2.phis) {
+            if (p2.dead || comp.has(p2.id)) continue;
+            for (const vid of p2.extra.incomings.values()) {
+              if (comp.has(vid)) { comp.add(p2.id); cc = true; break; }
+            }
+          }
+        }
+      }
+      let anchored = false, hasAnyRef = false;
+      for (const b2 of fn.blocks) {
+        for (const p2 of b2.phis) {
+          if (p2.dead || !comp.has(p2.id)) continue;
+          for (const vid of p2.extra.incomings.values()) {
+            if (!comp.has(vid) && isConcreteNumProducer(fn.instrById.get(vid))) anchored = true;
+          }
+        }
+        for (const u of b2.instrs) {
+          if (u.dead || !u.args.some((a) => comp.has(a))) continue;
+          hasAnyRef = true;
+          if (["BinOp","BinOpI32Wrap","BitOp","MathIntrinsic","NumPred","StrFromCharCode","StrRadix","ToStr","NewTypedArray","CallDirect","CallSelf"].includes(u.op) ||
+              (u.op === "UnaryOp" && u.extra.op !== "!") ||
+              (u.op === "SetElem" && (comp.has(u.args[1]) || !fn.boxedElemSeqs?.has(u.args[0]))) ||
+              (["GetElem","CharCodeAt","StrCodePointAt","StrCharAt","StrElemAt"].includes(u.op) && comp.has(u.args[1])) ||
+              ((u.op === "StrSlice" || u.op === "StrSubstring") && (comp.has(u.args[1]) || (u.args.length === 3 && comp.has(u.args[2])))) ||
+              (["StrIndexOf","StrLastIndexOf","StrStartsEnds"].includes(u.op) && u.args.length === 3 && comp.has(u.args[2]))) {
+            anchored = true; break;
+          }
+          if (u.op === "CmpOp") {
+            const isEq = u.extra.op === "===" || u.extra.op === "!==" || u.extra.op === "==" || u.extra.op === "!=";
+            if (!isEq) { anchored = true; break; }
+            const otherId = comp.has(u.args[0]) ? u.args[1] : u.args[0];
+            if (!comp.has(otherId) && isConcreteNumProducer(fn.instrById.get(otherId))) { anchored = true; break; }
+          }
+        }
+        if (anchored) break;
+      }
+      if (hasAnyRef && !anchored) return "VALID: unanchored polymorphic FLOAT64 param";
+    }
+  }
+  if (computeFunctionC2CSig(fn) === null) return "VALID: mixed/polymorphic return signature";
+  return "VALID: general IR validation check";
+}
+
+function buildSourceLineIndex(src) {
+  const offs = [0];
+  for (let i = 0; i < src.length; i++) {
+    if (src.charCodeAt(i) === 10) offs.push(i + 1);
+  }
+  return (pos) => {
+    let lo = 0, hi = offs.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      if (offs[mid] <= pos) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return hi + 1;
+  };
+}
+
+function measureFnAstWeight(fnNode) {
+  const bytes = Math.max(1, (fnNode.end || 0) - (fnNode.start || 0));
+  let loops = 0;
+  let maxDepth = 0;
+  const visit = (nd, depth, parent) => {
+    if (!nd || typeof nd !== "object") return;
+    if (nd !== fnNode && isFnNode(nd)) {
+      if (parent && parent.type === "CallExpression" && isRecognizedInlineHofCall(parent) && parent.arguments[0] === nd) {
+        const d2 = depth + 1;
+        loops++;
+        if (d2 > maxDepth) maxDepth = d2;
+        forEachAstChild(nd.body, (ch) => visit(ch, d2, nd.body));
+      }
+      return;
+    }
+    if (nd.type === "ClassDeclaration" || nd.type === "ClassExpression") return;
+    let nextD = depth;
+    if (
+      nd.type === "ForStatement" ||
+      nd.type === "WhileStatement" ||
+      nd.type === "DoWhileStatement" ||
+      nd.type === "ForOfStatement" ||
+      nd.type === "ForInStatement"
+    ) {
+      loops++;
+      nextD = depth + 1;
+      if (nextD > maxDepth) maxDepth = nextD;
+    }
+    forEachAstChild(nd, (ch) => visit(ch, nextD, nd));
+  };
+  if (fnNode.body) visit(fnNode.body, 0, fnNode);
+  const weight = bytes * (maxDepth === 0 ? 1 : Math.min(16, 4 * maxDepth));
+  return { bytes, loops, maxDepth, weight };
+}
+
+function normalizeBailoutBucket(stage, raw) {
+  const s = String(raw || "unknown");
+  if (stage === "FILTER") return `FILTER: ${s}`;
+  if (s.startsWith("VALID:") || s.startsWith("TYPE:")) return s;
+  if (stage === "AST") {
+    if (s.startsWith("mutates outer const/global ")) return "AST: mutates outer const/global";
+    if (s.startsWith("updates outer const/global ")) return "AST: updates outer const/global";
+    if (s.startsWith("uninlineable helper ")) return "AST: uninlineable helper call";
+    if (s.startsWith("shadowed helper capture ")) return "AST: shadowed helper capture";
+    if (s.startsWith("uses unsupported outer const ")) return "AST: unsupported outer const";
+    if (s.startsWith("unsupported new ")) return "AST: unsupported NewExpression";
+    if (s.startsWith("arity mismatch new ")) return "AST: ctor arity mismatch";
+    if (s.startsWith("unresolved private ") || s.startsWith("unknown private method ") || s.startsWith("first-class private method ")) {
+      return "AST: unsupported private member";
+    }
+    if (s.startsWith("unresolved break label") || s.startsWith("unresolved continue label")) {
+      return "AST: unresolved break/continue label";
+    }
+    return `AST: ${s}`;
+  }
+  if (stage === "SSA") {
+    if (s.startsWith("unresolved id ")) return "SSA: unresolved free identifier";
+    if (s.startsWith("missing helper cap ")) return "SSA: missing helper capture";
+    if (s.startsWith("unresolved cmp ")) return "SSA: unresolved comparator";
+    if (s.startsWith("unknown private field ")) return "SSA: unknown private field";
+    if (s.startsWith("unmapped inline id ")) return "SSA: unmapped inline identifier";
+    if (s.startsWith("missing ctor ref ")) return "SSA: missing constructor ref";
+    return `SSA: ${s}`;
+  }
+  return `${stage}: ${s}`;
+}
+
+function createAotDiagCollector() {
+  return { files: 0, entries: [] };
+}
+
+function summarizeAotDiag(diag) {
+  const cats = {
+    compiled_kernel: { fns: 0, loopFns: 0, bytes: 0, weight: 0 },
+    compiled_helper: { fns: 0, loopFns: 0, bytes: 0, weight: 0 },
+    filtered_cold: { fns: 0, loopFns: 0, bytes: 0, weight: 0 },
+    bailout: { fns: 0, loopFns: 0, bytes: 0, weight: 0 },
+  };
+  const buckets = new Map();
+  const hotBailouts = [];
+  for (const e of diag.entries) {
+    const c = cats[e.category] || cats.bailout;
+    c.fns++;
+    if (e.loops > 0) c.loopFns++;
+    c.bytes += e.bytes;
+    c.weight += e.weight;
+    if (e.category === "bailout") {
+      let b = buckets.get(e.bucket);
+      if (!b) {
+        b = { bucket: e.bucket, fns: 0, loopFns: 0, bytes: 0, weight: 0 };
+        buckets.set(e.bucket, b);
+      }
+      b.fns++;
+      if (e.loops > 0) b.loopFns++;
+      b.bytes += e.bytes;
+      b.weight += e.weight;
+      hotBailouts.push(e);
+    }
+  }
+  const rankedBuckets = [...buckets.values()].sort((a, b) => b.weight - a.weight || b.bytes - a.bytes);
+  hotBailouts.sort((a, b) => b.weight - a.weight || b.bytes - a.bytes);
+  const compiledWeight = cats.compiled_kernel.weight + cats.compiled_helper.weight;
+  const hotEligibleWeight = compiledWeight + cats.bailout.weight;
+  const hotWeightedCoveragePct = hotEligibleWeight > 0 ? Number(((compiledWeight * 100) / hotEligibleWeight).toFixed(2)) : 100;
+  return {
+    files: diag.files,
+    totalFunctions: diag.entries.length,
+    categories: cats,
+    hotWeightedCoveragePct,
+    topBailoutBuckets: rankedBuckets,
+    topRejectedFunctions: hotBailouts.slice(0, 20),
+  };
+}
+
+function formatAotDiagReport(diag) {
+  const s = summarizeAotDiag(diag);
+  const c = s.categories;
+  const totBytes = c.compiled_kernel.bytes + c.compiled_helper.bytes + c.filtered_cold.bytes + c.bailout.bytes;
+  const totWeight = c.compiled_kernel.weight + c.compiled_helper.weight + c.filtered_cold.weight + c.bailout.weight;
+  const totLoops = c.compiled_kernel.loopFns + c.compiled_helper.loopFns + c.filtered_cold.loopFns + c.bailout.loopFns;
+  const padR = (v, n) => String(v).padEnd(n);
+  const padL = (v, n) => String(v).padStart(n);
+  const lines = [];
+  lines.push(`[Talaria AOT Coverage & Bailout Report] files=${s.files} total_fns=${s.totalFunctions} hot_weighted_coverage=${s.hotWeightedCoveragePct.toFixed(1)}%`);
+  lines.push(`  Funnel Category                   |    Fns | LoopFns |   SrcBytes |   Weighted |  W-Share`);
+  for (const [label, row] of [
+    ["Compiled TBC Kernels", c.compiled_kernel],
+    ["Compiled C2C / Inlined / Cmp", c.compiled_helper],
+    ["Filtered Cold / Trivial Leaves", c.filtered_cold],
+    ["Capability Bailouts (Real Gaps)", c.bailout],
+  ]) {
+    const sh = totWeight > 0 ? ((row.weight * 100) / totWeight).toFixed(1) + "%" : "0.0%";
+    lines.push(`  ${padR(label, 33)} | ${padL(row.fns, 6)} | ${padL(row.loopFns, 7)} | ${padL(row.bytes, 10)} | ${padL(row.weight, 10)} | ${padL(sh, 8)}`);
+  }
+  lines.push(`  ${padR("TOTAL", 33)} | ${padL(s.totalFunctions, 6)} | ${padL(totLoops, 7)} | ${padL(totBytes, 10)} | ${padL(totWeight, 10)} |   100.0%`);
+
+  if (s.topBailoutBuckets.length > 0) {
+    const bailW = Math.max(1, c.bailout.weight);
+    lines.push(`  Top Capability Bailout Reasons (by Loop-Weighted Volume = bytes * max(1, min(16, 4*maxLoopDepth))):`);
+    lines.push(`  #  | ${padR("Bailout Bucket", 46)} |   Fns | LoopFns |  SrcBytes |  Weighted | GapShare`);
+    s.topBailoutBuckets.slice(0, 15).forEach((b, idx) => {
+      const sh = ((b.weight * 100) / bailW).toFixed(1) + "%";
+      lines.push(`  ${padL(idx + 1, 2)} | ${padR(b.bucket.slice(0, 46), 46)} | ${padL(b.fns, 5)} | ${padL(b.loopFns, 7)} | ${padL(b.bytes, 9)} | ${padL(b.weight, 9)} | ${padL(sh, 8)}`);
+    });
+  }
+
+  if (s.topRejectedFunctions.length > 0) {
+    lines.push(`  Top Heaviest Uncompiled Hot Functions:`);
+    s.topRejectedFunctions.slice(0, 15).forEach((f, idx) => {
+      const loc = `${f.file}:${f.line}`;
+      lines.push(`  ${padL(idx + 1, 2)}. ${padR(f.name.slice(0, 28), 28)} (${padR(loc.slice(-34), 34)}) bytes=${padL(f.bytes, 6)} loops=${f.loops}(d=${f.maxDepth}) weight=${padL(f.weight, 8)} -> ${f.rawReason}`);
+    });
+  }
+  return lines.join("\n") + "\n";
 }
 
 function collectTbcWorkerMeta(builder, atomSet, c2cTargetMap) {
@@ -5453,7 +7091,10 @@ function unwrapObjectFreezeArg(initNd) {
   return null;
 }
 
-export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, globalAtomSet, globalStrPool = new Map(), nextUidRef = { val: 0 }, nextCidRef = { val: 1 }, nextBundleIdxRef = { val: 0 }, shapeIcCounterRef = { val: 0 }, sessionExports = null) {
+export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, globalAtomSet, globalStrPool = new Map(), nextUidRef = { val: 0 }, nextCidRef = { val: 1 }, nextBundleIdxRef = { val: 0 }, shapeIcCounterRef = { val: 0 }, sessionExports = null, diagCollector = null) {
+  const lineOfPos = diagCollector ? buildSourceLineIndex(sourceText) : null;
+  if (diagCollector) diagCollector.files++;
+  const diagFnMap = diagCollector ? new Map() : null;
   let parsed;
   try {
     parsed = parseAuto(sourceText);
@@ -5493,18 +7134,19 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
   };
   let fileHasDirectEval = false;
 
-  const markMutatedLhsBindings = (lhs) => {
-    if (!lhs || typeof lhs !== "object") return;
-    if (lhs.type === "Identifier") { globalMutated.add(lhs.name); return; }
-    if (lhs.type === "AssignmentPattern") { markMutatedLhsBindings(lhs.left); return; }
-    if (lhs.type === "RestElement") { markMutatedLhsBindings(lhs.argument); return; }
-    if (lhs.type === "ArrayPattern") { for (const el of lhs.elements || []) markMutatedLhsBindings(el); return; }
-    if (lhs.type === "ObjectPattern") {
-      for (const pr of lhs.properties || []) {
-        markMutatedLhsBindings(pr.type === "RestElement" ? pr.argument : pr.value);
+  const forEachBindingId = (pat, cb) => {
+    if (!pat || typeof pat !== "object") return;
+    if (pat.type === "Identifier") { cb(pat.name); return; }
+    if (pat.type === "AssignmentPattern") { forEachBindingId(pat.left, cb); return; }
+    if (pat.type === "RestElement") { forEachBindingId(pat.argument, cb); return; }
+    if (pat.type === "ArrayPattern") { for (const el of pat.elements || []) forEachBindingId(el, cb); return; }
+    if (pat.type === "ObjectPattern") {
+      for (const pr of pat.properties || []) {
+        forEachBindingId(pr.type === "RestElement" ? pr.argument : pr.value, cb);
       }
     }
   };
+  const markMutatedLhsBindings = (lhs) => forEachBindingId(lhs, (nm) => globalMutated.add(nm));
 
   walkAst(ast, (n) => {
     if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "eval") fileHasDirectEval = true;
@@ -5523,6 +7165,11 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           if (!d.init) globalMutated.add(d.id.name);
           if (n.kind !== "const") nonConstBindings.add(d.id.name);
           if (d.init) rawBigIntDecls.push(d);
+        } else {
+          forEachBindingId(d.id, (nm) => {
+            declCounts.set(nm, (declCounts.get(nm) || 0) + 1);
+            if (n.kind !== "const") nonConstBindings.add(nm);
+          });
         }
       }
     }
@@ -5536,11 +7183,9 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     }
     if (isFnNode(n)) {
       for (const p of n.params) {
-        walkAst(p.type === "AssignmentPattern" ? p.left : p, (pn) => {
-          if (pn.type === "Identifier") {
-            declCounts.set(pn.name, (declCounts.get(pn.name) || 0) + 1);
-            nonConstBindings.add(pn.name);
-          }
+        forEachBindingId(p, (nm) => {
+          declCounts.set(nm, (declCounts.get(nm) || 0) + 1);
+          nonConstBindings.add(nm);
         });
       }
     }
@@ -5598,7 +7243,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       }
     }
   }
-  if (!fileHasDirectEval && sourceText.length <= 350000) {
+  if (!fileHasDirectEval && sourceText.length <= 4000000) {
     const enumCands = new Map();
     walkAst(ast, (n) => {
       if (n.type === "VariableDeclaration") {
@@ -5607,7 +7252,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             const frozenObj = (n.kind === "const" && !nonConstBindings.has("Object")) ? unwrapObjectFreezeArg(d.init) : null;
             if (d.init.type === "Identifier" && taAliases.has(d.init.name)) {
               taAliases.set(d.id.name, taAliases.get(d.init.name));
-            } else if (n.kind === "const" && d.init.type === "CallExpression" &&
+            } else if (!nonConstBindings.has("Symbol") && d.init.type === "CallExpression" &&
                        ((d.init.callee.type === "Identifier" && d.init.callee.name === "Symbol") ||
                         (d.init.callee.type === "MemberExpression" && !d.init.callee.computed &&
                          d.init.callee.object.type === "Identifier" && d.init.callee.object.name === "Symbol"))) {
@@ -5708,7 +7353,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       if (!d) continue;
       if ((d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") && d.id?.name) add(d.id.name);
       else if (d.type === "VariableDeclaration") {
-        for (const vd of d.declarations) walkAst(vd.id, (idn) => { if (idn.type === "Identifier") add(idn.name); });
+        for (const vd of d.declarations) forEachBindingId(vd.id, add);
       } else if (st.type === "ImportDeclaration") {
         for (const sp of st.specifiers || []) if (sp.local?.name) add(sp.local.name);
       }
@@ -5722,11 +7367,19 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     if (node.type === "Program" || node.type === "BlockStatement") {
       nextLex = collectScopeDecls(node.body, lexVisible);
     }
+    const resolveCanonicalClassName = (clsNd, parNd) => {
+      if (clsNd.type === "ClassExpression" && parNd?.type === "VariableDeclarator" &&
+          parNd.id.type === "Identifier" && !globalMutated.has(parNd.id.name)) {
+        return parNd.id.name;
+      }
+      return clsNd.id?.name || (parNd?.type === "VariableDeclarator" && parNd.id.type === "Identifier" ? parNd.id.name : null);
+    };
     if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
-      const cn = node.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null);
+      const cn = resolveCanonicalClassName(node, parent);
       if (cn) {
         nextStack = [...clsStack, cn];
         if (!nextLex.has(cn)) { nextLex = new Set(nextLex); nextLex.add(cn); }
+        if (node.id?.name && !nextLex.has(node.id.name)) { nextLex = new Set(nextLex); nextLex.add(node.id.name); }
       }
     }
     if (isFnNode(node)) {
@@ -5735,14 +7388,14 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       let innerLex = nextLex;
       if (node.id?.name && !innerLex.has(node.id.name)) { innerLex = new Set(innerLex); innerLex.add(node.id.name); }
       for (const p of node.params || []) {
-        walkAst(p.type === "AssignmentPattern" ? p.left : p, (pn) => {
-          if (pn.type === "Identifier" && !innerLex.has(pn.name)) { innerLex = new Set(innerLex); innerLex.add(pn.name); }
+        forEachBindingId(p, (nm) => {
+          if (!innerLex.has(nm)) { innerLex = new Set(innerLex); innerLex.add(nm); }
         });
       }
       walkBodyNoNestedFn(node.body, (bn) => {
         if (bn.type === "VariableDeclaration" && bn.kind === "var") {
-          for (const vd of bn.declarations) walkAst(vd.id, (idn) => {
-            if (idn.type === "Identifier" && !innerLex.has(idn.name)) { innerLex = new Set(innerLex); innerLex.add(idn.name); }
+          for (const vd of bn.declarations) forEachBindingId(vd.id, (nm) => {
+            if (!innerLex.has(nm)) { innerLex = new Set(innerLex); innerLex.add(nm); }
           });
         }
       });
@@ -5764,13 +7417,18 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     classPrivFields: new Map(),   // className -> Set("#field")
     classPrivMethods: new Map(),  // className -> Set("#method")
     classGetters: new Map(),      // className -> Map(pubName -> "@@priv:Owner:#field")
+    classProtoGetters: new Map(), // className -> Map(pubName -> fnNode)
+    classDeclaredMembers: new Map(), // className -> Set(memberName)
+    resolvableGetters: new Map(), // className -> Map(pubName -> { ownerClass, prop, fnNode })
     brandedClasses: new Set(),    // classes declaring instance private methods
     subclassedClasses: new Set(), // base classes extended via `extends Base`
     superClassOf: new Map(),      // derivedClass -> baseClass
     allClassNames: new Set(),
     arraySubclasses: new Set(),
+    stringAliases: new Set(["String"]),
     strictObjFields: new Set(),
     strictBoolFields: new Set(),
+    strictStrFields: new Set(),
     callableKernelNodes: new Set(),
     fnNodeToKernelKey: new Map(),
     rawMethodNodes: [],           // [{ className, methodName, kernelKey, isPrivate, fnNode }]
@@ -5791,8 +7449,15 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           stmt.left.object.type === "Identifier" && stmt.left.property.type === "Identifier") {
         bundleOopInfo.mutatedStaticProps.add(`${stmt.left.object.name}.${stmt.left.property.name}`);
       }
+      if (stmt.type === "VariableDeclarator" && stmt.id?.type === "Identifier" &&
+          stmt.init?.type === "Identifier" && stmt.init.name === "String" && !globalMutated.has(stmt.id.name)) {
+        bundleOopInfo.stringAliases.add(stmt.id.name);
+      }
       if (stmt.type === "ClassDeclaration" || stmt.type === "ClassExpression") {
-        const cName = stmt.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null);
+        const cName = (stmt.type === "ClassExpression" && parent?.type === "VariableDeclarator" &&
+                       parent.id.type === "Identifier" && !globalMutated.has(parent.id.name))
+          ? parent.id.name
+          : (stmt.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null));
         if (!cName) return;
         bundleOopInfo.allClassNames.add(cName);
         if (stmt.superClass?.type === "Identifier") {
@@ -5810,7 +7475,12 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         const pFields = new Set();
         const pMethods = new Set();
         const gMap = new Map();
+        const pgMap = new Map();
+        const declMembers = new Set();
         for (const el of stmt.body?.body || []) {
+          if (!el.static && !el.computed && el.key?.type === "Identifier") {
+            declMembers.add(el.key.name);
+          }
           if (el.type === "PropertyDefinition" && el.key?.type === "PrivateIdentifier") {
             pFields.add("#" + el.key.name);
           } else if (el.type === "MethodDefinition" && el.key?.type === "PrivateIdentifier") {
@@ -5819,6 +7489,10 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
               if (!el.static) bundleOopInfo.brandedClasses.add(cName);
             }
           } else if (el.type === "MethodDefinition" && !el.static && !el.computed && el.kind === "get" && el.key?.type === "Identifier") {
+            if (el.value && !el.value.async && !el.value.generator && el.value.params?.length === 0 &&
+                (el.value.end - el.value.start) <= 600) {
+              pgMap.set(el.key.name, el.value);
+            }
             const gb = el.value?.body?.body;
             if (gb && gb.length === 1 && gb[0].type === "ReturnStatement" &&
                 gb[0].argument?.type === "MemberExpression" && !gb[0].argument.computed &&
@@ -5831,9 +7505,11 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         bundleOopInfo.classPrivFields.set(cName, pFields);
         bundleOopInfo.classPrivMethods.set(cName, pMethods);
         bundleOopInfo.classGetters.set(cName, gMap);
+        bundleOopInfo.classProtoGetters.set(cName, pgMap);
+        bundleOopInfo.classDeclaredMembers.set(cName, declMembers);
       }
     });
-    // Propagate inherited trivial private getters down derived classes
+    // Propagate inherited trivial private getters & resolve non-overridden hierarchy getters
     for (const cName of bundleOopInfo.allClassNames) {
       const gMap = bundleOopInfo.classGetters.get(cName);
       let sup = bundleOopInfo.superClassOf.get(cName);
@@ -5841,6 +7517,49 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         const sg = bundleOopInfo.classGetters.get(sup);
         if (sg) for (const [gk, gv] of sg.entries()) if (!gMap.has(gk)) gMap.set(gk, gv);
         sup = bundleOopInfo.superClassOf.get(sup);
+      }
+    }
+    {
+      const subClassesOf = new Map();
+      for (const [sub, sup] of bundleOopInfo.superClassOf.entries()) {
+        if (!subClassesOf.has(sup)) subClassesOf.set(sup, []);
+        subClassesOf.get(sup).push(sub);
+      }
+      const anyDescendantDeclares = (rootCls, propNm) => {
+        const q = [...(subClassesOf.get(rootCls) || [])];
+        const seen = new Set();
+        while (q.length > 0) {
+          const d = q.pop();
+          if (seen.has(d)) continue;
+          seen.add(d);
+          if (bundleOopInfo.classDeclaredMembers.get(d)?.has(propNm)) return true;
+          for (const ch of (subClassesOf.get(d) || [])) q.push(ch);
+        }
+        return false;
+      };
+      for (const cName of bundleOopInfo.allClassNames) {
+        const rMap = new Map();
+        const shadowedInAncestors = new Set();
+        let cur = cName;
+        const seenC = new Set();
+        while (cur && !seenC.has(cur)) {
+          seenC.add(cur);
+          const pg = bundleOopInfo.classProtoGetters.get(cur);
+          const dm = bundleOopInfo.classDeclaredMembers.get(cur);
+          if (pg) {
+            for (const [gNm, gFn] of pg.entries()) {
+              if (rMap.has(gNm) || shadowedInAncestors.has(gNm)) continue;
+              if (!anyDescendantDeclares(cName, gNm)) {
+                rMap.set(gNm, { ownerClass: cur, prop: gNm, fnNode: gFn });
+              }
+            }
+          }
+          if (dm) {
+            for (const mNm of dm) shadowedInAncestors.add(mNm);
+          }
+          cur = bundleOopInfo.superClassOf.get(cur);
+        }
+        if (rMap.size > 0) bundleOopInfo.resolvableGetters.set(cName, rMap);
       }
     }
 
@@ -6050,7 +7769,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       const allowed = new Set(pInfo.params);
       if (inlineExpr && !isSafeInlineExpr(inlineExpr, allowed, cName)) inlineExpr = null;
       let localNames = allowed;
-      if (!inlineExpr && sourceText.length <= 120000 && fnNd.body?.type === "BlockStatement") {
+      if (!inlineExpr && sourceText.length <= 4000000 && fnNd.body?.type === "BlockStatement") {
         const blkLocals = isSafeInlineBlock(fnNd.body, pInfo.params, cName, mName);
         if (blkLocals) {
           inlineBlock = fnNd.body;
@@ -6091,7 +7810,10 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         else topFnByName.set(stmt.id.name, null);
         tryHarvestCtor(stmt.id.name, stmt);
       } else if (stmt.type === "ClassDeclaration" || stmt.type === "ClassExpression") {
-        const cName = stmt.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null);
+        const cName = (stmt.type === "ClassExpression" && parent?.type === "VariableDeclarator" &&
+                       parent.id.type === "Identifier" && !globalMutated.has(parent.id.name))
+          ? parent.id.name
+          : (stmt.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null));
         if (!cName) return;
         const propDefs = [];
         let ctorFn = null;
@@ -6198,7 +7920,10 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (!node || typeof node !== "object") return;
         let nextCls = curCls;
         if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
-          const cn = node.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null);
+          const cn = (node.type === "ClassExpression" && parent?.type === "VariableDeclarator" &&
+                      parent.id.type === "Identifier" && !globalMutated.has(parent.id.name))
+            ? parent.id.name
+            : (node.id?.name || (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null));
           if (cn) nextCls = cn;
         }
         let nextFn = curFn;
@@ -6274,6 +7999,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
 
       const knownObj = new Set();
       const knownBool = new Set();
+      const knownStr = new Set();
 
       const mergeObjTags = (tags) => {
         if (tags.length === 0) return "OTHER";
@@ -6287,6 +8013,13 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (tags.some((t) => t !== "BOOL" && t !== "SELF")) return "OTHER";
         return tags.some((t) => t === "BOOL") ? "BOOL" : "SELF";
       };
+      const mergeStrTags = (tags) => {
+        if (tags.length === 0) return "OTHER";
+        if (tags.some((t) => t !== "STR" && t !== "SELF")) return "OTHER";
+        return tags.some((t) => t === "STR") ? "STR" : "SELF";
+      };
+      const mergeModeTags = (mode, tags) =>
+        mode === "OBJ" ? mergeObjTags(tags) : mode === "STR" ? mergeStrTags(tags) : mergeBoolTags(tags);
 
       let _visCounter = 1;
       const fnUidMap = new WeakMap();
@@ -6311,8 +8044,14 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (ex.type === "Literal") {
           if (ex.value === null) return "NULL";
           if (typeof ex.value === "boolean") return "BOOL";
+          if (typeof ex.value === "string") return "STR";
           return "OTHER";
         }
+        if (ex.type === "TemplateLiteral") return "STR";
+        if (ex.type === "CallExpression" && ex.callee.type === "Identifier" && bundleOopInfo.stringAliases.has(ex.callee.name)) return "STR";
+        if (ex.type === "CallExpression" && ex.callee.type === "MemberExpression" && !ex.callee.computed &&
+            ex.callee.property.type === "Identifier" &&
+            ["toLowerCase", "toUpperCase", "trim", "trimStart", "trimEnd", "substring", "substr"].includes(ex.callee.property.name)) return "STR";
         if (ex.type === "ObjectExpression" || ex.type === "ThisExpression") return "OBJ";
         if (ex.type === "NewExpression" && ex.callee.type === "Identifier") {
           if (!["Array", "Number", "String", "Boolean", "BigInt", "Symbol"].includes(ex.callee.name) && !taAliases.has(ex.callee.name)) return "OBJ";
@@ -6323,7 +8062,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (ex.type === "ConditionalExpression") {
           const t1 = classifyExpr(ex.consequent, fnNode, cName, mode, visiting, depth + 1);
           const t2 = classifyExpr(ex.alternate, fnNode, cName, mode, visiting, depth + 1);
-          return mode === "OBJ" ? mergeObjTags([t1, t2]) : mergeBoolTags([t1, t2]);
+          return mergeModeTags(mode, [t1, t2]);
         }
         if (ex.type === "Identifier" && fnNode) {
           const pMap = fnParamIndex.get(fnNode);
@@ -6337,7 +8076,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             if (!callSites || callSites.length === 0 || callSites.length > 64) return "OTHER";
             return evalKeyMemo(vKey, visiting, () => {
               const tags = callSites.map((cs) => classifyExpr(cs.expr, cs.fnNode, cs.className, mode, visiting, depth + 1));
-              return mode === "OBJ" ? mergeObjTags(tags) : mergeBoolTags(tags);
+              return mergeModeTags(mode, tags);
             });
           }
           const lMap = fnLocalAssigns.get(fnNode);
@@ -6347,7 +8086,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             if (!rhsList || rhsList.length === 0 || rhsList.length > 64) return "OTHER";
             return evalKeyMemo(vKey, visiting, () => {
               const tags = rhsList.map((re) => classifyExpr(re, fnNode, cName, mode, visiting, depth + 1));
-              return mode === "OBJ" ? mergeObjTags(tags) : mergeBoolTags(tags);
+              return mergeModeTags(mode, tags);
             });
           }
           return "OTHER";
@@ -6359,6 +8098,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           if (!fk) return "OTHER";
           if (mode === "OBJ" && knownObj.has(fk)) return "OBJ";
           if (mode === "BOOL" && knownBool.has(fk)) return "BOOL";
+          if (mode === "STR" && knownStr.has(fk)) return "STR";
           const vKey = `${mode}:F:${fk}`;
           if (visiting.has(vKey)) return "SELF";
           if (fieldAssigns.has(fk) && depth <= 6) {
@@ -6366,7 +8106,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             if (list.length > 0 && list.length <= 64) {
               return evalKeyMemo(vKey, visiting, () => {
                 const tags = list.map((it) => classifyExpr(it.expr, it.fnNode, it.className, mode, visiting, depth + 1));
-                return mode === "OBJ" ? mergeObjTags(tags) : mergeBoolTags(tags);
+                return mergeModeTags(mode, tags);
               });
             }
           }
@@ -6390,7 +8130,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
               });
               if (!sawImplicit && rets.length > 0 && rets.length <= 32) {
                 const tags = rets.map((ra) => classifyExpr(ra, fnNd, clsNm, mode, visiting, depth + 1));
-                return mode === "OBJ" ? mergeObjTags(tags) : mergeBoolTags(tags);
+                return mergeModeTags(mode, tags);
               }
               return "OTHER";
             });
@@ -6413,7 +8153,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
                 : mc;
               if (activeMc.length >= 1) {
                 const tags = activeMc.map((c) => c.retClassName ? "OBJ" : evalFnBody(c.fnNode, c.className));
-                return mode === "OBJ" ? mergeObjTags(tags) : mergeBoolTags(tags);
+                return mergeModeTags(mode, tags);
               }
             }
           }
@@ -6436,6 +8176,11 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           const bTags = list.map((it) => classifyExpr(it.expr, it.fnNode, it.className, "BOOL", vBool, 0));
           if (mergeBoolTags(bTags) === "BOOL") knownBool.add(pk);
           else knownBool.delete(pk);
+
+          const vStr = new Set([`STR:F:${pk}`]);
+          const sTags = list.map((it) => classifyExpr(it.expr, it.fnNode, it.className, "STR", vStr, 0));
+          if (mergeStrTags(sTags) === "STR") knownStr.add(pk);
+          else knownStr.delete(pk);
         }
         const getterVotesObj = new Map();
         const getterVotesBool = new Map();
@@ -6456,6 +8201,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       }
       bundleOopInfo.strictObjFields = knownObj;
       bundleOopInfo.strictBoolFields = knownBool;
+      bundleOopInfo.strictStrFields = knownStr;
     }
 
     // Identify polymorphic & non-inlined callable kernel methods (admitted even when short straight-line overrides, e.g. SolidMaterial.getColor)
@@ -6501,50 +8247,90 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
 
     // 4-round fixed-point pre-compilation of class/prototype methods with full bundleOopInfo!
     const maxVoteRounds = bundleOopInfo.rawMethodNodes.length > 100 ? 2 : 4;
+    const expectedConcreteCnt = new Map(); // kernelKey -> total concrete non-subclassed method count
+    for (const rm of bundleOopInfo.rawMethodNodes) {
+      if (bundleOopInfo.subclassedClasses.has(rm.className)) continue;
+      expectedConcreteCnt.set(rm.kernelKey, (expectedConcreteCnt.get(rm.kernelKey) || 0) + 1);
+    }
+    const rmDepMeta = new Map(); // rm -> { refs: Set<string>, hasSelfCall: boolean }
+    const rmVoteCache = new Map(); // rm -> { ok: boolean, rt, pStart, uCnt, paramTypes }
+    let prevChangedKeys = null;
     for (let round = 0; round < maxVoteRounds; round++) {
-      const expectedConcreteCnt = new Map(); // kernelKey -> total concrete non-subclassed method count
-      for (const rm of bundleOopInfo.rawMethodNodes) {
-        if (bundleOopInfo.subclassedClasses.has(rm.className)) continue;
-        expectedConcreteCnt.set(rm.kernelKey, (expectedConcreteCnt.get(rm.kernelKey) || 0) + 1);
-      }
       const compiledConcreteCnt = new Map(); // kernelKey -> compiled concrete count
       const methodRetVotes = new Map(); // kernelKey -> Set of retTypes
       const methodParamVotes = new Map(); // kernelKey -> Map<uIdx, Array<TypeKind>>
+      const recordMethodVote = (rm, rt, pStart, uCnt, paramTypes) => {
+        if (!bundleOopInfo.subclassedClasses.has(rm.className)) {
+          compiledConcreteCnt.set(rm.kernelKey, (compiledConcreteCnt.get(rm.kernelKey) || 0) + 1);
+        }
+        if (!methodRetVotes.has(rm.kernelKey)) methodRetVotes.set(rm.kernelKey, new Set());
+        methodRetVotes.get(rm.kernelKey).add(rt);
+        if (!methodParamVotes.has(rm.kernelKey)) methodParamVotes.set(rm.kernelKey, new Map());
+        const pmv = methodParamVotes.get(rm.kernelKey);
+        for (let ui = 0; ui < uCnt && (pStart + ui) < paramTypes.length; ui++) {
+          if (!pmv.has(ui)) pmv.set(ui, []);
+          pmv.get(ui).push(paramTypes[pStart + ui]);
+        }
+      };
       for (const rm of bundleOopInfo.rawMethodNodes) {
         if (rm.fnNode.end - rm.fnNode.start > 8000) continue;
-        const hadPrev = bundleOopInfo.kernelMethodRetTy.has(rm.kernelKey);
-        if (!hadPrev) {
-          // Tentatively seed self-recursive method calls (e.g. this.rayTrace / this.#rayTrace)
-          let hasSelfMethodCall = false;
-          walkBodyNoNestedFn(rm.fnNode.body, (n) => {
-            if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && !n.callee.computed) {
-              const nm = n.callee.property.type === "PrivateIdentifier" ? ("#" + n.callee.property.name) : n.callee.property.name;
-              if (nm === rm.methodName) hasSelfMethodCall = true;
-            }
-          });
-          if (hasSelfMethodCall) {
-            bundleOopInfo.kernelMethodRetTy.set(rm.kernelKey, guessSelfMethodRet(rm.fnNode, rm.className));
+        let dep = rmDepMeta.get(rm);
+        if (!dep) {
+          const refs = new Set([rm.kernelKey]);
+          let hasSelfCall = false;
+          if (rm.fnNode.body) {
+            walkBodyNoNestedFn(rm.fnNode.body, (n) => {
+              if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && !n.callee.computed) {
+                if (n.callee.property.type === "PrivateIdentifier") {
+                  const pnm = "#" + n.callee.property.name;
+                  if (pnm === rm.methodName) hasSelfCall = true;
+                  if (rm.className) refs.add(`${rm.className}.${pnm}`);
+                } else if (n.callee.property.type === "Identifier") {
+                  const mnm = n.callee.property.name;
+                  if (mnm === rm.methodName) hasSelfCall = true;
+                  refs.add(mnm);
+                }
+              }
+            });
           }
+          dep = { refs, hasSelfCall };
+          rmDepMeta.set(rm, dep);
+        }
+        if (prevChangedKeys && rmVoteCache.has(rm)) {
+          let affected = false;
+          for (const ck of prevChangedKeys) {
+            if (dep.refs.has(ck)) { affected = true; break; }
+          }
+          if (!affected) {
+            const cached = rmVoteCache.get(rm);
+            if (cached.ok) recordMethodVote(rm, cached.rt, cached.pStart, cached.uCnt, cached.paramTypes);
+            continue;
+          }
+        }
+        const hadPrev = bundleOopInfo.kernelMethodRetTy.has(rm.kernelKey);
+        if (!hadPrev && dep.hasSelfCall) {
+          bundleOopInfo.kernelMethodRetTy.set(rm.kernelKey, guessSelfMethodRet(rm.fnNode, rm.className));
         }
         const mb = new UniversalSSABuilder(rm.fnNode, rm.methodName, constsMap, new Set(), globalStrPool, new Set(), null, TA_ENUM_BY_NAME, null, bundleOopInfo, scriptGlobals);
         if (mb.abortedReason) {
           if (!hadPrev) bundleOopInfo.kernelMethodRetTy.delete(rm.kernelKey);
+          rmVoteCache.set(rm, { ok: false });
           continue;
         }
         mb.finalizeSignature();
         const mfn = mb.build();
         if (!hadPrev) bundleOopInfo.kernelMethodRetTy.delete(rm.kernelKey);
-        if (mfn.fallbackOnly || isPureDeoptStub(mfn)) continue;
+        if (mfn.fallbackOnly || isPureDeoptStub(mfn)) { rmVoteCache.set(rm, { ok: false }); continue; }
         scalarizeNonEscapingObjects(mfn);
         inferUniversalTypes(mfn);
         optimizeCFG(mfn);
         const isCallableTarget = bundleOopInfo.callableKernelNodes.has(rm.fnNode);
-        if (!isCallableTarget && !hasAnyLoopHeader(mfn) && !mfn.hasCallSelf && computeStraightLineWork(mfn) < getMinSlWork()) continue;
-        if (!validateCompiledFunction(mfn, new Map(), !isCallableTarget, true)) continue;
+        if (!isCallableTarget && !hasAnyLoopHeader(mfn) && !mfn.hasCallSelf && computeStraightLineWork(mfn) < getMinSlWork()) { rmVoteCache.set(rm, { ok: false }); continue; }
+        if (!validateCompiledFunction(mfn, new Map(), !isCallableTarget, true)) { rmVoteCache.set(rm, { ok: false }); continue; }
         const hasRealBodyOp = mfn.blocks.some((b) => b.instrs.some((i) => !i.dead && i.op !== "Param" && i.op !== "Return" && !(i.op === "ConstF64" && i.extra?.value === 0) && !(i.op === "ConstI32" && i.extra?.value === 0)));
-        if (!hasRealBodyOp) continue;
+        if (!hasRealBodyOp) { rmVoteCache.set(rm, { ok: false }); continue; }
         const msig = computeFunctionC2CSig(mfn);
-        if (!msig) continue;
+        if (!msig) { rmVoteCache.set(rm, { ok: false }); continue; }
         for (const mbk of mfn.blocks) {
           for (const mins of mbk.instrs) {
             if (mins.dead || mins.op !== "CallJS") continue;
@@ -6559,22 +8345,13 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           }
         }
         const rt = msig.retType === AGG_RET ? (msig.aggMeta?.isTuple ? null : TypeKind.PLAIN_OBJ) : msig.retType;
-        if (!rt) continue;
-        if (!bundleOopInfo.subclassedClasses.has(rm.className)) {
-          compiledConcreteCnt.set(rm.kernelKey, (compiledConcreteCnt.get(rm.kernelKey) || 0) + 1);
-        }
-        if (!methodRetVotes.has(rm.kernelKey)) methodRetVotes.set(rm.kernelKey, new Set());
-        methodRetVotes.get(rm.kernelKey).add(rt);
+        if (!rt) { rmVoteCache.set(rm, { ok: false }); continue; }
         const pStart = mb.usesThis ? 1 : 0;
         const uCnt = mb.origParamNames.length;
-        if (!methodParamVotes.has(rm.kernelKey)) methodParamVotes.set(rm.kernelKey, new Map());
-        const pmv = methodParamVotes.get(rm.kernelKey);
-        for (let ui = 0; ui < uCnt && (pStart + ui) < msig.paramTypes.length; ui++) {
-          if (!pmv.has(ui)) pmv.set(ui, []);
-          pmv.get(ui).push(msig.paramTypes[pStart + ui]);
-        }
+        rmVoteCache.set(rm, { ok: true, rt, pStart, uCnt, paramTypes: msig.paramTypes });
+        recordMethodVote(rm, rt, pStart, uCnt, msig.paramTypes);
       }
-      let changedVotes = false;
+      const nextChangedKeys = new Set();
       for (const [kKey, rSet] of methodRetVotes.entries()) {
         if (protoDynSlots.has(kKey)) continue;
         const expCnt = expectedConcreteCnt.get(kKey) || 0;
@@ -6583,7 +8360,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
           if (bundleOopInfo.kernelMethodRetTy.has(kKey)) {
             bundleOopInfo.kernelMethodRetTy.delete(kKey);
             bundleOopInfo.kernelMethodParamObj.delete(kKey);
-            changedVotes = true;
+            nextChangedKeys.add(kKey);
           }
           continue;
         }
@@ -6592,7 +8369,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         else if (rSet.size === 2 && rSet.has(TypeKind.INT32) && rSet.has(TypeKind.FLOAT64)) nextRt = TypeKind.FLOAT64;
         if (nextRt && bundleOopInfo.kernelMethodRetTy.get(kKey) !== nextRt) {
           bundleOopInfo.kernelMethodRetTy.set(kKey, nextRt);
-          changedVotes = true;
+          nextChangedKeys.add(kKey);
         }
       }
       for (const [kKey, pmv] of methodParamVotes.entries()) {
@@ -6607,10 +8384,11 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (nextKey !== prevKey) {
           if (objIdxSet.size > 0) bundleOopInfo.kernelMethodParamObj.set(kKey, objIdxSet);
           else bundleOopInfo.kernelMethodParamObj.delete(kKey);
-          changedVotes = true;
+          nextChangedKeys.add(kKey);
         }
       }
-      if (!changedVotes) break;
+      if (nextChangedKeys.size === 0) break;
+      prevChangedKeys = nextChangedKeys;
     }
   }
 
@@ -6731,7 +8509,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
   let hasPotentialFreeCall = false;
   if (isTbcTarget && !fileHasDirectEval) {
     walkAst(ast, (n) => {
-      if (n.type !== "CallExpression" || isRecognizedInlineHofCall(n)) return;
+      if (n.type !== "CallExpression" || isRecognizedInlineHofCall(n, bundleOopInfo)) return;
       if (n.callee.type === "MemberExpression" && !n.callee.computed && n.callee.property.type === "Identifier") {
         potentialCbProps.add(n.callee.property.name);
       } else if (n.callee.type === "Identifier") {
@@ -6789,10 +8567,14 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     let scopeHasDirectEval = false;
     const localDeclsInScope = new Set();
     const localNonConstVars = new Set(ancestorNonConstVars);
+    const scopeDirectCounts = new Map();
+    const scopeDirectConsts = new Set();
     if (fnOwner) {
       for (const p of fnOwner.params) {
-        walkAst(p, (pn) => {
-          if (pn.type === "Identifier") { localDeclsInScope.add(pn.name); localNonConstVars.add(pn.name); }
+        forEachBindingId(p, (nm) => {
+          localDeclsInScope.add(nm);
+          localNonConstVars.add(nm);
+          scopeDirectCounts.set(nm, (scopeDirectCounts.get(nm) || 0) + 1);
         });
       }
     }
@@ -6803,28 +8585,43 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         for (const d of n.declarations) {
           if (d.id.type === "Identifier") {
             localDeclsInScope.add(d.id.name);
+            scopeDirectCounts.set(d.id.name, (scopeDirectCounts.get(d.id.name) || 0) + 1);
             if (n.kind !== "const") localNonConstVars.add(d.id.name);
-            else localNonConstVars.delete(d.id.name);
+            else {
+              localNonConstVars.delete(d.id.name);
+              if (d.init) scopeDirectConsts.add(d.id.name);
+            }
+          } else {
+            forEachBindingId(d.id, (nm) => {
+              localDeclsInScope.add(nm);
+              scopeDirectCounts.set(nm, (scopeDirectCounts.get(nm) || 0) + 1);
+              if (n.kind !== "const") localNonConstVars.add(nm);
+              else localNonConstVars.delete(nm);
+            });
           }
         }
       }
       if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id?.name) {
         localDeclsInScope.add(n.id.name);
+        scopeDirectCounts.set(n.id.name, (scopeDirectCounts.get(n.id.name) || 0) + 1);
       }
     });
+    const isImmutableScopeHelperName = (nm) =>
+      Boolean(nm && (!globalMutated.has(nm) ||
+                     (scopeDirectConsts.has(nm) && scopeDirectCounts.get(nm) === 1)));
 
     const candidateFnNodes = [];
     const directNamedHelpers = new Map();
     function collectChildFunctions(node, parent) {
       if (!node || typeof node !== "object") return;
       if (node !== scopeNode && isFnNode(node)) {
-        if (parent && parent.type === "CallExpression" && isRecognizedInlineHofCall(parent) && parent.arguments[0] === node) return;
+        if (parent && parent.type === "CallExpression" && isRecognizedInlineHofCall(parent, bundleOopInfo) && parent.arguments[0] === node) return;
         let assignedName = node.id?.name || null;
-        if (!assignedName && parent && parent.type === "VariableDeclarator" && parent.id.type === "Identifier" && !globalMutated.has(parent.id.name)) {
+        if (!assignedName && parent && parent.type === "VariableDeclarator" && parent.id.type === "Identifier" && isImmutableScopeHelperName(parent.id.name)) {
           assignedName = parent.id.name;
         }
         candidateFnNodes.push({ fnNode: node, parent, assignedName });
-        if (assignedName && !globalMutated.has(assignedName)) directNamedHelpers.set(assignedName, node);
+        if (assignedName && isImmutableScopeHelperName(assignedName)) directNamedHelpers.set(assignedName, node);
         return;
       }
       forEachAstChild(node, (ch) => collectChildFunctions(ch, node));
@@ -6840,6 +8637,24 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
     }
     const nextVisibleForChildren = new Map(visibleHelpers);
 
+    if (scopeHasDirectEval && diagFnMap && candidateFnNodes.length > 0) {
+      for (let idx = 0; idx < candidateFnNodes.length; idx++) {
+        const { fnNode, assignedName } = candidateFnNodes[idx];
+        const m = measureFnAstWeight(fnNode);
+        diagFnMap.set(fnNode, {
+          file: fileLabel,
+          line: lineOfPos(fnNode.start || 0),
+          name: assignedName || `__anon_${idx}`,
+          bytes: m.bytes,
+          loops: m.loops,
+          maxDepth: m.maxDepth,
+          weight: m.weight,
+          category: "bailout",
+          bucket: "AST: enclosing direct eval / with scope",
+          rawReason: "enclosing direct eval / with scope",
+        });
+      }
+    }
     if (!scopeHasDirectEval && candidateFnNodes.length > 0) {
       const visibleHelperNames = new Set([...visibleHelpers.keys(), ...directNamedHelpers.keys()]);
       const builders = new Map();
@@ -6850,11 +8665,33 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       for (let idx = 0; idx < candidateFnNodes.length; idx++) {
         const { fnNode, parent, assignedName } = candidateFnNodes[idx];
         const name = assignedName || `__anon_${idx}`;
-        const safeSelfName = (assignedName && !globalMutated.has(assignedName) && declCounts.get(assignedName) === 1) ? assignedName : null;
+        const safeSelfName = (assignedName && isImmutableScopeHelperName(assignedName) &&
+                              (declCounts.get(assignedName) === 1 || scopeDirectConsts.has(assignedName)))
+          ? assignedName : null;
         const bld = new UniversalSSABuilder(fnNode, name, constsMap, visibleHelperNames, globalStrPool, lexicalVarRefEligible, bundleCmpInfo, taAliases, safeSelfName, bundleOopInfo, scriptGlobals);
         builders.set(fnNode, { bld, parent, name });
         if (assignedName && directNamedHelpers.get(assignedName) === fnNode && !bld.abortedReason && !bld.usesThis && bld.mutatedCaptureSet.size === 0) {
           declBuilders.set(assignedName, bld);
+        }
+      }
+      for (const { bld } of builders.values()) {
+        if (bld.abortedReason || !bld.protoGetterMap || bld.protoGetterMap.size === 0) continue;
+        for (const [propNm, pg] of bld.protoGetterMap.entries()) {
+          const gb = builders.get(pg.fnNode)?.bld;
+          if (!gb || gb.abortedReason || !gb.usesThis || gb.mutatedCaptureSet.size > 0 || gb.origParamNames.length !== 0) continue;
+          if (bld.localDecls.has(pg.ownerClass)) continue;
+          let shadowed = false;
+          for (const hc of gb.capturedSet) if (bld.localDecls.has(hc)) { shadowed = true; break; }
+          if (shadowed) continue;
+          if (bld.isAnyScriptGlobal(pg.ownerClass)) bld.usedScriptGlobals.add(pg.ownerClass);
+          else bld.capturedSet.add(pg.ownerClass);
+          if (bld.capturedSet.size > 24) {
+            bld.capturedSet.delete(pg.ownerClass);
+            continue;
+          }
+          declBuilders.set(pg.helperName, gb);
+          bld.activeProtoGetters.add(propNm);
+          bld.directHelperCalls.push({ name: pg.helperName, argc: 0, isProtoGetter: true });
         }
       }
 
@@ -6867,6 +8704,18 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             const hb = declBuilders.get(call.name);
             if (!hb || hb.abortedReason || hb.mutatedCaptureSet.size > 0 || call.argc < hb.minArgs || call.argc > hb.origParamNames.length || hb.paramDefaults.some((d) => d && evalConst(d, constsMap) === undefined && !(d.type === "Literal" && (d.value === null || typeof d.value === "string")))) {
               if (bld.cmpCalleeVars.size > 0 || bld.optUndefOnlyParams.size > 0) continue;
+              const allSitesCanCallJs = !call.isProtoGetter &&
+                bld.directHelperCalls.every((c) => c.name !== call.name || (c.canCallJs && (c.canCallJsVoid || !bld.hasSelfCalls)));
+              if (allSitesCanCallJs) {
+                if (bld.isAnyScriptGlobal(call.name)) {
+                  bld.usedScriptGlobals.add(call.name);
+                  continue;
+                }
+                if (bld.capturedSet.has(call.name) || bld.capturedSet.size < 24) {
+                  if (!bld.capturedSet.has(call.name)) { bld.capturedSet.add(call.name); capChanged = true; }
+                  continue;
+                }
+              }
               bld.abortedReason = `uninlineable helper ${call.name}`;
               if (declBuilders.get(bld.fnName) === bld) declBuilders.delete(bld.fnName);
               capChanged = true; break;
@@ -6943,25 +8792,35 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
       for (const [fnNode, { bld, parent, name }] of builders.entries()) {
         if (bld.abortedReason) { bld.fn.fallbackOnly = true; continue; }
         const cbKey = getPassiveCbKey(fnNode, parent);
-        if (!stressAdm && bld.loopCount === 0 && !bld.hasSelfCalls && bld.directHelperCalls.length === 0 &&
+        if (!stressAdm && bld.loopCount === 0 && !bld.hasSelfCalls && !bld.hasSubArrayNew && bld.directHelperCalls.length === 0 &&
             !calledHelpers.has(name) && !bundleOopInfo?.callableKernelNodes.has(fnNode) && !cbKey &&
             (fnNode.end - fnNode.start) < 240) {
           bld.fn.fallbackOnly = true;
+          bld.fn._coldLeafFiltered = true;
           continue;
         }
         bld.build();
       }
+      const isPureDeoptFn = (f) =>
+        f.blocks.length > 0 &&
+        f.blocks[0].instrs.some((i) => !i.dead && i.op === "Deopt") &&
+        !f.blocks.some((b) => b.instrs.some((i) => !i.dead && (i.op === "Return" || i.op === "ReturnAgg")));
       const c2cTargetMap = { sigs: new Map(), uids: new Map(), workersByName: new Map(), typeofStrIds };
       const c2cLeafFailed = new Set();
+      let prevC2cAdded = null;
       for (let _c2cPass = 0; _c2cPass < 3; _c2cPass++) {
-        let c2cAdded = false;
+        const curC2cAdded = new Set();
         for (const hName of calledHelpers) {
+          if (hName.startsWith("__get$")) continue;
           if (c2cTargetMap.sigs.has(hName) || c2cLeafFailed.has(hName)) continue;
           const hBld = declBuilders.get(hName);
-          if (!hBld || hBld.abortedReason || hBld.mutatedCaptureList.length > 0) { c2cLeafFailed.add(hName); continue; }
+          if (!hBld || hBld.abortedReason || hBld.mutatedCaptureList.length > 0 || hBld.fn.fallbackOnly || isPureDeoptFn(hBld.fn)) {
+            c2cLeafFailed.add(hName);
+            continue;
+          }
           if (_c2cPass > 0) {
             let anyCalleeResolved = false;
-            for (const sub of hBld.helperCaptureMap.keys()) if (c2cTargetMap.sigs.has(sub)) { anyCalleeResolved = true; break; }
+            for (const sub of hBld.helperCaptureMap.keys()) if (prevC2cAdded.has(sub)) { anyCalleeResolved = true; break; }
             if (!anyCalleeResolved) continue;
           }
           const cbld = new UniversalSSABuilder(hBld.fnNode, hName, constsMap, hBld.visibleHelperNames, globalStrPool, new Set(), bundleCmpInfo, taAliases, hBld.selfName || null, bundleOopInfo, scriptGlobals);
@@ -6980,16 +8839,42 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
             if (csig && csig.retType !== AGG_RET) {
               c2cTargetMap.sigs.set(hName, csig);
               c2cTargetMap.workersByName.set(hName, { bld: cbld, sig: csig, uid: null, callers: 0 });
-              c2cAdded = true;
+              curC2cAdded.add(hName);
               continue;
             }
           }
           if (hBld.helperCaptureMap.size === 0) c2cLeafFailed.add(hName);
         }
-        if (!c2cAdded) break;
+        if (curC2cAdded.size === 0) break;
+        prevC2cAdded = curC2cAdded;
       }
 
       const preparedEntries = [];
+      const helperInlineFnCache = new Map();
+      const getInlineableHelperFn = (hName) => {
+        if (helperInlineFnCache.has(hName)) return helperInlineFnCache.get(hName);
+        const hBld = declBuilders.get(hName);
+        if (!hBld || hBld.abortedReason) {
+          helperInlineFnCache.set(hName, null);
+          return null;
+        }
+        const cloneBld = new UniversalSSABuilder(hBld.fnNode, hName, constsMap, hBld.visibleHelperNames, globalStrPool, new Set(), bundleCmpInfo, taAliases, hBld.selfName || null, bundleOopInfo, scriptGlobals);
+        cloneBld.capturedSet = new Set(hBld.capturedSet);
+        cloneBld.finalizeSignature();
+        cloneBld.activeProtoGetters = new Set(hBld.activeProtoGetters || []);
+        cloneBld.helperCaptureMap = new Map(hBld.helperCaptureMap);
+        cloneBld.helperDefaultConsts = new Map(hBld.helperDefaultConsts);
+        const hFn = cloneBld.build();
+        if (hFn.fallbackOnly || hFn.hasCallSelf) {
+          helperInlineFnCache.set(hName, null);
+          return null;
+        }
+        let cnt = 0;
+        for (const cb of hFn.blocks) cnt += cb.instrs.length + cb.phis.length;
+        const res = cnt <= 160 ? hFn : null;
+        helperInlineFnCache.set(hName, res);
+        return res;
+      };
       for (const [fnNode, info] of builders.entries()) {
         const { bld, parent, name } = info;
         const fn = bld.fn;
@@ -6998,31 +8883,25 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (parent && parent.type === "CallExpression" && parent.callee === fnNode) continue;
         if (parent && parent.type === "MethodDefinition" && parent.kind !== "method" && !(isTbcTarget && !parent.static && parent.kind === "get" && !parent.computed && fnNode.params.length === 0)) continue;
         if (parent && parent.type === "Property" && (parent.kind === "get" || parent.kind === "set")) continue;
+        const isPreInlineDeoptEntry = fn.blocks.length > 0 && fn.blocks[0].instrs.some((i) => !i.dead && i.op === "Deopt") &&
+                                      !fn.blocks.some((b) => b.instrs.some((i) => !i.dead && (i.op === "Return" || i.op === "ReturnAgg")));
+        if (isPreInlineDeoptEntry) continue;
         if (bld.helperCaptureMap.size > 0) {
-          const neededHelpers = new Set();
+          const neededHelpers = new Map();
           const _nhQ = [...bld.helperCaptureMap.keys()];
           while (_nhQ.length > 0) {
             const curH = _nhQ.pop();
             if (curH === fn.name || neededHelpers.has(curH)) continue;
+            const hFn = getInlineableHelperFn(curH);
+            if (!hFn) continue;
+            neededHelpers.set(curH, hFn);
             const hBld = declBuilders.get(curH);
-            if (!hBld || hBld.abortedReason) continue;
-            neededHelpers.add(curH);
             for (const subH of hBld.helperCaptureMap.keys()) {
               if (subH !== fn.name && !neededHelpers.has(subH)) _nhQ.push(subH);
             }
           }
           if (neededHelpers.size > 0) {
-            const miniMod = { functions: new Map() };
-            for (const hName of neededHelpers) {
-              const hBld = declBuilders.get(hName);
-              const cloneBld = new UniversalSSABuilder(hBld.fnNode, hName, constsMap, hBld.visibleHelperNames, globalStrPool, new Set(), bundleCmpInfo, taAliases, hBld.selfName || null, bundleOopInfo, scriptGlobals);
-              cloneBld.capturedSet = new Set(hBld.capturedSet);
-              cloneBld.finalizeSignature();
-              cloneBld.helperCaptureMap = new Map(hBld.helperCaptureMap);
-              cloneBld.helperDefaultConsts = new Map(hBld.helperDefaultConsts);
-              const hFn = cloneBld.build();
-              if (!hFn.fallbackOnly) miniMod.functions.set(hName, hFn);
-            }
+            const miniMod = { functions: new Map(neededHelpers) };
             miniMod.functions.set(fn.name, fn);
             inlineModuleCallsV5(miniMod, fn.name, 160);
           }
@@ -7032,11 +8911,11 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         if (isPureDeoptEntry) continue;
         const candOop = Boolean(bundleOopInfo?.callableKernelNodes.has(fnNode));
         const cbKey = getPassiveCbKey(fnNode, parent);
-        const meetsSlWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || computeStraightLineWork(fn) >= getMinSlWork();
+        const meetsSlWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || hasLoopFreeSubArrayAlloc(fn) || computeStraightLineWork(fn) >= getMinSlWork();
         if (!meetsSlWork && !candOop && !cbKey) continue;
         scalarizeNonEscapingObjects(fn);
         const postSroaSl = computeStraightLineWork(fn);
-        const meetsPostSroaWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || postSroaSl >= getMinSlWork();
+        const meetsPostSroaWork = hasAnyLoopHeader(fn) || fn.hasCallSelf || hasLoopFreeSubArrayAlloc(fn) || postSroaSl >= getMinSlWork();
         const candPassiveCb = Boolean(cbKey && !hasAnyLoopHeader(fn) && !fn.hasCallSelf && postSroaSl >= 1 && postSroaSl <= 32);
         if (!meetsPostSroaWork && !candOop && !candPassiveCb) continue;
         inferUniversalTypes(fn, c2cTargetMap.sigs);
@@ -7133,6 +9012,107 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         readyEntries.push({ fnNode, bld, parent, name, sig, isPassiveC2C });
       }
 
+      if (diagFnMap) {
+        const readySet = new Set(readyEntries.map((r) => r.fnNode));
+        const prepMap = new Map(preparedEntries.map((pe) => [pe.fnNode, pe]));
+        const cmpSet = new Set(bundleCmpInfo.list.map((rc) => rc.fnNode));
+        const inlinedOopNodes = new Set();
+        if (bundleOopInfo) {
+          for (const arr of bundleOopInfo.methodsByName.values()) {
+            for (const cand of arr) if (cand.inlineExpr || cand.inlineBlock) inlinedOopNodes.add(cand.fnNode);
+          }
+          for (const cand of bundleOopInfo.staticMethods.values()) {
+            if (cand.inlineExpr || cand.inlineBlock) inlinedOopNodes.add(cand.fnNode);
+          }
+          for (const cand of bundleOopInfo.privMethodMap.values()) {
+            if (cand.inlineExpr || cand.inlineBlock) inlinedOopNodes.add(cand.fnNode);
+          }
+        }
+        for (const [fnNode, { bld, parent, name }] of builders.entries()) {
+          const fn = bld.fn;
+          const m = measureFnAstWeight(fnNode);
+          const line = lineOfPos(fnNode.start || 0);
+          const dispName =
+            parent && (parent.type === "MethodDefinition" || parent.type === "Property") && !parent.computed && parent.key?.name
+              ? (parent.key.type === "PrivateIdentifier" ? `#${parent.key.name}` : parent.key.name)
+              : name;
+          let category = "bailout";
+          let bucket = "VALID: unknown";
+          let rawReason = "unknown";
+          if (readySet.has(fnNode)) {
+            category = "compiled_kernel";
+            bucket = "COMPILED: kernel";
+            rawReason = "compiled TBC kernel";
+          } else if (
+            cmpSet.has(fnNode) ||
+            (c2cTargetMap.workersByName.get(name)?.uid !== null && c2cTargetMap.workersByName.get(name)?.uid !== undefined) ||
+            inlinedOopNodes.has(fnNode)
+          ) {
+            category = "compiled_helper";
+            bucket = "COMPILED: helper/cmp/inlined";
+            rawReason = "compiled C2C/inlined/comparator";
+          } else if (fn._coldLeafFiltered) {
+            category = "filtered_cold";
+            bucket = normalizeBailoutBucket("FILTER", "cold leaf (<240B, 0 loops)");
+            rawReason = "cold leaf (<240B, 0 loops)";
+          } else if (
+            (parent && parent.type === "CallExpression" && parent.callee === fnNode) ||
+            (parent && parent.type === "MethodDefinition" && parent.kind !== "method" && !(!parent.static && parent.kind === "get" && !parent.computed && fnNode.params.length === 0)) ||
+            (parent && parent.type === "Property" && (parent.kind === "get" || parent.kind === "set"))
+          ) {
+            category = "filtered_cold";
+            const kindLbl = parent.type === "CallExpression" ? "IIFE wrapper" : `class/obj ${parent.kind}`;
+            bucket = normalizeBailoutBucket("FILTER", "IIFE / class ctor / setter");
+            rawReason = kindLbl;
+          } else if (bld.abortedReason) {
+            category = "bailout";
+            rawReason = bld.abortedReason;
+            bucket = normalizeBailoutBucket("AST", rawReason);
+          } else if (fn.fallbackOnly) {
+            category = "bailout";
+            rawReason = fn.fallbackReason || "SSA lowering fallback";
+            const stg = rawReason.startsWith("mixed ") || rawReason.startsWith("boxed ") ? "TYPE" : "SSA";
+            bucket = normalizeBailoutBucket(stg, rawReason);
+          } else if (prepMap.has(fnNode)) {
+            category = "filtered_cold";
+            rawReason = "dead OOP/callback (no live AOT caller)";
+            bucket = normalizeBailoutBucket("FILTER", rawReason);
+          } else {
+            const isPureDeopt = fn.blocks.length > 0 && fn.blocks[0].instrs.some((i) => !i.dead && i.op === "Deopt") &&
+                                !fn.blocks.some((b) => b.instrs.some((i) => !i.dead && i.op === "Return"));
+            const candOop = Boolean(bundleOopInfo?.callableKernelNodes.has(fnNode));
+            const cbKey = getPassiveCbKey(fnNode, parent);
+            const hasLoopOrRec = hasAnyLoopHeader(fn) || fn.hasCallSelf;
+            const slWork = computeStraightLineWork(fn);
+            if (isPureDeopt) {
+              category = "bailout";
+              rawReason = "unconditional entry deopt";
+              bucket = "SSA: unconditional entry deopt";
+            } else if (!hasLoopOrRec && slWork < getMinSlWork() && !candOop && !(cbKey && slWork >= 1 && slWork <= 32)) {
+              category = "filtered_cold";
+              rawReason = `below straight-line work (${slWork} < ${getMinSlWork()})`;
+              bucket = normalizeBailoutBucket("FILTER", "below straight-line work threshold");
+            } else {
+              category = "bailout";
+              rawReason = explainValidationFailure(fn, c2cTargetMap.sigs, !candOop && !cbKey, true);
+              bucket = normalizeBailoutBucket("VALID", rawReason);
+            }
+          }
+          diagFnMap.set(fnNode, {
+            file: fileLabel,
+            line,
+            name: dispName,
+            bytes: m.bytes,
+            loops: m.loops,
+            maxDepth: m.maxDepth,
+            weight: m.weight,
+            category,
+            bucket,
+            rawReason,
+          });
+        }
+      }
+
       // Register C2C helper workers used by CallDirect for TBC emission
       for (const [hName, wrec] of c2cTargetMap.workersByName.entries()) {
         if (wrec.uid !== null) {
@@ -7167,7 +9147,7 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
         for (const c of bld.capturedList) {
           if (c.startsWith("#")) {
             if (fnNode._enclosingClasses?.length > 0) keepStmts.push(`this.${c};`);
-          } else {
+          } else if (!bld.ownSyntacticCaps?.has(c)) {
             keepStmts.push(`${c};`);
           }
         }
@@ -7232,10 +9212,13 @@ export function compileJsFileSelectiveAot(sourceText, fileLabel, nextKidRef, glo
   let outJs = sourceText;
   for (const ed of edits) outJs = outJs.slice(0, ed.start) + ed.replacement + outJs.slice(ed.end);
 
+  if (diagCollector && diagFnMap) {
+    for (const entry of diagFnMap.values()) diagCollector.entries.push(entry);
+  }
   return { transformedJs: outJs, kernels: emittedKernels, rawWorkers: emittedRawWorkers, cmpEntries, compiledCount: emittedKernels.length };
 }
 
-export function createTalariaSession() {
+export function createTalariaSession(opts = {}) {
   const nextKidRef = { val: 0 };
   const nextUidRef = { val: 0 };
   const nextCidRef = { val: 1 };
@@ -7247,6 +9230,12 @@ export function createTalariaSession() {
   const allRawWorkers = [];
   const allCmpEntries = [];
   const sessionExports = new Map();
+  const statsEnabled = Boolean(
+    opts?.aotStats ||
+    (typeof globalThis !== "undefined" && globalThis.__TALARIA_AOT_STATS === true) ||
+    (typeof process !== "undefined" && process?.env?.TALARIA_AOT_STATS === "1")
+  );
+  const diagCollector = statsEnabled ? createAotDiagCollector() : null;
 
   return {
     transformFile(sourceText, fileLabel = "<input>", forceModule = false) {
@@ -7257,17 +9246,18 @@ export function createTalariaSession() {
       let res;
       try {
         res = compileJsFileSelectiveAot(
-        sourceText,
-        fileLabel,
-        nextKidRef,
-        atomSet,
-        globalStrPool,
-        nextUidRef,
-        nextCidRef,
-        nextBundleIdxRef,
-        shapeIcCounterRef,
-        sessionExports
-      );
+          sourceText,
+          fileLabel,
+          nextKidRef,
+          atomSet,
+          globalStrPool,
+          nextUidRef,
+          nextCidRef,
+          nextBundleIdxRef,
+          shapeIcCounterRef,
+          sessionExports,
+          diagCollector
+        );
       } finally {
         globalThis.__TALARIA_TBC_TARGET = _prevTbc;
         globalThis.__TALARIA_FORCE_MODULE = _prevMod;
@@ -7282,6 +9272,15 @@ export function createTalariaSession() {
     },
     getKernelCount() {
       return allKernels.length;
+    },
+    getStats() {
+      return diagCollector ? summarizeAotDiag(diagCollector) : null;
+    },
+    getStatsJson() {
+      return diagCollector ? JSON.stringify(summarizeAotDiag(diagCollector), null, 2) : "";
+    },
+    formatStatsReport() {
+      return diagCollector ? formatAotDiagReport(diagCollector) : "";
     },
     emitTbcBinary() {
       return generateTbcBinary(allKernels, atomSet, allRawWorkers, globalStrPool, allCmpEntries, {

@@ -78,7 +78,8 @@ enum {
 #define TBC_PEXT_NULLISH_DEF                                                                       \
     (1u << 4) /* Nullish-guarded optional param: null or undefined -> 0/null */
 
-/* GET_PROP Extended Flags in seq_fl */
+/* GET_PROP / DYN_PROP Extended Flags in seq_fl / dfl */
+#define TBC_PROP_COERCE_STR 0x2000u /* String-concat read: coerces primitive/undef -> str */
 #define TBC_PROP_OWN_ONLY                                                                          \
     0x4000u /* ES2022 #private field/brand: own property only, deopt if absent */
 #define TBC_PROP_MUST_EXIST 0x8000u /* Global/private read: deopt if property does not exist */
@@ -152,7 +153,7 @@ enum {
     TBC_OP_GET_LEN = 0x1D, /* sub=0:rs[a]->cur_len, sub=1:rst[a]->len -> ri[dst] */
     TBC_OP_SEQ_GET = 0x1E, /* a=seqReg, b=i32IdxReg, dst=dstReg, sub=mode */
     TBC_OP_SEQ_SET =
-        0x1F, /* dst=seqReg, a=i32IdxReg, b=valReg, sub=0:i32,1:f64,2:val,3:str,4:seq,5:bool */
+        0x1F, /* dst=seqReg, a=i32IdxReg, b=valReg, sub=0:i32,1:f64,2:val,3:str,4:seq,5:bool,6:pop */
     TBC_OP_STR_OP = 0x20, /* sub=mode (+1 ext word for sub 6..12) */
     TBC_OP_GET_PROP =
         0x21, /* dst=dstReg, a=objReg, b=atomIdx, sub=valTy (+1 ext: picIdx, seqFlags) */
@@ -244,8 +245,10 @@ enum {
     TBC_STR_FROM_F64 = 15,    /* rst[dst] = ToString(rf[a]) */
     TBC_STR_FROM_BOOL = 16,   /* rst[dst] = ri[a] ? "true" : "false" */
     TBC_STR_NONNULL = 17, /* rst[dst] = !rst[a] ? "null" : (rst[a]==undef ? "undefined" : rst[a]) */
-    TBC_STR_RADIX_I32 = 18, /* rst[dst] = ri[a].toString(ri[b]) */
-    TBC_STR_RADIX_F64 = 19, /* rst[dst] = rf[a].toString(ri[b]) */
+    TBC_STR_RADIX_I32 = 18,          /* rst[dst] = ri[a].toString(ri[b]) */
+    TBC_STR_RADIX_F64 = 19,          /* rst[dst] = rf[a].toString(ri[b]) */
+    TBC_STR_JOIN = 20,               /* rst[dst] = join(rs[a], rst[b]) */
+    TBC_STR_CHAR_CODE_OOB_NEG1 = 21, /* ri[dst] = u < rst[a]->len ? charCodeAt : -1 */
 };
 
 static inline uint32_t tbc_fnv1a32(const uint8_t *data, size_t len)

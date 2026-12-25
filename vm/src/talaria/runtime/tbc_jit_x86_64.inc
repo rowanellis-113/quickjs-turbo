@@ -1078,13 +1078,18 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_emit_load_rf_xmm0(&jb, a);
                 tbc_emit_load_rf_xmm1(&jb, b);
                 tbc_jb_b4(&jb, 0x66, 0x0F, 0x2E, 0xC1);        /* ucomisd xmm0, xmm1 */
-                tbc_jb_jcc_patch(&jb, 0x8A, 1u, 0u);           /* jp deopt (NaN) */
+                uint32_t m_nan = tbc_jb_jcc8_begin(&jb, 0x7A); /* jp .is_nan */
                 uint32_t m_neq = tbc_jb_jcc8_begin(&jb, 0x75); /* jne .do_minmax */
-                tbc_jb_b5(&jb, 0x66, 0x48, 0x0F, 0x7E, 0xC0);  /* movq rax, xmm0 */
-                tbc_jb_b3(&jb, 0x48, 0x01, 0xC0);              /* add rax, rax */
-                tbc_jb_jcc_patch(&jb, 0x84, 1u, 0u);           /* jz deopt (+-0 == +-0) */
+                tbc_jb_b4(&jb, 0x66, 0x0F, sub == TBC_MATH_MIN ? 0x56u : 0x54u,
+                          0xC1); /* orpd/andpd xmm0, xmm1 */
+                uint32_t m_eq_done = tbc_jb_jcc8_begin(&jb, 0xEB);
+                tbc_jb_jcc8_end(&jb, m_nan);
+                tbc_jb_b4(&jb, 0xF2, 0x0F, 0x58, 0xC1); /* addsd xmm0, xmm1 (quiet NaN) */
+                uint32_t m_nan_done = tbc_jb_jcc8_begin(&jb, 0xEB);
                 tbc_jb_jcc8_end(&jb, m_neq);
                 tbc_jb_b4(&jb, 0xF2, 0x0F, sub == TBC_MATH_MIN ? 0x5Du : 0x5Fu, 0xC1);
+                tbc_jb_jcc8_end(&jb, m_eq_done);
+                tbc_jb_jcc8_end(&jb, m_nan_done);
                 tbc_emit_store_rf_xmm0(&jb, dst);
             } else {
                 tbc_emit_helper_call(&jb, pc, false);
@@ -1263,7 +1268,7 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_emit_load_idx_edx(&jb, b, w->n_i32, is_const_i32, const_i32_val);
                 tbc_jb_b2(&jb, 0x3B, 0x91);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TlrSeqDesc, cur_len));
-                tbc_jb_jcc_patch(&jb, 0x83, 1u, 0u);
+                uint32_t m_oob = tbc_jb_jcc32_begin(&jb, 0x83); /* jae .helper */
                 tbc_jb_b2(&jb, 0x8B, 0x81);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TlrSeqDesc, kind));
                 tbc_jb_b3(&jb, 0x48, 0x8B, 0xB1);
@@ -1330,6 +1335,7 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_jb_jcc8_end(&jb, m_sl);
 #endif
 
+                tbc_jb_jcc32_end(&jb, m_oob);
                 tbc_emit_helper_call(&jb, pc, false);
             } else if (sub == 1u) {
                 tbc_emit_load_rs_rcx(&jb, a);
@@ -1824,17 +1830,25 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
             break;
 
         case TBC_OP_STR_OP:
-            if (sub == TBC_STR_CHAR_CODE_I32) {
+            if (sub == TBC_STR_CHAR_CODE_I32 || sub == TBC_STR_CHAR_CODE_OOB_NEG1) {
                 tbc_jb_b3(&jb, 0x49, 0x8B, 0x8E);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TbcExecFrame, rst));
                 tbc_jb_b3(&jb, 0x48, 0x8B, 0x89);
                 tbc_jb_i32(&jb, (int32_t)((uint32_t)a * 8u));
                 tbc_jb_b3(&jb, 0x48, 0x85, 0xC9);
                 tbc_jb_jcc_patch(&jb, 0x84, 1u, 0u);
+                tbc_jb_b2(&jb, 0x80, 0xB9);
+                tbc_jb_i32(&jb, (int32_t)offsetof(TlrStrDesc, is_wide));
+                tbc_jb_u8(&jb, 0x00);
+                tbc_jb_jcc_patch(&jb, 0x8C, 1u, 0u); /* jl deopt (undef sentinel 0xFF) */
                 tbc_emit_load_idx_edx(&jb, b, w->n_i32, is_const_i32, const_i32_val);
                 tbc_jb_b2(&jb, 0x3B, 0x91);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TlrStrDesc, len));
-                tbc_jb_jcc_patch(&jb, 0x83, 1u, 0u);
+                uint32_t m_oob = 0;
+                if (sub == TBC_STR_CHAR_CODE_I32)
+                    tbc_jb_jcc_patch(&jb, 0x83, 1u, 0u);
+                else
+                    m_oob = tbc_jb_jcc8_begin(&jb, 0x73);
                 tbc_jb_b3(&jb, 0x48, 0x8B, 0xB1);
                 tbc_jb_i32(&jb, (int32_t)offsetof(TlrStrDesc, raw));
                 tbc_jb_b2(&jb, 0x80, 0xB9);
@@ -1846,6 +1860,12 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                 tbc_jb_jcc8_end(&jb, m_wide);
                 tbc_jb_b4(&jb, 0x0F, 0xB7, 0x04, 0x56); /* movzx eax, word [rsi + rdx*2] */
                 tbc_jb_jcc8_end(&jb, m_done);
+                if (sub == TBC_STR_CHAR_CODE_OOB_NEG1) {
+                    uint32_t m_store = tbc_jb_jcc8_begin(&jb, 0xEB);
+                    tbc_jb_jcc8_end(&jb, m_oob);
+                    tbc_jb_b5(&jb, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF); /* mov eax, -1 */
+                    tbc_jb_jcc8_end(&jb, m_store);
+                }
                 tbc_emit_store_ri_eax(&jb, dst);
             } else if (sub == TBC_STR_ELEM_AT && sizeof(TlrStrDesc) < 128u) {
                 tbc_jb_b3(&jb, 0x49, 0x8B, 0x8E);
@@ -1913,23 +1933,24 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_jb_b3(&jb, 0x48, 0x8B, 0x88);
                     tbc_jb_i32(&jb, (int32_t)((uint32_t)a * 16u + (uint32_t)offsetof(JSValue, u)));
 
-                    /* 3. Verify !(p[16] & 0x08) and p->shape == pic->shape */
+                    /* 3. Verify !(p[16] & 0x08) */
                     tbc_jb_b4(&jb, 0xF6, 0x41, 16u, 0x08u);
                     uint32_t m_sl2 = tbc_jb_jcc32_begin(&jb, 0x85);
                     tbc_jb_b4(&jb, 0x48, 0x8B, 0x51, (uint8_t)QJS_ABI_OFF_JSObject_shape);
                     tbc_jb_b2(&jb, 0x48, 0xBE);
                     tbc_jb_u64(&jb, (uint64_t)(uintptr_t)&w->pics[pic_idx]);
-                    tbc_jb_b3(&jb, 0x48, 0x3B, 0x16); /* cmp rdx, [rsi + 0] */
-                    uint32_t m_sl3 = tbc_jb_jcc32_begin(&jb, 0x85);
 
-                    /* 3b. Support TLR_PIC_OWN (1) and 1-hop TLR_PIC_PRIV_GETTER (3) inline! */
-                    uint32_t m_pg1 = 0, m_pg2 = 0, m_pg3 = 0, m_pg4 = 0, m_pg5 = 0, m_pg6 = 0;
+                    /* 3b. Subclass-polymorphic TLR_PIC_OWN (1) & shape-guarded 1-hop TLR_PIC_PRIV_GETTER (3) */
+                    uint32_t m_sl3 = 0, m_pg1 = 0, m_pg2 = 0, m_pg3 = 0, m_pg4 = 0, m_pg5 = 0,
+                             m_pg6 = 0;
                     tbc_jb_b4(&jb, 0x80, 0x7E, (uint8_t)offsetof(TlrPropIC, kind),
                               (uint8_t)TLR_PIC_OWN);
                     if ((seq_fl & TBC_PROP_OWN_ONLY) != 0u) {
                         m_pg1 = tbc_jb_jcc32_begin(&jb, 0x85);
                     } else {
                         uint32_t m_is_own = tbc_jb_jcc8_begin(&jb, 0x74); /* je .own_ok */
+                        tbc_jb_b3(&jb, 0x48, 0x3B, 0x16);                 /* cmp rdx, [rsi + 0] */
+                        m_sl3 = tbc_jb_jcc32_begin(&jb, 0x85);
                         tbc_jb_b4(&jb, 0x80, 0x7E, (uint8_t)offsetof(TlrPropIC, kind),
                                   (uint8_t)TLR_PIC_PRIV_GETTER);
                         m_pg1 = tbc_jb_jcc32_begin(&jb, 0x85);
@@ -2186,7 +2207,8 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
 
                     tbc_jb_jcc32_end(&jb, m_sl1);
                     tbc_jb_jcc32_end(&jb, m_sl2);
-                    tbc_jb_jcc32_end(&jb, m_sl3);
+                    if (m_sl3)
+                        tbc_jb_jcc32_end(&jb, m_sl3);
                     if (m_pg1)
                         tbc_jb_jcc32_end(&jb, m_pg1);
                     if (m_pg2)
@@ -2461,8 +2483,6 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_jb_b4(&jb, 0xF6, 0x41, 16u, 0x08u);
                     uint32_t m_dp5 = tbc_jb_jcc32_begin(&jb, 0x85);
                     tbc_jb_b4(&jb, 0x48, 0x8B, 0x51, (uint8_t)QJS_ABI_OFF_JSObject_shape);
-                    tbc_jb_b3(&jb, 0x48, 0x3B, 0x16); /* cmp rdx, [rsi + shape] */
-                    uint32_t m_dp6 = tbc_jb_jcc32_begin(&jb, 0x85);
                     tbc_jb_b4(&jb, 0x80, 0x7E, (uint8_t)offsetof(TlrPropIC, kind),
                               (uint8_t)TLR_PIC_OWN);
                     uint32_t m_dp7 = tbc_jb_jcc32_begin(&jb, 0x85);
@@ -2544,7 +2564,6 @@ static bool tbc_compile_worker_native(TbcImage *img, TbcWorker *w)
                     tbc_jb_jcc32_end(&jb, m_dp9);
                     tbc_jb_jcc32_end(&jb, m_dp8);
                     tbc_jb_jcc32_end(&jb, m_dp7);
-                    tbc_jb_jcc32_end(&jb, m_dp6);
                     tbc_jb_jcc32_end(&jb, m_dp5);
                     tbc_jb_jcc32_end(&jb, m_dp4);
                     tbc_jb_jcc32_end(&jb, m_dp3);

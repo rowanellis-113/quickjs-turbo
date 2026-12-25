@@ -17,6 +17,9 @@ SOURCE_SHA256 = "0d8ce14fce606a87bbdf9521badd2147c12a1ad5961510fec9e69a3292e59a4
 TALARIA_HELPERS_C = r"""static int strip;
 static bool legacy_bytecode = false;
 static bool aot_mode = false;
+#ifdef QJS_HAS_TALARIA_AOT
+static bool aot_stats = false;
+#endif
 #if !defined(__SANITIZE_ADDRESS__) && defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define __SANITIZE_ADDRESS__ 1
@@ -97,6 +100,10 @@ static void talaria_compiler_init(void)
         JS_SetPropertyStr(aot_ctx, global_obj, "__TALARIA_STRESS_ADMISSION", JS_TRUE);
     }
     JS_SetPropertyStr(aot_ctx, global_obj, "__TALARIA_TBC_TARGET", JS_TRUE);
+    if (aot_stats || (getenv("TALARIA_AOT_STATS") && getenv("TALARIA_AOT_STATS")[0] == '1') ||
+        (getenv("TALARIA_AOT_STATS_JSON") && getenv("TALARIA_AOT_STATS_JSON")[0] != '\0')) {
+        JS_SetPropertyStr(aot_ctx, global_obj, "__TALARIA_AOT_STATS", JS_TRUE);
+    }
     create_fn = JS_GetPropertyStr(aot_ctx, global_obj, "TalariaCreateSession");
     JS_FreeValue(aot_ctx, global_obj);
     if (!JS_IsFunction(aot_ctx, create_fn)) {
@@ -216,10 +223,53 @@ static uint8_t *talaria_emit_tbc_malloc(size_t *out_len)
     return copy_buf;
 }
 
+static void talaria_dump_aot_stats_if_needed(void)
+{
+    const char *json_path = getenv("TALARIA_AOT_STATS_JSON");
+    bool want_stderr = aot_stats || (getenv("TALARIA_AOT_STATS") && getenv("TALARIA_AOT_STATS")[0] == '1');
+    if (!aot_mode || !aot_ctx || (!want_stderr && (!json_path || !json_path[0])))
+        return;
+    if (want_stderr) {
+        JSValue fn = JS_GetPropertyStr(aot_ctx, aot_session, "formatStatsReport");
+        if (JS_IsFunction(aot_ctx, fn)) {
+            JSValue r = JS_Call(aot_ctx, fn, aot_session, 0, NULL);
+            if (!JS_IsException(r)) {
+                const char *s = JS_ToCString(aot_ctx, r);
+                if (s && s[0])
+                    fputs(s, stderr);
+                JS_FreeCString(aot_ctx, s);
+            }
+            JS_FreeValue(aot_ctx, r);
+        }
+        JS_FreeValue(aot_ctx, fn);
+    }
+    if (json_path && json_path[0]) {
+        JSValue fn = JS_GetPropertyStr(aot_ctx, aot_session, "getStatsJson");
+        if (JS_IsFunction(aot_ctx, fn)) {
+            JSValue r = JS_Call(aot_ctx, fn, aot_session, 0, NULL);
+            if (!JS_IsException(r)) {
+                size_t jlen = 0;
+                const char *js = JS_ToCStringLen(aot_ctx, &jlen, r);
+                if (js && jlen > 0) {
+                    FILE *jf = fopen(json_path, "wb");
+                    if (jf) {
+                        fwrite(js, 1, jlen, jf);
+                        fclose(jf);
+                    }
+                }
+                JS_FreeCString(aot_ctx, js);
+            }
+            JS_FreeValue(aot_ctx, r);
+        }
+        JS_FreeValue(aot_ctx, fn);
+    }
+}
+
 static uint8_t *talaria_build_qbc_tbc_malloc(size_t *out_len)
 {
     size_t tbc_len = 0, i, total_len = 0;
     uint8_t *tbc_buf = talaria_emit_tbc_malloc(&tbc_len);
+    talaria_dump_aot_stats_if_needed();
     uint8_t *buf = NULL;
 
     *out_len = 0;
@@ -506,6 +556,7 @@ def compiler_input(root, build):
         '           "-b          output raw bytecode instead of C code\\n"\n'
         "#ifdef QJS_HAS_TALARIA_AOT\n"
         '           "--aot       compile hot JS functions to Talaria TBC v1 AOT (.qbc or static C QBC)\\n"\n'
+        '           "--aot-stats print loop-weighted Talaria AOT coverage & bailout histogram to stderr\\n"\n'
         "#endif\n",
         "qjsc.c help() aot",
     )
@@ -534,6 +585,15 @@ def compiler_input(root, build):
         "                continue;\n"
         "#else\n"
         '                fprintf(stderr, "qjsc: --aot support was not enabled in this build\\n");\n'
+        "                exit(1);\n"
+        "#endif\n"
+        "            }\n"
+        '            if (!strcmp(longopt, "aot-stats")) {\n'
+        "#ifdef QJS_HAS_TALARIA_AOT\n"
+        "                aot_stats = true;\n"
+        "                continue;\n"
+        "#else\n"
+        '                fprintf(stderr, "qjsc: --aot-stats support was not enabled in this build\\n");\n'
         "                exit(1);\n"
         "#endif\n"
         "            }\n"

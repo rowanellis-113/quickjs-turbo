@@ -97,7 +97,7 @@ function normalizeTupleAccesses(fn) {
         const tlen = tupleLenById.get(ins.args[0]);
         if (tlen === undefined) continue;
         const idxIns = fn.instrById.get(ins.args[1]);
-        if (!(idxIns?.op === "ConstI32" && idxIns.extra.value >= 0 && idxIns.extra.value < tlen)) {
+        if (ins.extra?.isPop || !(idxIns?.op === "ConstI32" && idxIns.extra.value >= 0 && idxIns.extra.value < tlen)) {
           tupleLenById.delete(ins.args[0]);
           exclChanged = true;
         }
