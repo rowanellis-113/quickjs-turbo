@@ -131,17 +131,17 @@ static uint8_t *tjit_ensure_abi_enter_tramp(TJitRuntime *jrt)
     x_mov_rr(c, X_RBP, X_RSP);
     x_push(c, X_RDI);
     x_push(c, X_RSI);
-    /* Entry RSP%16==8; +3 pushes (24B) => RSP%16==0; -96B => RSP%16==0 before CALL.
-     * Baseline/Tier-2 JIT allocates at most XMM6..XMM11 (XMM12..XMM15 are never modified). */
-    x_sub64_ri(c, X_RSP, 96);
-    for (int xr = 6; xr <= 11; xr++)
+    /* Entry RSP%16==8; +3 pushes (24B) => RSP%16==0; -160B => RSP%16==0 before CALL.
+     * Preserves all non-volatile XMM6..XMM15 across the 12-lane XMM4..XMM15 pool. */
+    x_sub64_ri(c, X_RSP, 160);
+    for (int xr = 6; xr <= 15; xr++)
         x_movdqu_mr(c, X_RSP, (xr - 6) * 16, xr);
     x_mov_rr(c, X_RAX, X_RCX);
     x_mov_rr(c, X_RDI, X_RDX);
     x_call_reg(c, X_RAX);
-    for (int xr = 6; xr <= 11; xr++)
+    for (int xr = 6; xr <= 15; xr++)
         x_movdqu_rm(c, xr, X_RSP, (xr - 6) * 16);
-    x_add64_ri(c, X_RSP, 96);
+    x_add64_ri(c, X_RSP, 160);
     x_pop(c, X_RSI);
     x_pop(c, X_RDI);
     x_pop(c, X_RBP);
@@ -208,7 +208,7 @@ static TJitRuntime *tjit_ensure_runtime(JSRuntime *rt)
         }
     }
 #endif
-    TJitRuntime *jrt = (TJitRuntime *)calloc(1, sizeof(TJitRuntime));
+    TJitRuntime *jrt = (TJitRuntime *)tjit_vm_zalloc(sizeof(TJitRuntime));
     if (!jrt)
         return NULL;
     jrt->max_bytes = TJIT_DEFAULT_MAX_BYTES;
@@ -403,19 +403,6 @@ static inline void tjit_sync_code_call_entries(TJitRuntime *jrt, TJitCode *jc)
 {
     if (!jrt || !jc)
         return;
-#ifdef QJS_TALARIA_ZERO_FRAME
-    if (jc->owner_bc && tlr_bc_has_kernel((const JSFunctionBytecode *)jc->owner_bc) &&
-        !jc->disabled) {
-        if (jrt->tlr_dcs_entry) {
-            jc->fast_call_entry = jrt->tlr_dcs_entry;
-            jc->direct_entry = jrt->tlr_dcs_entry;
-            jc->direct_borrow_entry = jrt->tlr_dcs_entry;
-        }
-        if (jrt->tlr_pcs_entry)
-            jc->proto_call_entry = jrt->tlr_pcs_entry;
-        return;
-    }
-#endif
     if (jc->disabled) {
         jc->dcs_lane_idx = 5;
         jc->pcs_lane_idx = 3;
@@ -871,7 +858,7 @@ static inline TJitBracketICSite *tjit_alloc_bric_site(TJitRuntime *jrt, uint32_t
     if (!jrt)
         return NULL;
     if (!jrt->bric_pool) {
-        jrt->bric_pool = calloc(TJIT_BRIC_POOL_MAX, sizeof(TJitBracketICSite));
+        jrt->bric_pool = tjit_vm_zalloc((size_t)TJIT_BRIC_POOL_MAX * sizeof(TJitBracketICSite));
         if (!jrt->bric_pool)
             return NULL;
     }
@@ -887,7 +874,7 @@ static inline TJitBracketICSite *tjit_alloc_bric_site(TJitRuntime *jrt, uint32_t
 static inline TJitIStrPropEntry *tjit_ensure_istr_cache(TJitRuntime *jrt)
 {
     if (!jrt->istr_cache)
-        jrt->istr_cache = calloc(TJIT_ISTR_CACHE_SIZE, sizeof(TJitIStrPropEntry));
+        jrt->istr_cache = tjit_vm_zalloc((size_t)TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
     return (TJitIStrPropEntry *)jrt->istr_cache;
 }
 
@@ -913,14 +900,15 @@ _Static_assert(sizeof(TJitStrKeyEntry) == 80, "TJitStrKeyEntry 80B");
 static inline TJitMegaTransEntry *tjit_ensure_mega_trans_cache(TJitRuntime *jrt)
 {
     if (!jrt->mega_trans_cache)
-        jrt->mega_trans_cache = calloc(TJIT_MEGA_TRANS_SIZE, sizeof(TJitMegaTransEntry));
+        jrt->mega_trans_cache =
+            tjit_vm_zalloc((size_t)TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
     return (TJitMegaTransEntry *)jrt->mega_trans_cache;
 }
 
 static inline TJitStrKeyEntry *tjit_ensure_sk_cache(TJitRuntime *jrt)
 {
     if (!jrt->sk_cache)
-        jrt->sk_cache = calloc(TJIT_SK_CACHE_SIZE, sizeof(TJitStrKeyEntry));
+        jrt->sk_cache = tjit_vm_zalloc((size_t)TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
     return (TJitStrKeyEntry *)jrt->sk_cache;
 }
 
@@ -1183,7 +1171,7 @@ static void tjit_flush_pools(JSRuntime *rt)
             }
         }
         if (free_table)
-            free(sk);
+            tjit_vm_free(sk, (size_t)TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
         else if (keep_mapped)
             memset(sk, 0, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
         else
@@ -4490,9 +4478,9 @@ static void tjit_on_runtime_free(JSRuntime *rt)
         }
         free(rt->tjit_rt->io_pool);
         rt->tjit_rt->io_pool = NULL;
-        free(rt->tjit_rt->gcell_pool);
+        tjit_vm_free(rt->tjit_rt->gcell_pool, 32768u * sizeof(TJitGlobalCell));
         rt->tjit_rt->gcell_pool = NULL;
-        free(rt->tjit_rt->ctor_pool);
+        tjit_vm_free(rt->tjit_rt->ctor_pool, 32768u * sizeof(TJitCtorCache));
         rt->tjit_rt->ctor_pool = NULL;
         for (int b = 0; b < 5; b++) {
             free(rt->tjit_rt->obj_pool_ext[b]);
@@ -4509,13 +4497,15 @@ static void tjit_on_runtime_free(JSRuntime *rt)
             free(lc);
             rt->tjit_rt->latin1_chars = NULL;
         }
-        free(rt->tjit_rt->mega_cache);
+        tjit_vm_free(rt->tjit_rt->mega_cache, (size_t)TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
         rt->tjit_rt->mega_cache = NULL;
-        free(rt->tjit_rt->mega_trans_cache);
+        tjit_vm_free(rt->tjit_rt->mega_trans_cache,
+                     (size_t)TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
         rt->tjit_rt->mega_trans_cache = NULL;
-        free(rt->tjit_rt->istr_cache);
+        tjit_vm_free(rt->tjit_rt->istr_cache,
+                     (size_t)TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
         rt->tjit_rt->istr_cache = NULL;
-        free(rt->tjit_rt->sk_cache);
+        tjit_vm_free(rt->tjit_rt->sk_cache, (size_t)TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
         rt->tjit_rt->sk_cache = NULL;
         free(rt->tjit_rt->tz_cache);
         rt->tjit_rt->tz_cache = NULL;
@@ -4524,11 +4514,14 @@ static void tjit_on_runtime_free(JSRuntime *rt)
         rt->tjit_rt->substr_cache = NULL;
         free(rt->tjit_rt->json_str_cache);
         rt->tjit_rt->json_str_cache = NULL;
-        free(rt->tjit_rt->call_ic_pool);
+        tjit_vm_free(rt->tjit_rt->call_ic_pool,
+                     (size_t)TJIT_CALL_IC_POOL_MAX * sizeof(TJitCallICSite));
         rt->tjit_rt->call_ic_pool = NULL;
-        free(rt->tjit_rt->dyn_call_pool);
+        tjit_vm_free(rt->tjit_rt->dyn_call_pool,
+                     (size_t)TJIT_DYN_CALL_POOL_MAX * sizeof(TJitT2DynCallSite));
         rt->tjit_rt->dyn_call_pool = NULL;
-        free(rt->tjit_rt->bric_pool);
+        tjit_vm_free(rt->tjit_rt->bric_pool,
+                     (size_t)TJIT_BRIC_POOL_MAX * sizeof(TJitBracketICSite));
         rt->tjit_rt->bric_pool = NULL;
         {
             TJitClosSiteChunk *cc = (TJitClosSiteChunk *)rt->tjit_rt->clos_site_chunks;
@@ -4549,8 +4542,11 @@ static void tjit_on_runtime_free(JSRuntime *rt)
             rjc->next_retired = NULL;
             tjit_free_single_code(rt, rjc);
         }
+        free(rt->tjit_rt->dfg_scratch);
+        rt->tjit_rt->dfg_scratch = NULL;
+        rt->tjit_rt->dfg_scratch_cap = 0;
         tjit_arena_free_all(rt->tjit_rt);
-        free(rt->tjit_rt);
+        tjit_vm_free(rt->tjit_rt, sizeof(TJitRuntime));
         rt->tjit_rt = NULL;
     }
 }

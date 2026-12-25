@@ -193,6 +193,7 @@ def compile_targets(
         "aot_qbc_bytes": aot_sz,
         "qbc_size_ratio": round(aot_sz / max(1, base_sz), 4),
         "compile_ms": round(compile_ms, 2),
+        "base_qbc": base_qbc,
         "aot_qbc": aot_qbc,
         "aot_stats": aot_stats,
     }
@@ -397,7 +398,8 @@ def main() -> int:
         for blk in range(blocks):
             ordered = MODES if (blk % 2 == 0) else tuple(reversed(MODES))
             for m_name, m_env in ordered:
-                out = run_once(args.qjs, tgt["aot_qbc"], tgt["iters"], m_env, args.cpu)
+                qbc_file = tgt["base_qbc"] if m_name in ("tvm_off", "tjit_off") else tgt["aot_qbc"]
+                out = run_once(args.qjs, qbc_file, tgt["iters"], m_env, args.cpu)
                 samples[m_name].append(out)
 
         digests = {s["digest"] for m_list in samples.values() for s in m_list}

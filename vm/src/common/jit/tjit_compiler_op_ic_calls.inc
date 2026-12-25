@@ -631,14 +631,17 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             int32_t bd_k = cu->tc.vs[ti_k].disp;
             int sid_k =
                 (br_k == X_RBX && bd_k == (int32_t)offsetof(TJitState, this_obj))
-                    ? 12
-                    : ((br_k == X_R14 && bd_k >= 0 && (bd_k >> 4) < 8)
+                    ? TJIT_SC_MAX
+                    : ((br_k == X_R14 && bd_k >= 0 && (uint32_t)(bd_k >> 4) < TJIT_DFG_LOC_MAX)
                            ? (bd_k >> 4)
-                           : ((br_k == X_R15 && bd_k >= 0 && (bd_k >> 4) < 4) ? (8 + (bd_k >> 4))
-                                                                              : -1));
-            uint8_t sh_k = (sid_k >= 0 && cu->dfg.reached[pos])
-                               ? cu->dfg.dfg_sh[(size_t)pos * 13u + (size_t)sid_k]
-                               : 0u;
+                           : ((br_k == X_R15 && bd_k >= 0 &&
+                               (uint32_t)(bd_k >> 4) < TJIT_DFG_ARG_MAX)
+                                  ? ((int)TJIT_DFG_LOC_MAX + (bd_k >> 4))
+                                  : -1));
+            uint8_t sh_k =
+                (sid_k >= 0 && cu->dfg.dfg_sh && cu->dfg.reached[pos])
+                    ? cu->dfg.dfg_sh[(size_t)pos * (size_t)TJIT_DFG_SH_STRIDE + (size_t)sid_k]
+                    : 0u;
             if (sh_k > 0u && sh_k < 64u && cu->dfg.shapes[sh_k].shape == site->primary.shape) {
                 x_mov_rm(c, X_R8, br_k, bd_k);
                 x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, prop));
@@ -852,14 +855,17 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             int32_t bd_p = cu->tc.vs[0].disp;
             int sid_p =
                 (br_p == X_RBX && bd_p == (int32_t)offsetof(TJitState, this_obj))
-                    ? 12
-                    : ((br_p == X_R14 && bd_p >= 0 && (bd_p >> 4) < 8)
+                    ? TJIT_SC_MAX
+                    : ((br_p == X_R14 && bd_p >= 0 && (uint32_t)(bd_p >> 4) < TJIT_DFG_LOC_MAX)
                            ? (bd_p >> 4)
-                           : ((br_p == X_R15 && bd_p >= 0 && (bd_p >> 4) < 4) ? (8 + (bd_p >> 4))
-                                                                              : -1));
-            uint8_t sh_p = (sid_p >= 0 && cu->dfg.reached[pos])
-                               ? cu->dfg.dfg_sh[(size_t)pos * 13u + (size_t)sid_p]
-                               : 0u;
+                           : ((br_p == X_R15 && bd_p >= 0 &&
+                               (uint32_t)(bd_p >> 4) < TJIT_DFG_ARG_MAX)
+                                  ? ((int)TJIT_DFG_LOC_MAX + (bd_p >> 4))
+                                  : -1));
+            uint8_t sh_p =
+                (sid_p >= 0 && cu->dfg.dfg_sh && cu->dfg.reached[pos])
+                    ? cu->dfg.dfg_sh[(size_t)pos * (size_t)TJIT_DFG_SH_STRIDE + (size_t)sid_p]
+                    : 0u;
             if (sh_p > 0u && sh_p < 64u && cu->dfg.shapes[sh_p].shape == site->primary.shape) {
                 tc_emit_known_replace_store(&cu->tc, br_p, bd_p, site->primary.slot, cont, slow);
                 break;
@@ -1077,23 +1083,34 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
 
     /* Dense Array / TypedArray Indexed Access (G5-2 LICM + G5-3 VS-native!) */
     case OP_get_array_el: {
-        if (cu->tc.vs_depth == 2 &&
-            (cu->tc.vs[0].kind == TJIT_VS_BORROW || cu->tc.vs[0].kind == TJIT_VS_VAL_REG) &&
-            ((cu->tc.vs[1].kind == TJIT_VS_CONST_IMM && cu->tc.vs[1].tag == JS_TAG_INT &&
-              cu->tc.vs[1].imm >= 0) ||
-             cu->tc.vs[1].kind == TJIT_VS_BORROW || cu->tc.vs[1].kind == TJIT_VS_INT_RAX ||
-             (cu->tc.vs[0].kind == TJIT_VS_BORROW && cu->tc.vs[1].kind == TJIT_VS_VAL_REG))) {
-            int obj_vr = (cu->tc.vs[0].kind == TJIT_VS_VAL_REG);
-            uint8_t k1 = cu->tc.vs[1].kind;
-            int32_t vs_ge_fb = tb_new_label(c), vs_ge_done = tb_new_label(c),
-                    vs_ge_sres = tb_new_label(c);
+        int ge_d2 =
+            (cu->tc.vs_depth == 2 &&
+             (cu->tc.vs[0].kind == TJIT_VS_BORROW || cu->tc.vs[0].kind == TJIT_VS_VAL_REG ||
+              cu->tc.vs[0].kind == TJIT_VS_VAL_XMM3) &&
+             ((cu->tc.vs[1].kind == TJIT_VS_CONST_IMM && cu->tc.vs[1].tag == JS_TAG_INT &&
+               cu->tc.vs[1].imm >= 0) ||
+              cu->tc.vs[1].kind == TJIT_VS_BORROW || cu->tc.vs[1].kind == TJIT_VS_INT_RAX ||
+              (cu->tc.vs[0].kind != TJIT_VS_VAL_REG && cu->tc.vs[1].kind == TJIT_VS_VAL_REG)));
+        int ge_d1 = (cu->tc.vs_depth == 1 &&
+                     ((cu->tc.vs[0].kind == TJIT_VS_CONST_IMM && cu->tc.vs[0].tag == JS_TAG_INT &&
+                       cu->tc.vs[0].imm >= 0) ||
+                      cu->tc.vs[0].kind == TJIT_VS_BORROW || cu->tc.vs[0].kind == TJIT_VS_INT_RAX ||
+                      cu->tc.vs[0].kind == TJIT_VS_VAL_REG));
+        if (ge_d2 || ge_d1) {
+            int d1 = ge_d1;
+            int idx_si = d1 ? 0 : 1;
+            uint8_t k_obj = d1 ? 0 : cu->tc.vs[0].kind;
+            uint8_t k1 = cu->tc.vs[idx_si].kind;
+            int obj_owned = d1 || (k_obj == TJIT_VS_VAL_REG) || (k_obj == TJIT_VS_VAL_XMM3);
+            int32_t vs_ge_fb = tb_new_label(c), vs_ge_hit = tb_new_label(c),
+                    vs_ge_done = tb_new_label(c), vs_ge_sres = tb_new_label(c);
             int32_t vs_ge_sl = tc_add_slow(&cu->tc, TJIT_SLOW_GET_EL, pos, vs_ge_sres, -1, 0, 0);
             size_t fa_o = tjit_bf_layout()->obj_fast_arr_off;
             uint8_t fa_m = tjit_bf_layout()->obj_fast_arr_mask;
 
-            /* Load index into ECX WITHOUT clobbering RAX:RDX (which may hold obj_vr or k1 == VAL_REG)! */
+            /* Load index into ECX WITHOUT clobbering RAX:RDX, XMM3, or [R13-16]! */
             if (k1 == TJIT_VS_CONST_IMM) {
-                x_mov_ri32(c, X_RCX, cu->tc.vs[1].imm);
+                x_mov_ri32(c, X_RCX, cu->tc.vs[idx_si].imm);
             } else if (k1 == TJIT_VS_INT_RAX) {
                 x_mov32_rr(c, X_RCX, X_RAX);
             } else if (k1 == TJIT_VS_VAL_REG) {
@@ -1101,16 +1118,42 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_jcc(c, X_CC_NE, vs_ge_fb);
                 x_mov32_rr(c, X_RCX, X_RAX);
             } else {
-                x_cmp32_mi(c, cu->tc.vs[1].base_reg, cu->tc.vs[1].disp + 8, JS_TAG_INT);
-                x_jcc(c, X_CC_NE, vs_ge_fb);
-                x_mov32_rm(c, X_RCX, cu->tc.vs[1].base_reg, cu->tc.vs[1].disp);
+                uint8_t ib = cu->tc.vs[idx_si].base_reg;
+                int32_t idp = cu->tc.vs[idx_si].disp;
+                TJitSlotEntry *ise = (ib == X_R14 || ib == X_R15)
+                                         ? tc_sc_find(&cu->tc, ib == X_R15, (uint32_t)idp >> 4)
+                                         : NULL;
+                if (ise && ise->ktag == TJIT_KTAG_INT) {
+                    if (ise->xmm >= 4)
+                        x_movd_rx(c, X_RCX, ise->xmm);
+                    else
+                        x_mov32_rm(c, X_RCX, ib, idp);
+                } else {
+                    x_cmp32_mi(c, ib, idp + 8, JS_TAG_INT);
+                    x_jcc(c, X_CC_NE, vs_ge_fb);
+                    x_mov32_rm(c, X_RCX, ib, idp);
+                }
             }
             {
                 int32_t vs_ge_ta = tb_new_label(c), vs_ge_i32 = tb_new_label(c);
-                if (obj_vr) {
+                if (d1) {
+                    x_cmp32_mi(c, X_R13, -8, JS_TAG_OBJECT);
+                    x_jcc(c, X_CC_NE, vs_ge_fb);
+                    x_mov_rm(c, X_R8, X_R13, -16);
+                    x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+                    x_jcc(c, X_CC_LE, vs_ge_fb);
+                } else if (k_obj == TJIT_VS_VAL_REG) {
                     x_cmp32_ri(c, X_RDX, JS_TAG_OBJECT);
                     x_jcc(c, X_CC_NE, vs_ge_fb);
                     x_mov_rr(c, X_R8, X_RAX);
+                    x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+                    x_jcc(c, X_CC_LE, vs_ge_fb);
+                } else if (k_obj == TJIT_VS_VAL_XMM3) {
+                    x_pshufd(c, 2, 3, 0xEE);
+                    x_movd_rx(c, X_R10, 2);
+                    x_cmp32_ri(c, X_R10, JS_TAG_OBJECT);
+                    x_jcc(c, X_CC_NE, vs_ge_fb);
+                    x_movq_rx(c, X_R8, 3);
                     x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
                     x_jcc(c, X_CC_LE, vs_ge_fb);
                 } else {
@@ -1136,9 +1179,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_add64_rr(c, X_R9, X_RCX);
                 x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
                 x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
-                if (obj_vr)
-                    x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
-                x_jmp(c, vs_ge_done);
+                x_jmp(c, vs_ge_hit);
 
                 tb_bind(c, vs_ge_ta);
                 x_cmp32_ri(c, X_R9, JS_CLASS_UINT8C_ARRAY);
@@ -1150,61 +1191,124 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_jcc(c, X_CC_E, vs_ge_fb);
                 x_test8_mi(c, X_R10, (int32_t)offsetof(JSTypedArray, track_rab), 0xff);
                 x_jcc(c, X_CC_NE, vs_ge_fb);
-                x_cmp32_ri(c, X_R9, JS_CLASS_FLOAT64_ARRAY);
+
+                int32_t vs_u8_ok = tb_new_label(c);
+                x_cmp32_ri(c, X_R9, JS_CLASS_UINT8_ARRAY);
                 x_jcc(c, X_CC_NE, vs_ge_i32);
-                x_shl64_ri(c, X_RCX, 3);
-                x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.double_ptr));
-                x_add64_rr(c, X_R9, X_RCX);
-                x_mov_rm(c, X_RAX, X_R9, 0);
-                x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
-                if (obj_vr)
-                    x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
-                x_jmp(c, vs_ge_done);
+                tb_bind(c, vs_u8_ok);
+                x_mov32_rr(c, X_RCX, X_RCX);
+                x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.uint8_ptr));
+                x_movzx8_rm_idx(c, X_RAX, X_R9, X_RCX, 0, 0);
+                x_xor32_rr(c, X_RDX, X_RDX);
+                x_jmp(c, vs_ge_hit);
 
                 tb_bind(c, vs_ge_i32);
                 {
-                    int32_t vs_ge_u8 = tb_new_label(c);
+                    int32_t vs_ge_u32 = tb_new_label(c), vs_ge_f64 = tb_new_label(c),
+                            vs_ge_f32 = tb_new_label(c), vs_ge_u8c = tb_new_label(c);
                     x_cmp32_ri(c, X_R9, JS_CLASS_INT32_ARRAY);
-                    x_jcc(c, X_CC_NE, vs_ge_u8);
+                    x_jcc(c, X_CC_NE, vs_ge_u32);
+                    x_mov32_rr(c, X_RCX, X_RCX);
                     x_shl64_ri(c, X_RCX, 2);
                     x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.int32_ptr));
                     x_add64_rr(c, X_R9, X_RCX);
                     x_mov32_rm(c, X_RAX, X_R9, 0);
                     x_movsxd(c, X_RAX, X_RAX);
                     x_xor32_rr(c, X_RDX, X_RDX);
-                    if (obj_vr)
-                        x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
-                    x_jmp(c, vs_ge_done);
+                    x_jmp(c, vs_ge_hit);
 
-                    tb_bind(c, vs_ge_u8);
-                    int32_t vs_u8_ok = tb_new_label(c), vs_ge_f32 = tb_new_label(c);
-                    x_cmp32_ri(c, X_R9, JS_CLASS_UINT8_ARRAY);
-                    x_jcc(c, X_CC_E, vs_u8_ok);
-                    x_cmp32_ri(c, X_R9, JS_CLASS_UINT8C_ARRAY);
+                    tb_bind(c, vs_ge_u32);
+                    {
+                        int32_t vs_u32_hi = tb_new_label(c);
+                        x_cmp32_ri(c, X_R9, JS_CLASS_UINT32_ARRAY);
+                        x_jcc(c, X_CC_NE, vs_ge_f64);
+                        x_mov32_rr(c, X_RCX, X_RCX);
+                        x_shl64_ri(c, X_RCX, 2);
+                        x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.int32_ptr));
+                        x_add64_rr(c, X_R9, X_RCX);
+                        x_mov32_rm(c, X_RAX, X_R9, 0);
+                        x_test32_rr(c, X_RAX, X_RAX);
+                        x_jcc(c, X_CC_S, vs_u32_hi);
+                        x_xor32_rr(c, X_RDX, X_RDX);
+                        x_jmp(c, vs_ge_hit);
+                        tb_bind(c, vs_u32_hi);
+                        x_cvtsi2sd64(c, 1, X_RAX);
+                        x_movq_rx(c, X_RAX, 1);
+                        x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
+                        x_jmp(c, vs_ge_hit);
+                    }
+
+                    tb_bind(c, vs_ge_f64);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_FLOAT64_ARRAY);
                     x_jcc(c, X_CC_NE, vs_ge_f32);
-                    tb_bind(c, vs_u8_ok);
                     x_mov32_rr(c, X_RCX, X_RCX);
-                    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.uint8_ptr));
-                    x_movzx8_rm_idx(c, X_RAX, X_R9, X_RCX, 0, 0);
-                    x_xor32_rr(c, X_RDX, X_RDX);
-                    if (obj_vr)
-                        x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
-                    x_jmp(c, vs_ge_done);
+                    x_shl64_ri(c, X_RCX, 3);
+                    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.double_ptr));
+                    x_add64_rr(c, X_R9, X_RCX);
+                    x_mov_rm(c, X_RAX, X_R9, 0);
+                    x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
+                    x_jmp(c, vs_ge_hit);
 
                     tb_bind(c, vs_ge_f32);
                     x_cmp32_ri(c, X_R9, JS_CLASS_FLOAT32_ARRAY);
-                    x_jcc(c, X_CC_NE, vs_ge_fb);
+                    x_jcc(c, X_CC_NE, vs_ge_u8c);
+                    x_mov32_rr(c, X_RCX, X_RCX);
                     x_shl64_ri(c, X_RCX, 2);
                     x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.ptr));
                     x_add64_rr(c, X_R9, X_RCX);
                     x_cvtss2sd_rm(c, 1, X_R9, 0);
                     x_movq_rx(c, X_RAX, 1);
                     x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
-                    if (obj_vr)
-                        x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
-                    x_jmp(c, vs_ge_done);
+                    x_jmp(c, vs_ge_hit);
+
+                    tb_bind(c, vs_ge_u8c);
+                    int32_t vs_ge_u16 = tb_new_label(c), vs_ge_i16 = tb_new_label(c),
+                            vs_ge_i8 = tb_new_label(c);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_UINT8C_ARRAY);
+                    x_jcc(c, X_CC_E, vs_u8_ok);
+
+                    tb_bind(c, vs_ge_u16);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_UINT16_ARRAY);
+                    x_jcc(c, X_CC_NE, vs_ge_i16);
+                    x_mov32_rr(c, X_RCX, X_RCX);
+                    x_shl64_ri(c, X_RCX, 1);
+                    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.uint8_ptr));
+                    x_add64_rr(c, X_R9, X_RCX);
+                    x_movzx16_rm(c, X_RAX, X_R9, 0);
+                    x_xor32_rr(c, X_RDX, X_RDX);
+                    x_jmp(c, vs_ge_hit);
+
+                    tb_bind(c, vs_ge_i16);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_INT16_ARRAY);
+                    x_jcc(c, X_CC_NE, vs_ge_i8);
+                    x_mov32_rr(c, X_RCX, X_RCX);
+                    x_shl64_ri(c, X_RCX, 1);
+                    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.uint8_ptr));
+                    x_add64_rr(c, X_R9, X_RCX);
+                    x_movsx16_rm(c, X_RAX, X_R9, 0);
+                    x_movsxd(c, X_RAX, X_RAX);
+                    x_xor32_rr(c, X_RDX, X_RDX);
+                    x_jmp(c, vs_ge_hit);
+
+                    tb_bind(c, vs_ge_i8);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_INT8_ARRAY);
+                    x_jcc(c, X_CC_NE, vs_ge_fb);
+                    x_mov32_rr(c, X_RCX, X_RCX);
+                    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.uint8_ptr));
+                    x_add64_rr(c, X_R9, X_RCX);
+                    x_movsx8_rm(c, X_RAX, X_R9, 0);
+                    x_movsxd(c, X_RAX, X_RAX);
+                    x_xor32_rr(c, X_RDX, X_RDX);
+                    x_jmp(c, vs_ge_hit);
                 }
             }
+
+            tb_bind(c, vs_ge_hit);
+            if (obj_owned)
+                x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
+            if (d1)
+                x_sub64_ri(c, X_R13, 16);
+            x_jmp(c, vs_ge_done);
 
             tb_bind(c, vs_ge_fb);
             tc_flush_tos(&cu->tc);
@@ -1285,9 +1389,10 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             uint8_t ki = d2 ? cu->tc.vs[0].kind : 0;
             uint8_t kv = d2 ? cu->tc.vs[1].kind : cu->tc.vs[0].kind;
             /* Avoid conflict where both vs[0] and vs[1] use RAX (already impossible by VS invariant!) */
-            if (!d2 || (ki == TJIT_VS_INT_XMM3 || ki == TJIT_VS_BORROW ||
-                        (ki == TJIT_VS_CONST_IMM && cu->tc.vs[0].tag == JS_TAG_INT) ||
-                        (ki == TJIT_VS_VAL_REG && !tc_vs_uses_rax(kv)))) {
+            if (!d2 ||
+                (ki == TJIT_VS_INT_XMM3 || ki == TJIT_VS_BORROW ||
+                 (ki == TJIT_VS_CONST_IMM && cu->tc.vs[0].tag == JS_TAG_INT) ||
+                 ((ki == TJIT_VS_INT_RAX || ki == TJIT_VS_VAL_REG) && !tc_vs_uses_rax(kv)))) {
                 int32_t vs_pe_fb = tb_new_label(c), vs_pe_el_ok = tb_new_label(c);
                 int32_t obj_off = d2 ? -16 : -32;
                 size_t fa_o = tjit_bf_layout()->obj_fast_arr_off;
@@ -1302,6 +1407,8 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 if (d2) {
                     if (ki == TJIT_VS_INT_XMM3) {
                         x_movd_rx(c, X_RCX, 3);
+                    } else if (ki == TJIT_VS_INT_RAX) {
+                        x_mov32_rr(c, X_RCX, X_RAX);
                     } else if (ki == TJIT_VS_CONST_IMM) {
                         x_mov_ri32(c, X_RCX, cu->tc.vs[0].imm);
                     } else if (ki == TJIT_VS_VAL_REG) {
@@ -1309,9 +1416,22 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                         x_jcc(c, X_CC_NE, vs_pe_fb);
                         x_mov32_rr(c, X_RCX, X_RAX);
                     } else {
-                        x_cmp32_mi(c, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp + 8, JS_TAG_INT);
-                        x_jcc(c, X_CC_NE, vs_pe_fb);
-                        x_mov32_rm(c, X_RCX, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp);
+                        uint8_t kb = cu->tc.vs[0].base_reg;
+                        int32_t kdp = cu->tc.vs[0].disp;
+                        TJitSlotEntry *kse =
+                            (kb == X_R14 || kb == X_R15)
+                                ? tc_sc_find(&cu->tc, kb == X_R15, (uint32_t)kdp >> 4)
+                                : NULL;
+                        if (kse && kse->ktag == TJIT_KTAG_INT) {
+                            if (kse->xmm >= 4)
+                                x_movd_rx(c, X_RCX, kse->xmm);
+                            else
+                                x_mov32_rm(c, X_RCX, kb, kdp);
+                        } else {
+                            x_cmp32_mi(c, kb, kdp + 8, JS_TAG_INT);
+                            x_jcc(c, X_CC_NE, vs_pe_fb);
+                            x_mov32_rm(c, X_RCX, kb, kdp);
+                        }
                     }
                 } else {
                     x_cmp32_mi(c, X_R13, -8, JS_TAG_INT);
@@ -1378,21 +1498,53 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                     x_test8_mi(c, X_R10, (int32_t)offsetof(JSArrayBuffer, immutable), 0xff);
                     x_jcc(c, X_CC_NE, vs_pe_fb);
                     x_mov32_rr(c, X_RCX, X_RCX);
+                    int32_t ta_u8_do = tb_new_label(c);
                     x_cmp32_ri(c, X_R9, JS_CLASS_UINT8_ARRAY);
+                    x_jcc(c, X_CC_E, ta_u8_do);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_INT8_ARRAY);
                     x_jcc(c, X_CC_NE, ta_i32);
-                    /* Extract Int32 value into R11 without clobbering RAX/RDX before guard! */
+                    tb_bind(c, ta_u8_do);
+                    /* Extract ToInt32/ToUint32 into R11 using ONLY R9/R10/XMM1 so R8/RCX/RAX/RDX/XMM0/XMM3 stay intact! */
                     if (kv == TJIT_VS_INT_RAX) {
                         x_mov32_rr(c, X_R11, X_RAX);
+                    } else if (kv == TJIT_VS_F64_XMM0) {
+                        x_cvttsd2si64(c, X_R11, 0);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
                     } else if (kv == TJIT_VS_CONST_IMM && cu->tc.vs[vi].tag == JS_TAG_INT) {
                         x_mov_ri32(c, X_R11, cu->tc.vs[vi].imm);
                     } else if (kv == TJIT_VS_VAL_REG) {
+                        int32_t vu8_f = tb_new_label(c), vu8_ok = tb_new_label(c);
                         x_test32_rr(c, X_RDX, X_RDX);
-                        x_jcc(c, X_CC_NE, vs_pe_fb);
+                        x_jcc(c, X_CC_NE, vu8_f);
                         x_mov32_rr(c, X_R11, X_RAX);
-                    } else if (kv == TJIT_VS_BORROW) {
-                        x_cmp32_mi(c, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp + 8, JS_TAG_INT);
+                        x_jmp(c, vu8_ok);
+                        tb_bind(c, vu8_f);
+                        x_cmp32_ri(c, X_RDX, JS_TAG_FLOAT64);
                         x_jcc(c, X_CC_NE, vs_pe_fb);
+                        x_movq_xr(c, 1, X_RAX);
+                        x_cvttsd2si64(c, X_R11, 1);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
+                        tb_bind(c, vu8_ok);
+                    } else if (kv == TJIT_VS_BORROW) {
+                        int32_t bu8_f = tb_new_label(c), bu8_ok = tb_new_label(c);
+                        x_mov32_rm(c, X_R10, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp + 8);
+                        x_test32_rr(c, X_R10, X_R10);
+                        x_jcc(c, X_CC_NE, bu8_f);
                         x_mov32_rm(c, X_R11, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp);
+                        x_jmp(c, bu8_ok);
+                        tb_bind(c, bu8_f);
+                        x_cmp32_ri(c, X_R10, JS_TAG_FLOAT64);
+                        x_jcc(c, X_CC_NE, vs_pe_fb);
+                        x_movsd_rm(c, 1, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp);
+                        x_cvttsd2si64(c, X_R11, 1);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
+                        tb_bind(c, bu8_ok);
                     } else {
                         x_jmp(c, vs_pe_fb);
                     }
@@ -1401,21 +1553,66 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                     x_mov8_mr(c, X_R9, 0, X_R11);
                     x_jmp(c, vs_pe_done_ta);
 
+                    int32_t ta_i32_do = tb_new_label(c);
                     tb_bind(c, ta_i32);
                     x_cmp32_ri(c, X_R9, JS_CLASS_INT32_ARRAY);
+                    x_jcc(c, X_CC_E, ta_i32_do);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_UINT32_ARRAY);
                     x_jcc(c, X_CC_NE, ta_f64);
+                    tb_bind(c, ta_i32_do);
                     if (kv == TJIT_VS_INT_RAX) {
                         x_mov32_rr(c, X_R11, X_RAX);
+                    } else if (kv == TJIT_VS_F64_XMM0) {
+                        x_cvttsd2si64(c, X_R11, 0);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
                     } else if (kv == TJIT_VS_CONST_IMM && cu->tc.vs[vi].tag == JS_TAG_INT) {
                         x_mov_ri32(c, X_R11, cu->tc.vs[vi].imm);
                     } else if (kv == TJIT_VS_VAL_REG) {
+                        int32_t vi32_f = tb_new_label(c), vi32_ok = tb_new_label(c);
                         x_test32_rr(c, X_RDX, X_RDX);
-                        x_jcc(c, X_CC_NE, vs_pe_fb);
+                        x_jcc(c, X_CC_NE, vi32_f);
                         x_mov32_rr(c, X_R11, X_RAX);
-                    } else if (kv == TJIT_VS_BORROW) {
-                        x_cmp32_mi(c, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp + 8, JS_TAG_INT);
+                        x_jmp(c, vi32_ok);
+                        tb_bind(c, vi32_f);
+                        x_cmp32_ri(c, X_RDX, JS_TAG_FLOAT64);
                         x_jcc(c, X_CC_NE, vs_pe_fb);
-                        x_mov32_rm(c, X_R11, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp);
+                        x_movq_xr(c, 1, X_RAX);
+                        x_cvttsd2si64(c, X_R11, 1);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
+                        tb_bind(c, vi32_ok);
+                    } else if (kv == TJIT_VS_BORROW) {
+                        uint8_t vb = cu->tc.vs[vi].base_reg;
+                        int32_t vdp = cu->tc.vs[vi].disp;
+                        TJitSlotEntry *vse =
+                            (vb == X_R14 || vb == X_R15)
+                                ? tc_sc_find(&cu->tc, vb == X_R15, (uint32_t)vdp >> 4)
+                                : NULL;
+                        if (vse && vse->ktag == TJIT_KTAG_INT) {
+                            if (vse->xmm >= 4)
+                                x_movd_rx(c, X_R11, vse->xmm);
+                            else
+                                x_mov32_rm(c, X_R11, vb, vdp);
+                        } else {
+                            int32_t bi32_f = tb_new_label(c), bi32_ok = tb_new_label(c);
+                            x_mov32_rm(c, X_R10, vb, vdp + 8);
+                            x_test32_rr(c, X_R10, X_R10);
+                            x_jcc(c, X_CC_NE, bi32_f);
+                            x_mov32_rm(c, X_R11, vb, vdp);
+                            x_jmp(c, bi32_ok);
+                            tb_bind(c, bi32_f);
+                            x_cmp32_ri(c, X_R10, JS_TAG_FLOAT64);
+                            x_jcc(c, X_CC_NE, vs_pe_fb);
+                            x_movsd_rm(c, 1, vb, vdp);
+                            x_cvttsd2si64(c, X_R11, 1);
+                            x_mov_rr(c, X_R10, X_R11);
+                            x_neg64(c, X_R10);
+                            x_jcc(c, X_CC_O, vs_pe_fb);
+                            tb_bind(c, bi32_ok);
+                        }
                     } else {
                         x_jmp(c, vs_pe_fb);
                     }
@@ -1425,8 +1622,64 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                     x_mov32_mr(c, X_R9, 0, X_R11);
                     x_jmp(c, vs_pe_done_ta);
 
-                    int32_t ta_f32 = tb_new_label(c);
+                    int32_t ta_u16 = tb_new_label(c), ta_u16_do = tb_new_label(c),
+                            ta_f32 = tb_new_label(c);
                     tb_bind(c, ta_f64);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_UINT16_ARRAY);
+                    x_jcc(c, X_CC_E, ta_u16_do);
+                    x_cmp32_ri(c, X_R9, JS_CLASS_INT16_ARRAY);
+                    x_jcc(c, X_CC_NE, ta_u16);
+                    tb_bind(c, ta_u16_do);
+                    if (kv == TJIT_VS_INT_RAX) {
+                        x_mov32_rr(c, X_R11, X_RAX);
+                    } else if (kv == TJIT_VS_F64_XMM0) {
+                        x_cvttsd2si64(c, X_R11, 0);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
+                    } else if (kv == TJIT_VS_CONST_IMM && cu->tc.vs[vi].tag == JS_TAG_INT) {
+                        x_mov_ri32(c, X_R11, cu->tc.vs[vi].imm);
+                    } else if (kv == TJIT_VS_VAL_REG) {
+                        int32_t vu16_f = tb_new_label(c), vu16_ok = tb_new_label(c);
+                        x_test32_rr(c, X_RDX, X_RDX);
+                        x_jcc(c, X_CC_NE, vu16_f);
+                        x_mov32_rr(c, X_R11, X_RAX);
+                        x_jmp(c, vu16_ok);
+                        tb_bind(c, vu16_f);
+                        x_cmp32_ri(c, X_RDX, JS_TAG_FLOAT64);
+                        x_jcc(c, X_CC_NE, vs_pe_fb);
+                        x_movq_xr(c, 1, X_RAX);
+                        x_cvttsd2si64(c, X_R11, 1);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
+                        tb_bind(c, vu16_ok);
+                    } else if (kv == TJIT_VS_BORROW) {
+                        int32_t bu16_f = tb_new_label(c), bu16_ok = tb_new_label(c);
+                        x_mov32_rm(c, X_R10, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp + 8);
+                        x_test32_rr(c, X_R10, X_R10);
+                        x_jcc(c, X_CC_NE, bu16_f);
+                        x_mov32_rm(c, X_R11, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp);
+                        x_jmp(c, bu16_ok);
+                        tb_bind(c, bu16_f);
+                        x_cmp32_ri(c, X_R10, JS_TAG_FLOAT64);
+                        x_jcc(c, X_CC_NE, vs_pe_fb);
+                        x_movsd_rm(c, 1, cu->tc.vs[vi].base_reg, cu->tc.vs[vi].disp);
+                        x_cvttsd2si64(c, X_R11, 1);
+                        x_mov_rr(c, X_R10, X_R11);
+                        x_neg64(c, X_R10);
+                        x_jcc(c, X_CC_O, vs_pe_fb);
+                        tb_bind(c, bu16_ok);
+                    } else {
+                        x_jmp(c, vs_pe_fb);
+                    }
+                    x_shl64_ri(c, X_RCX, 1);
+                    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.array.u.uint8_ptr));
+                    x_add64_rr(c, X_R9, X_RCX);
+                    x_mov16_mr(c, X_R9, 0, X_R11);
+                    x_jmp(c, vs_pe_done_ta);
+
+                    tb_bind(c, ta_u16);
                     x_cmp32_ri(c, X_R9, JS_CLASS_FLOAT64_ARRAY);
                     x_jcc(c, X_CC_NE, ta_f32);
                     if (kv == TJIT_VS_F64_XMM0) {
@@ -1447,6 +1700,38 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                         tb_bind(c, vf_f);
                         x_movq_xr(c, 1, X_RAX);
                         tb_bind(c, vf_ok);
+                    } else if (kv == TJIT_VS_BORROW) {
+                        uint8_t vb = cu->tc.vs[vi].base_reg;
+                        int32_t vdp = cu->tc.vs[vi].disp;
+                        TJitSlotEntry *vse =
+                            (vb == X_R14 || vb == X_R15)
+                                ? tc_sc_find(&cu->tc, vb == X_R15, (uint32_t)vdp >> 4)
+                                : NULL;
+                        if (vse && vse->ktag == TJIT_KTAG_F64) {
+                            if (vse->xmm >= 4)
+                                x_movapd_xx(c, 1, vse->xmm);
+                            else
+                                x_movsd_rm(c, 1, vb, vdp);
+                        } else if (vse && vse->ktag == TJIT_KTAG_INT) {
+                            if (vse->xmm >= 4) {
+                                x_movd_rx(c, X_R11, vse->xmm);
+                                x_cvtsi2sd(c, 1, X_R11);
+                            } else {
+                                x_cvtsi2sd_rm(c, 1, vb, vdp);
+                            }
+                        } else {
+                            int32_t bf64_i = tb_new_label(c), bf64_ok = tb_new_label(c);
+                            x_mov32_rm(c, X_R10, vb, vdp + 8);
+                            x_cmp32_ri(c, X_R10, JS_TAG_FLOAT64);
+                            x_jcc(c, X_CC_NE, bf64_i);
+                            x_movsd_rm(c, 1, vb, vdp);
+                            x_jmp(c, bf64_ok);
+                            tb_bind(c, bf64_i);
+                            x_test32_rr(c, X_R10, X_R10);
+                            x_jcc(c, X_CC_NE, vs_pe_fb);
+                            x_cvtsi2sd_rm(c, 1, vb, vdp);
+                            tb_bind(c, bf64_ok);
+                        }
                     } else {
                         x_jmp(c, vs_pe_fb);
                     }
@@ -2328,7 +2613,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         }
         if (!cc && jrt && jrt->ctor_pool_next < 32768u) {
             if (!jrt->ctor_pool)
-                jrt->ctor_pool = calloc(32768, sizeof(TJitCtorCache));
+                jrt->ctor_pool = tjit_vm_zalloc(32768u * sizeof(TJitCtorCache));
             if (jrt->ctor_pool) {
                 uint32_t cidx = jrt->ctor_pool_next++;
                 cc = &((TJitCtorCache *)jrt->ctor_pool)[cidx];
@@ -2796,7 +3081,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
 #ifdef QJS_PROPERTY_IC
         if (ctx == b->realm) {
             if (!jrt->gcell_pool)
-                jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
             if (jrt->gcell_pool && jrt->gcell_pool_next < 32768 && cu->tc.stub_cnt > 0) {
                 TJitGlobalCell *gc = &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
                 cu->tc.stubs[cu->tc.stub_cnt - 1].ptr_arg = gc;
@@ -2832,7 +3117,7 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
 #ifdef QJS_PROPERTY_IC
         if (op == OP_put_var && ctx == b->realm) {
             if (!jrt->gcell_pool)
-                jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
             if (jrt->gcell_pool && jrt->gcell_pool_next < 32768 && cu->tc.stub_cnt > 0) {
                 TJitGlobalCell *gc = &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
                 cu->tc.stubs[cu->tc.stub_cnt - 1].ptr_arg = gc;
@@ -2911,17 +3196,44 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
     }
     case OP_get_var_ref_check: {
         uint32_t idx = get_u16(bc + pos + 1);
-        int32_t cont = tb_new_label(c);
+        TJitSlotEntry *ve = tc_sc_find_vref(&cu->tc, idx);
+        if (ve && ve->xmm >= 4 && ve->ktag == TJIT_KTAG_F64) {
+            tc_vs_prepare_push_xmm0(&cu->tc);
+            x_movapd_xx(c, 0, ve->xmm);
+            tc_vs_push_reg(&cu->tc, TJIT_VS_F64_XMM0);
+            break;
+        }
+        if (ve && ve->xmm >= 4 && ve->ktag == TJIT_KTAG_INT) {
+            tc_vs_prepare_push_rax(&cu->tc);
+            x_movd_rx(c, X_RAX, ve->xmm);
+            tc_vs_push_reg(&cu->tc, TJIT_VS_INT_RAX);
+            break;
+        }
+        tc_vs_prepare_push_no_reg(&cu->tc);
+        if (cu->tc.vs_depth == 1 && cu->tc.vs[0].kind == TJIT_VS_BOOL_RAX)
+            tc_vs_flush_bottom(&cu->tc);
+        int32_t tdz_fail = tb_new_label(c), cont = tb_new_label(c);
         int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_VAR_REF_TDZ, pos, cont, -1, idx, 0);
         x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, var_refs));
         x_mov_rm(c, X_R9, X_R9, (int32_t)(idx * 8));
         x_mov_rm(c, X_R9, X_R9, offsetof(JSVarRef, pvalue));
-        x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
-        x_cmp32_ri(c, X_RDX, JS_TAG_UNINITIALIZED);
-        x_jcc(c, X_CC_E, slow);
-        x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
-        x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
-        x_add64_ri(c, X_R13, 16);
+        x_cmp32_mi(c, X_R9, 8, JS_TAG_UNINITIALIZED);
+        x_jcc(c, X_CC_E, tdz_fail);
+        {
+            uint8_t pre_d = (uint8_t)cu->tc.vs_depth;
+            uint8_t pre_k = cu->tc.vs[0].kind, pre_br = cu->tc.vs[0].base_reg;
+            int32_t pre_dp = cu->tc.vs[0].disp, pre_im = cu->tc.vs[0].imm,
+                    pre_tg = cu->tc.vs[0].tag;
+            tc_vs_prepare_push_rax(&cu->tc);
+            x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
+            x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+            tc_vs_push_reg(&cu->tc, TJIT_VS_VAL_REG);
+            x_jmp(c, cont);
+            tb_bind(c, tdz_fail);
+            if (pre_d == 1)
+                tc_emit_push_vslot_code(c, pre_k, pre_br, pre_dp, pre_im, pre_tg);
+            x_jmp(c, slow);
+        }
         tb_bind(c, cont);
         break;
     }

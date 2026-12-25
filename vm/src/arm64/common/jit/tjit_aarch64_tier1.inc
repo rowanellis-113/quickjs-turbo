@@ -2073,7 +2073,7 @@ static int a64_emit_pass1(A64CompileCtx *cu)
 #ifdef QJS_PROPERTY_IC
             if (ctx == b->realm) {
                 if (!jrt->gcell_pool)
-                    jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                    jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
                 if (jrt->gcell_pool && jrt->gcell_pool_next < 32768u)
                     gc = &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
             }
@@ -2110,7 +2110,7 @@ static int a64_emit_pass1(A64CompileCtx *cu)
 #ifdef QJS_PROPERTY_IC
             if (op == OP_put_var && ctx == b->realm) {
                 if (!jrt->gcell_pool)
-                    jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                    jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
                 if (jrt->gcell_pool && jrt->gcell_pool_next < 32768u)
                     gc = &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
             }
@@ -2699,16 +2699,64 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             a64_b_lbl(c, ge_commit_lbl);
             tb_bind_label(c, ge_u8_lbl);
             {
-                int32_t u8_ok = tb_new_label(c);
+                int32_t u8_ok = tb_new_label(c), ge_i8_s = tb_new_label(c);
+                int32_t ge_u16_s = tb_new_label(c), ge_i16_s = tb_new_label(c);
+                int32_t ge_u32_s = tb_new_label(c), ge_u32_f = tb_new_label(c);
                 a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT8_ARRAY);
                 a64_b_cond_lbl(c, A64_CC_EQ, u8_ok);
                 a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT8C_ARRAY);
-                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_i8_s);
                 tb_bind_label(c, u8_ok);
                 a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
                 a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
                 a64_ldrb(c, A64_X0, A64_X10, 0);
                 a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_i8_s);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_INT8_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_u16_s);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
+                a64_ldrb(c, A64_X0, A64_X10, 0);
+                a64_sxtb(c, 0, A64_X0, A64_X0);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_u16_s);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT16_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_i16_s);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 1);
+                a64_ldrh(c, A64_X0, A64_X10, 0);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_i16_s);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_INT16_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_u32_s);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 1);
+                a64_ldrh(c, A64_X0, A64_X10, 0);
+                a64_sxth(c, 0, A64_X0, A64_X0);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_u32_s);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT32_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 2);
+                a64_ldr32(c, A64_X0, A64_X10, 0);
+                a64_cmp_ri(c, 0, A64_X0, 0);
+                a64_b_cond_lbl(c, A64_CC_LT, ge_u32_f);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+                tb_bind_label(c, ge_u32_f);
+                a64_uxtw(c, A64_X0, A64_X0);
+                a64_scvtf_dx64(c, A64_D0, A64_X0);
+                a64_fmov_xd(c, A64_X0, A64_D0);
+                a64_mov_ri64(c, A64_X1, JS_TAG_FLOAT64);
             }
             tb_bind_label(c, ge_commit_lbl);
             a64_ldr32(c, A64_X4, A64_X8, A64_QJS_REF_COUNT_OFF);
@@ -3018,7 +3066,8 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                                                                : get_u16(bc + pos + 1);
             TJitCallICSite *cic = NULL;
             if (!jrt->call_ic_pool)
-                jrt->call_ic_pool = calloc(TJIT_CALL_IC_POOL_MAX, sizeof(TJitCallICSite));
+                jrt->call_ic_pool =
+                    tjit_vm_zalloc((size_t)TJIT_CALL_IC_POOL_MAX * sizeof(TJitCallICSite));
             if (jrt->call_ic_pool && jrt->call_ic_pool_next < TJIT_CALL_IC_POOL_MAX &&
                 cu->jc->call_ic_cnt < 65535u) {
                 uint32_t idx = jrt->call_ic_pool_next++;
@@ -3193,7 +3242,8 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             uint32_t argc = get_u16(bc + pos + 1);
             TJitCallICSite *cic = NULL;
             if (!jrt->call_ic_pool)
-                jrt->call_ic_pool = calloc(TJIT_CALL_IC_POOL_MAX, sizeof(TJitCallICSite));
+                jrt->call_ic_pool =
+                    tjit_vm_zalloc((size_t)TJIT_CALL_IC_POOL_MAX * sizeof(TJitCallICSite));
             if (jrt->call_ic_pool && jrt->call_ic_pool_next < TJIT_CALL_IC_POOL_MAX &&
                 cu->jc->call_ic_cnt < 65535u) {
                 uint32_t idx = jrt->call_ic_pool_next++;
@@ -3229,7 +3279,7 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             uint32_t argc = get_u16(bc + pos + 1);
             TJitCtorCache *cc = NULL;
             if (!jrt->ctor_pool)
-                jrt->ctor_pool = calloc(32768, sizeof(TJitCtorCache));
+                jrt->ctor_pool = tjit_vm_zalloc(32768u * sizeof(TJitCtorCache));
             if (jrt->ctor_pool && jrt->ctor_pool_next < 32768u && cu->jc->ctor_ic_cnt < 65535u) {
                 uint32_t cidx = jrt->ctor_pool_next++;
                 if (cu->jc->ctor_ic_cnt == 0)
@@ -4246,11 +4296,14 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
 #endif
     uint32_t init_t2_cd = 0u;
     if (cu->tier == 1 && !cu->is_coro && !cu->has_bailout && !cu->has_catch &&
-        !cu->has_special_obj && bc_len <= 4096u && !tjit_tier2_env_disabled()) {
+        !cu->has_special_obj && bc_len <= 4608u && !tjit_tier2_env_disabled()) {
         if (cu->has_loop_backedge) {
             init_t2_cd = (jrt->threshold <= 1u) ? 2u : 4u;
         } else if (bc_len <= 640u) {
-            init_t2_cd = (jrt->threshold <= 1u) ? 4u : 24u;
+            init_t2_cd =
+                (jrt->threshold <= 1u)
+                    ? 4u
+                    : ((!jrt->threshold_custom && jrt->compiled_funcs >= 120u) ? 96u : 24u);
         }
     }
 
@@ -4508,5 +4561,10 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
 static TJitCode *tjit_compile_function_ex(JSContext *ctx, JSFunctionBytecode *b,
                                           JSVarRef **live_var_refs)
 {
+    if (b->aot_flags & QBC_AOT_FLAG_TIER2_DIRECT) {
+        TJitCode *t2 = tjit_compile_function_tiered(ctx, b, live_var_refs, 2, NULL);
+        if (t2)
+            return t2;
+    }
     return tjit_compile_function_tiered(ctx, b, live_var_refs, 1, NULL);
 }

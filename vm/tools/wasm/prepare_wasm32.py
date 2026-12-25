@@ -20,8 +20,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
-import sys
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -526,22 +524,6 @@ def generate(
             + "\n"
         )
         put_text(out_core, out_text)
-        tlr_patch = source_root / "src/talaria/vm-bridge/patch_native_zf.py"
-        if tlr_patch.is_file():
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(tlr_patch),
-                    "--backend",
-                    "wasm32",
-                    "--native-dir",
-                    str(output_dir),
-                    "--backports-dir",
-                    str(backport_core.parent),
-                ],
-                check=True,
-            )
         receipt = {
             "schema": 1,
             "backend": "PORTABLE",
@@ -600,22 +582,6 @@ def generate(
         + "\n"
     )
     put_text(out_core, out_text)
-    tlr_patch = source_root / "src/talaria/vm-bridge/patch_native_zf.py"
-    if tlr_patch.is_file():
-        subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(tlr_patch),
-                "--backend",
-                "wasm32",
-                "--native-dir",
-                str(output_dir),
-                "--backports-dir",
-                str(backport_core.parent),
-            ],
-            check=True,
-        )
 
     js_string_size = 24 if debug_build else 16
     abi_h = output_dir / "interpreter-private-abi.h"

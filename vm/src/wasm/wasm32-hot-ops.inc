@@ -2244,29 +2244,6 @@ qjs_enter_frame:;
             JSFunctionBytecode *cb = p->u.func.function_bytecode;
             if (unlikely(!cb->byte_code_buf))
                 goto do_arena_accessor_decline;
-#ifdef QJS_TALARIA_ZERO_FRAME
-            if (unlikely(tlr_bc_has_kernel(cb) && call_is_tail < QJS_WASM_CALL_GETTER)) {
-                ctx->interrupt_counter--;
-                pc = call_resume_pc;
-                wf->sf->cur_pc = pc;
-                JSValue rv =
-                    tlr_invoke_bytecode_kernel_val(ctx, cb, p, call_this, call_argc, vc(cargv));
-                if (unlikely(JS_IsException(rv))) {
-                    QJS_COLD_EXC();
-                    goto qjs_next_op;
-                }
-                JSValue *fp = sp - call_free_count;
-                for (JSValue *pp = fp; pp < sp; pp++)
-                    qjs_wasm_free_fast(ctx, *pp);
-                sp = fp;
-                if (unlikely(call_is_tail)) {
-                    ret_val = rv;
-                    goto do_return_val;
-                }
-                *sp++ = rv;
-                goto qjs_next_op;
-            }
-#endif
             int arg_alloc = (call_argc < cb->arg_count) ? cb->arg_count : 0;
             size_t wf_b = (sizeof(QJSWasmFrame) + 7u) & ~7u;
             size_t sf_b = (sizeof(JSStackFrame) + 7u) & ~7u;

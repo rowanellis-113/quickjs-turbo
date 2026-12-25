@@ -1551,7 +1551,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         free(cu->sp_h);
         cu->sp_h = NULL;
     }
-    for (int i = 0; i < 12; i++)
+    for (int i = 0; i < TJIT_SC_MAX; i++)
         cu->tc.dfg_slot_xmm[i] = cu->dfg.valid ? cu->dfg.slot_xmm[i] : -1;
     cu->tc.dfg_res_xmm_mask = cu->dfg.valid ? cu->dfg.res_xmm_mask : 0u;
 }

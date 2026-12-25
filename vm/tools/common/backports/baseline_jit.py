@@ -26,7 +26,7 @@ def core_overlay(text):
     text = replace_once(
         text,
         "struct JSPropertyIC *property_ic;",
-        "struct JSPropertyIC *property_ic; struct TJitCode *tjit_code; uint32_t tjit_hotness;",
+        "struct JSPropertyIC *property_ic; struct TJitCode *tjit_code; uint32_t tjit_hotness; uint16_t aot_flags; uint16_t aot_arg_types;",
     )
 
     # 2. Inject TJIT implementation in place of blank line before JS_CallInternal (0 extra lines)

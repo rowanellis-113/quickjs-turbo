@@ -2824,10 +2824,6 @@ static inline void a64_clz32_rr(TJitBuf *b, int wd, int wn)
     tb_u32(b, 0x5AC01000u | (((uint32_t)wn & 31u) << 5) | ((uint32_t)wd & 31u));
 }
 
-#ifdef QJS_TALARIA_ZERO_FRAME
-static int tlr_tjit_dcs_handler(TJitState *st, JSValue *call_argv, int argc, int call_mode);
-static void tlr_tjit_state_entry(TJitState *st);
-#endif
 static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
 {
     if (!jrt)
@@ -4770,13 +4766,6 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         a64_br(c, A64_IP0);
     }
 
-#ifdef QJS_TALARIA_ZERO_FRAME
-    int32_t tlr_dcs_lbl = tb_new_label(c);
-    tb_bind_label(c, tlr_dcs_lbl);
-    a64_bti_c(c);
-    a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)tlr_tjit_dcs_handler);
-    a64_b_lbl(c, cf_h_direct_c);
-#endif
     if (!tb_link(c) || c->oom) {
         tb_free(&buf);
         return NULL;
@@ -4798,9 +4787,6 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
         jrt->dcs_t2_cd_tramp = rx + buf.labels[dcs_t2_cd_lbl];
         jrt->dcs_bmat_tramp = rx + buf.labels[dcs_bmat_lbl];
         jrt->dcs_cfunc_fast_entry = rx + buf.labels[do_cfunc_lbl];
-#ifdef QJS_TALARIA_ZERO_FRAME
-        jrt->tlr_dcs_entry = rx + buf.labels[tlr_dcs_lbl];
-#endif
         tjit_populate_dcs_cfunc_tab(
             jrt, rx + buf.labels[cf_h_direct_c], rx + buf.labels[cf_h_reentrant_c],
             rx + buf.labels[cf_h_pop], rx + buf.labels[cf_h_push], rx + buf.labels[cf_h_imul],

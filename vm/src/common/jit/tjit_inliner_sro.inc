@@ -406,15 +406,6 @@ static int tc_inl_check_common_op(JSContext *ctx, JSFunctionBytecode *cb, JSVarR
                                   const uint8_t *cbc, uint32_t clen, uint32_t p, int op,
                                   int is_method, int *p_uses_th, uint32_t *p_inner_calls)
 {
-#ifdef QJS_TALARIA_ZERO_FRAME
-    {
-        static int8_t tlr_req_hits_inl = -1;
-        if (unlikely(tlr_req_hits_inl < 0))
-            tlr_req_hits_inl = (getenv("TALARIA_REQUIRE_HITS") != NULL) ? 1 : 0;
-        if (cb && tlr_bc_has_kernel(cb) && unlikely(tlr_req_hits_inl != 0))
-            return 0;
-    }
-#endif
     switch (op) {
     case OP_nop:
 #ifdef QJS_DEBUGGER
@@ -2212,7 +2203,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             }
             if (!callee_cc && jrt && jrt->ctor_pool_next < 32768u) {
                 if (!jrt->ctor_pool)
-                    jrt->ctor_pool = calloc(32768, sizeof(TJitCtorCache));
+                    jrt->ctor_pool = tjit_vm_zalloc(32768u * sizeof(TJitCtorCache));
                 if (jrt->ctor_pool) {
                     callee_cc = &((TJitCtorCache *)jrt->ctor_pool)[jrt->ctor_pool_next++];
                     callee_cc->pc_off = p;
@@ -2289,7 +2280,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
 #ifdef QJS_PROPERTY_IC
             if (ctx == cb->realm) {
                 if (!jrt->gcell_pool)
-                    jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                    jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
                 if (jrt->gcell_pool && jrt->gcell_pool_next < 32768 && ptc->stub_cnt > 0) {
                     TJitGlobalCell *gc =
                         &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
@@ -4464,8 +4455,8 @@ static void tc_prescan_inline_sites(
                     if ((inlined_here == 0 || inlined_here == 2) && tier == 1 && argc <= 8u &&
                         (*p_call_ic_cnt) < (has_loop_backedge ? 64u : 32u)) {
                         if (!jrt->call_ic_pool)
-                            jrt->call_ic_pool =
-                                calloc(TJIT_CALL_IC_POOL_MAX, sizeof(TJitCallICSite));
+                            jrt->call_ic_pool = tjit_vm_zalloc((size_t)TJIT_CALL_IC_POOL_MAX *
+                                                               sizeof(TJitCallICSite));
                         if (jrt->call_ic_pool && jrt->call_ic_pool_next < TJIT_CALL_IC_POOL_MAX) {
                             uint32_t idx_c = jrt->call_ic_pool_next++;
                             if ((*p_call_ic_cnt) == 0)

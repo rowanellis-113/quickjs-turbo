@@ -52,21 +52,11 @@ def load_input(source, build, command_source=None):
     if sha(core) != receipt["compiler_input_sha256"] or sha(core_src) != catalogue["source_sha256"]:
         raise ValueError("Core input changed; regenerate/review before measuring Linux layout")
     selected = Path(command_source).resolve() if command_source else core_src.resolve()
-    compile_cmds = json.loads(find_compile_commands(build).read_text())
     command = next(
-        (c for c in compile_cmds if Path(c["file"]).resolve() == selected),
-        None,
+        c
+        for c in json.loads(find_compile_commands(build).read_text())
+        if Path(c["file"]).resolve() == selected
     )
-    if command is None and command_source is None:
-        portable_talaria = (
-            build / "generated/portable-talaria/quickjs-portable-foundation.c"
-        ).resolve()
-        command = next(
-            (c for c in compile_cmds if Path(c["file"]).resolve() == portable_talaria),
-            None,
-        )
-    if command is None:
-        raise StopIteration(f"Compile command not found for {selected}")
     argv, flags, sanitizers_stripped, index = shlex.split(command["command"]), [], [], 1
     while index < len(argv):
         arg = argv[index]

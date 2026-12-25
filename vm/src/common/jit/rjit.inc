@@ -196,7 +196,7 @@ static void rjit_tls_dtor(void *ptr)
         for (uint32_t i = 0; i < RJIT_SIG_CACHE_SIZE; i++)
             free(g->sig_cache[i].bc_copy);
         tjit_arena_free_all(&g->arena);
-        free(g);
+        tjit_vm_free(g, sizeof(RJitGlobal));
     }
 }
 
@@ -276,7 +276,7 @@ static inline RJitGlobal *rjit_get_tls(int create_if_enabled)
     }
     if (!create_if_enabled)
         return NULL;
-    RJitGlobal *g = (RJitGlobal *)calloc(1, sizeof(RJitGlobal));
+    RJitGlobal *g = (RJitGlobal *)tjit_vm_zalloc(sizeof(RJitGlobal));
     if (!g)
         return NULL;
     g->inited = 1;

@@ -151,7 +151,13 @@ tjit_try_exec(JSContext *ctx, JSContext *caller_ctx, JSFunctionBytecode *b, JSSt
         uint32_t h = ++b->tjit_hotness;
         if (!tjit_should_compile_hot(jrt, b, h))
             return 0;
-        jc = tjit_compile_function_ex(ctx, b, var_refs);
+        if (!is_coro && (b->aot_flags & QBC_AOT_FLAG_OSR_TIER2)) {
+            jc = tjit_compile_function_tiered(ctx, b, var_refs, 2, NULL);
+            if (jc && (!jc->osr_entry_off || !jc->resume_tab || jc->resume_cnt == 0))
+                jc = NULL;
+        }
+        if (!jc)
+            jc = tjit_compile_function_ex(ctx, b, var_refs);
         if (!jc) {
             b->tjit_hotness = UINT32_MAX;
             return 0;
@@ -356,14 +362,6 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
                            JSValueConst new_target, int argc, JSValueConst *argv, int flags,
                            JSValue *pret)
 {
-#ifdef QJS_TALARIA_ZERO_FRAME
-    JSObject *_tp = JS_VALUE_GET_OBJ(func_obj);
-    JSFunctionBytecode *_tcb = _tp->u.func.function_bytecode;
-    if (unlikely(tlr_bc_has_kernel(_tcb) && !(flags & ((1 << 0) | (1 << 2) | (1 << 15))))) {
-        (void)tlr_invoke_bytecode_kernel(ctx, _tcb, _tp, this_obj, argc, argv, pret);
-        return 1;
-    }
-#endif
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     if (unlikely(!jrt || !jrt->enabled))

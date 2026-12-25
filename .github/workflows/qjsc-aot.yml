@@ -61,23 +61,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify vm/src/talaria package layout & Zero-PGO manifest
+      - name: Verify Pure-C QBC-AOT layout & Zero-Sidecar LOC budget
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
 
-          root = Path("vm/src/talaria")
-          assert (root / "package.json").is_file(), "Missing vm/src/talaria/package.json"
-          total = 0
-          for p in sorted(root.rglob("*")):
-              if p.is_file() and "node_modules" not in p.parts and p.suffix in (".mjs", ".js", ".py", ".c", ".h", ".inc"):
-                  lines = len(p.read_text(encoding="utf-8").splitlines())
-                  total += lines
-                  print(f"  {p.relative_to(root)}: {lines}")
-          print(f"TOTAL vm/src/talaria LOC: {total}")
-          assert total > 0, "Empty vm/src/talaria tree"
+          assert not Path("vm/src/talaria").exists(), "Sidecar vm/src/talaria must not exist"
+          aot_inc = Path("vm/src/common/wire/qbc-aot.inc")
+          assert aot_inc.is_file(), "Missing vm/src/common/wire/qbc-aot.inc"
+          lines = len(aot_inc.read_text(encoding="utf-8").splitlines())
+          print(f"  {aot_inc}: {lines} LOC")
+          assert 500 <= lines <= 4500, f"Unexpected qbc-aot.inc LOC: {lines}"
           PY
 
       - name: Verify source receipts, DAG boundaries, Mach-O & CMake option contracts
@@ -209,8 +205,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: vm/src/talaria/package-lock.json
 
       - name: Install Linux toolchain
         if: runner.os == 'Linux'
@@ -273,7 +267,7 @@ jobs:
           print("Verified effective backend:", info["effective"])
           PY
           cmake --build "build/${{ matrix.slug }}" --parallel 4
-          test -s "build/${{ matrix.slug }}/generated/talaria/talaria_qbc.c"
+          test -s "build/${{ matrix.slug }}/generated/cli/qjsc.c"
 
       - name: Run TBC AOT fuzz, upstream & VM suites via talaria-aot CTest
         if: >-
@@ -297,36 +291,10 @@ jobs:
           elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
-              -E "(aot-(tvm|tjit)-hybrid-gc|aot-unit-qbc-tbc-comprehensive)$" \
+              -E "aot-(tvm|tjit)-hybrid-gc$" \
               --no-tests=error \
               --output-on-failure \
               --parallel 4
-            CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}" \
-              cmake -S vm -B build/host-qjsc-gc-stress -G Ninja \
-                -DCMAKE_BUILD_TYPE=Release \
-                -DQJS_FRAME_BACKEND=PORTABLE \
-                -DQJS_ENABLE_TALARIA_AOT=ON \
-                -DQJS_BUILD_CLI=ON
-            cmake --build build/host-qjsc-gc-stress --parallel 4 --target qjsc
-            libc_args=()
-            if [[ -f "build/${{ matrix.slug }}/libqjs-libc.a" ]]; then
-              libc_args=(--libqjs-libc "$PWD/build/${{ matrix.slug }}/libqjs-libc.a")
-            else
-              libc_args=(--build-libc)
-            fi
-            python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
-              --host-qjsc \
-              --qjsc "$PWD/build/host-qjsc-gc-stress/qjsc" \
-              --qjs "$PWD/build/${{ matrix.slug }}/qjs" \
-              --libqjs "$PWD/build/${{ matrix.slug }}/libqjs.a" \
-              "${libc_args[@]}" \
-              --cc "${{ matrix.cc }}" \
-              --cc-id GNU \
-              --system-name Linux \
-              --upstream-dir "$PWD" \
-              --vm-dir "$PWD/vm" \
-              --work-dir "$PWD/build/${{ matrix.slug }}/tests-qjsc-talaria-aot-comp" \
-              --case qbc-tbc-comprehensive
           else
             ctest --test-dir "build/${{ matrix.slug }}" \
               -L talaria-aot \
@@ -429,8 +397,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: vm/src/talaria/package-lock.json
 
       - name: Install pinned Win64 MinGW GCC 13.1.0 toolchain
         if: matrix.toolchain == 'mingw'
@@ -539,8 +505,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: vm/src/talaria/package-lock.json
 
       - name: Install host GCC, WASI SDK 34 & Wasmtime 48.0.11
         shell: bash
@@ -661,8 +625,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: vm/src/talaria/package-lock.json
 
       - name: Install host GCC, Ninja & QEMU user-mode emulator
         shell: bash

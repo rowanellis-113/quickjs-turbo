@@ -3199,7 +3199,7 @@ static __maybe_unused uint8_t *tjit_ensure_put_trans_stub(TJitRuntime *jrt)
 static __maybe_unused TJitMegaEntry *tjit_ensure_mega_cache(TJitRuntime *jrt)
 {
     if (!jrt->mega_cache)
-        jrt->mega_cache = calloc(TJIT_MEGA_CACHE_SIZE, sizeof(TJitMegaEntry));
+        jrt->mega_cache = tjit_vm_zalloc((size_t)TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
     return (TJitMegaEntry *)jrt->mega_cache;
 }
 

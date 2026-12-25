@@ -741,12 +741,30 @@ typedef struct TJitRuntime {
     uint64_t prom_species_epoch;
     void *prom_catch_proto_shape;
     uint64_t prom_catch_epoch;
-#ifdef QJS_TALARIA_ZERO_FRAME
-    uint8_t *tlr_dcs_entry;
-    uint8_t *tlr_pcs_entry;
-    uint8_t *tlr_state_entry;
-#endif
+    void *dfg_scratch;
+    size_t dfg_scratch_cap;
+    uint8_t dfg_scratch_busy;
 } TJitRuntime;
+
+#define QJS_HAS_BC_AOT_HINTS 1
+#ifndef QBC_AOT_HINTS_DEFINED
+#define QBC_AOT_HINTS_DEFINED 1
+#define QBC_AOT_FLAG_OPT (1u << 0) /* Function processed / bytecode-optimized by qjsc --aot */
+#define QBC_AOT_FLAG_TIER2_DIRECT                                                                  \
+    (1u << 1) /* Pure numeric/ALU/TypedArray kernel: Call-#1 & OSR-#1 Tier-2 */
+#define QBC_AOT_FLAG_OSR_TIER2                                                                     \
+    (1u << 2) /* Loop function: mid-loop OSR compiles straight to Tier-2 */
+#define QBC_AOT_FLAG_HOT_FUNC (1u << 3)  /* Hot function: pre-seed tjit_hotness for rapid tier-up */
+#define QBC_AOT_FLAG_COLD_ONCE (1u << 4) /* Root script/module without loops: skip JIT completely */
+#define QBC_AOT_FLAG_INLINED_INTO (1u << 5) /* Received cross-function AOT bytecode inlining */
+#define QBC_AOT_FLAG_CONST_PROP                                                                    \
+    (1u << 6) /* Received interprocedural closure constant propagation */
+#define QBC_AOT_FLAG_LOOP_IC (1u << 7)
+#define QBC_AOT_ARG_UNK 0u
+#define QBC_AOT_ARG_INT 1u
+#define QBC_AOT_ARG_F64 2u
+#define QBC_AOT_ARG_BOOL 3u
+#endif
 #define TJIT_SHAPE_POOL_MAX 512u
 
 #define TJIT_CLOS_SITE_MAX_CAPS 8u
@@ -875,6 +893,42 @@ static inline int tjit_wx_end_write_rx(TJitRuntime *jrt, TJitChunk *ch, size_t p
         return -1;
     }
     return 0;
+#endif
+}
+
+/* Demand-paged zero-initialized virtual pool allocation for large sparse JIT tables.
+ * Avoids upfront multi-megabyte heap memset and physical page faults on short-lived runtimes
+ * while keeping fixed virtual base addresses for direct pointer/index references in machine code. */
+static inline void *tjit_vm_zalloc(size_t bytes)
+{
+    if (bytes == 0)
+        return NULL;
+#if defined(QJS_TJIT_ASAN_ACTIVE) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return calloc(1u, bytes);
+#elif defined(_WIN32)
+    return VirtualAlloc(NULL, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    size_t pmask = tjit_os_page_size() - 1u;
+    size_t sz = (bytes + pmask) & ~pmask;
+    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return (p == MAP_FAILED) ? NULL : p;
+#endif
+}
+
+static inline void tjit_vm_free(void *ptr, size_t bytes)
+{
+    if (!ptr || bytes == 0)
+        return;
+#if defined(QJS_TJIT_ASAN_ACTIVE) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    (void)bytes;
+    free(ptr);
+#elif defined(_WIN32)
+    (void)bytes;
+    VirtualFree(ptr, 0, MEM_RELEASE);
+#else
+    size_t pmask = tjit_os_page_size() - 1u;
+    size_t sz = (bytes + pmask) & ~pmask;
+    munmap(ptr, sz);
 #endif
 }
 

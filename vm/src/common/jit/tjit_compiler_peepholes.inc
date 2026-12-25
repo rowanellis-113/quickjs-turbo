@@ -1439,10 +1439,7 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
             /* G5-1b Super-Fusion: Prefix ++slot/--slot (`get_slot X + (inc|dec) + set_slot X`) &
                  * Postfix slot++/slot-- (`get_slot X + (post_inc|post_dec) + put_slot X`) -> zero [R13] stack! */
             if ((nop == OP_inc || nop == OP_dec || nop == OP_post_inc || nop == OP_post_dec) &&
-                next_pos + 1 < bc_len && !tc_is_boundary(cu->tc.boundaries, next_pos + 1) &&
-                (cu->tc.vs_depth == 0 ||
-                 (cu->tc.vs_depth == 1 && (cu->tc.vs[0].kind == TJIT_VS_BORROW ||
-                                           cu->tc.vs[0].kind == TJIT_VS_CONST_IMM)))) {
+                next_pos + 1 < bc_len && !tc_is_boundary(cu->tc.boundaries, next_pos + 1)) {
                 int is_post = (nop == OP_post_inc || nop == OP_post_dec);
                 int is_inc = (nop == OP_inc || nop == OP_post_inc);
                 int sbase = 0;
@@ -1455,8 +1452,16 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                     uint32_t after_inc = next_pos + 1 + ssz;
                     int is_a1 = (base1 == X_R15);
                     int32_t disp1 = (int32_t)(loc1 * 16);
-                    /* If vs[0] borrowed the SAME slot (e.g. x + (++x)), unborrow vs[0] to [R13] so vs_depth becomes 0! */
+                    /* If any VS slot borrowed the SAME slot (e.g. x + (++x)), unborrow to [R13], then prepare RAX push! */
                     tc_vs_unborrow_slot(&cu->tc, (uint8_t)base1, disp1);
+                    tc_vs_prepare_push_rax(&cu->tc);
+                    uint8_t sv_d = (uint8_t)cu->tc.vs_depth;
+                    uint8_t sv_k = sv_d ? cu->tc.vs[0].kind : 0;
+                    uint8_t sv_br = sv_d ? cu->tc.vs[0].base_reg : 0;
+                    int32_t sv_dp = sv_d ? cu->tc.vs[0].disp : 0;
+                    int32_t sv_im = sv_d ? cu->tc.vs[0].imm : 0;
+                    int32_t sv_tg = sv_d ? cu->tc.vs[0].tag : 0;
+                    int sv_in_x3 = (sv_d == 1 && tc_vs_uses_xmm3(sv_k));
                     TJitSlotEntry *se1 = tc_sc_get_or_alloc(&cu->tc, is_a1, loc1);
                     int32_t p_cont = tb_new_label(c), p_fb = tb_new_label(c),
                             p_sres = tb_new_label(c);
@@ -1502,8 +1507,7 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                         }
                     }
                     {
-                        uint8_t g5_sp_mode =
-                            (cu->dfg.valid && cu->tc.vs_depth == 0) ? cu->dfg.spec_int_pc[pos] : 0u;
+                        uint8_t g5_sp_mode = cu->dfg.valid ? cu->dfg.spec_int_pc[pos] : 0u;
                         if (!g5_sp_mode) {
                             x_movsxd(c, X_RAX, X_RAX);
                             x_xor32_rr(c, X_RDX, X_RDX);
@@ -1511,6 +1515,8 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                         x_jmp(c, p_cont);
 
                         tb_bind(c, p_fb);
+                        if (sv_in_x3)
+                            tc_emit_push_vslot_code(c, sv_k, 0, 0, 0, 0);
                         x_load_jsval(c, X_RAX, X_RDX, base1, disp1);
                         x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
                         x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
@@ -1538,10 +1544,21 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
                                 int32_t g5_deopt =
                                     tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, after_inc, -1, -1, 0,
                                                 after_inc << 4);
+                                if (sv_d == 1 && !sv_in_x3) {
+                                    x_sub64_ri(c, X_R13, 16);
+                                    x_load_jsval(c, X_R9, X_R10, X_R13, 0);
+                                    tc_emit_push_vslot_code(c, sv_k, sv_br, sv_dp, sv_im, sv_tg);
+                                    x_store_jsval(c, X_R13, 0, X_R9, X_R10);
+                                    x_add64_ri(c, X_R13, 16);
+                                }
                                 x_jmp(c, g5_deopt);
                             }
                             x_sub64_ri(c, X_R13, 16);
                             x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
+                            if (sv_in_x3) {
+                                x_sub64_ri(c, X_R13, 16);
+                                tc_emit_reload_xmm3_from_r13(c, sv_k);
+                            }
                         }
                         tb_bind(c, p_cont);
                         if (se1 && !se1->pinned && !g5_sp_mode) {

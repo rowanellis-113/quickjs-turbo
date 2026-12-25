@@ -30,9 +30,11 @@ static inline int tjit_should_compile_hot(const TJitRuntime *jrt, const JSFuncti
     if (jrt->threshold_custom)
         return h >= jrt->threshold;
     if (h < jrt->threshold) {
-        if (h == 3u && blen <= 24576u && jrt->compiled_funcs < 240u)
+        if (h == 3u && blen <= 12288u && jrt->compiled_funcs < 160u)
             return tjit_bc_has_backedge(b->byte_code_buf, blen);
-        if (h == 8u && blen <= 320u && jrt->compiled_funcs < 140u)
+        if (h == 6u && blen <= 24576u && jrt->compiled_funcs < 220u)
+            return tjit_bc_has_backedge(b->byte_code_buf, blen);
+        if (h == 8u && blen <= 240u && jrt->compiled_funcs < 64u)
             return 1;
         return 0;
     }
@@ -54,7 +56,9 @@ static inline int tjit_should_compile_hot(const TJitRuntime *jrt, const JSFuncti
         } else if (jrt->total_bytes >= (2u << 20)) {
             if (h < (blen > 4096u ? 128u : 64u))
                 return tjit_bc_has_backedge(b->byte_code_buf, blen);
-        } else if (jrt->compiled_funcs >= 160u && blen >= 256u && h < 24u) {
+        } else if (jrt->compiled_funcs >= 120u && blen >= 160u && h < 40u) {
+            return tjit_bc_has_backedge(b->byte_code_buf, blen);
+        } else if (jrt->compiled_funcs >= 48u && blen >= 128u && h < 28u) {
             return tjit_bc_has_backedge(b->byte_code_buf, blen);
         }
     }
@@ -76,10 +80,6 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
         if (unlikely(qjs_lazy_materialize_func(cb->realm, cb) < 0))
             return -1;
     }
-#ifdef QJS_TALARIA_ZERO_FRAME
-    if (unlikely(tlr_bc_has_kernel(cb) && !is_ctor))
-        return tlr_invoke_bytecode_kernel(ctx, cb, p, this_val, argc, call_argv, pret);
-#endif
     TJitCode *jc = cb->tjit_code;
     if (unlikely(!jc)) {
         JSRuntime *rt = ctx->rt;

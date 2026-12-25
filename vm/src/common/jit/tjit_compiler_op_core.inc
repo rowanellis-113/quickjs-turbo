@@ -23,6 +23,116 @@ static inline void tc_emit_free_loc_if_ref(TJitBuf *c, int val_r, int tag_r, int
     tb_bind(c, done);
 }
 
+static inline void tc_emit_vslot_to_i32_preserve(TJitBuf *c, TJitCompiler *tc, int slot_idx,
+                                                 int dst_r, int32_t fb_lbl)
+{
+    uint8_t vk = tc->vs[slot_idx].kind;
+    if (vk == TJIT_VS_CONST_IMM) {
+        int32_t tg = tc->vs[slot_idx].tag;
+        if (tg == JS_TAG_INT || tg == JS_TAG_BOOL)
+            x_mov_ri32(c, dst_r, tc->vs[slot_idx].imm);
+        else if (tg == JS_TAG_UNDEFINED || tg == JS_TAG_NULL)
+            x_xor32_rr(c, dst_r, dst_r);
+        else
+            x_jmp(c, fb_lbl);
+        return;
+    }
+    if (vk == TJIT_VS_INT_RAX || vk == TJIT_VS_BOOL_RAX) {
+        x_mov32_rr(c, dst_r, X_RAX);
+        return;
+    }
+    if (vk == TJIT_VS_INT_XMM3) {
+        x_movd_rx(c, dst_r, 3);
+        return;
+    }
+    if (vk == TJIT_VS_F64_XMM0 || vk == TJIT_VS_F64_XMM3) {
+        x_cvttsd2si64(c, dst_r, (vk == TJIT_VS_F64_XMM0) ? 0 : 3);
+        x_mov_rr(c, X_R10, dst_r);
+        x_neg64(c, X_R10);
+        x_jcc(c, X_CC_O, fb_lbl);
+        return;
+    }
+    if (vk == TJIT_VS_VAL_REG) {
+        int32_t is_f = tb_new_label(c), ok = tb_new_label(c);
+        x_test32_rr(c, X_RDX, X_RDX);
+        x_jcc(c, X_CC_NE, is_f);
+        x_mov32_rr(c, dst_r, X_RAX);
+        x_jmp(c, ok);
+        tb_bind(c, is_f);
+        x_cmp32_ri(c, X_RDX, JS_TAG_FLOAT64);
+        x_jcc(c, X_CC_NE, fb_lbl);
+        x_movq_xr(c, 1, X_RAX);
+        x_cvttsd2si64(c, dst_r, 1);
+        x_mov_rr(c, X_R10, dst_r);
+        x_neg64(c, X_R10);
+        x_jcc(c, X_CC_O, fb_lbl);
+        tb_bind(c, ok);
+        return;
+    }
+    if (vk == TJIT_VS_VAL_XMM3) {
+        int32_t is_f = tb_new_label(c), ok = tb_new_label(c);
+        x_pshufd(c, 2, 3, 0xEE);
+        x_movd_rx(c, X_R8, 2);
+        x_test32_rr(c, X_R8, X_R8);
+        x_jcc(c, X_CC_NE, is_f);
+        x_movd_rx(c, dst_r, 3);
+        x_jmp(c, ok);
+        tb_bind(c, is_f);
+        x_cmp32_ri(c, X_R8, JS_TAG_FLOAT64);
+        x_jcc(c, X_CC_NE, fb_lbl);
+        x_cvttsd2si64(c, dst_r, 3);
+        x_mov_rr(c, X_R10, dst_r);
+        x_neg64(c, X_R10);
+        x_jcc(c, X_CC_O, fb_lbl);
+        tb_bind(c, ok);
+        return;
+    }
+    if (vk == TJIT_VS_BORROW) {
+        uint8_t br = tc->vs[slot_idx].base_reg;
+        int32_t dp = tc->vs[slot_idx].disp;
+        TJitSlotEntry *se =
+            (br == X_R14 || br == X_R15) ? tc_sc_find(tc, br == X_R15, (uint32_t)dp >> 4) : NULL;
+        if (se && se->ktag == TJIT_KTAG_INT) {
+            if (se->xmm >= 4)
+                x_movd_rx(c, dst_r, se->xmm);
+            else
+                x_mov32_rm(c, dst_r, br, dp);
+            return;
+        }
+        if (se && se->ktag == TJIT_KTAG_F64) {
+            if (se->xmm >= 4) {
+                x_cvttsd2si64(c, dst_r, se->xmm);
+            } else {
+                x_movsd_rm(c, 1, br, dp);
+                x_cvttsd2si64(c, dst_r, 1);
+            }
+            x_mov_rr(c, X_R10, dst_r);
+            x_neg64(c, X_R10);
+            x_jcc(c, X_CC_O, fb_lbl);
+            return;
+        }
+        {
+            int32_t is_f = tb_new_label(c), ok = tb_new_label(c);
+            x_mov32_rm(c, X_R8, br, dp + 8);
+            x_test32_rr(c, X_R8, X_R8);
+            x_jcc(c, X_CC_NE, is_f);
+            x_mov32_rm(c, dst_r, br, dp);
+            x_jmp(c, ok);
+            tb_bind(c, is_f);
+            x_cmp32_ri(c, X_R8, JS_TAG_FLOAT64);
+            x_jcc(c, X_CC_NE, fb_lbl);
+            x_movsd_rm(c, 1, br, dp);
+            x_cvttsd2si64(c, dst_r, 1);
+            x_mov_rr(c, X_R10, dst_r);
+            x_neg64(c, X_R10);
+            x_jcc(c, X_CC_O, fb_lbl);
+            tb_bind(c, ok);
+            return;
+        }
+    }
+    x_jmp(c, fb_lbl);
+}
+
 static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, int op, int sz,
                                           uint32_t *p_next_pos)
 {
@@ -1630,15 +1740,17 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 }
             }
             /* DFG-Lite v2 (2a): Compact Speculative INT32 ALU (zero vs2_f64 bloat + TJIT_VS_INT_RAX output!) */
-            if (cu->dfg.valid && cu->dfg.spec_int_pc[pos] == 1u && (op == OP_add || op == OP_sub)) {
+            if (cu->dfg.valid && cu->dfg.spec_int_pc[pos] == 1u &&
+                (op == OP_add || op == OP_sub || op == OP_mul)) {
                 int l_i32 = (k0 == TJIT_VS_INT_XMM3 || k0 == TJIT_VS_INT_RAX ||
                              (k0 == TJIT_VS_CONST_IMM && cu->tc.vs[0].tag == JS_TAG_INT) || b0_int);
                 int r_i32 = (k1 == TJIT_VS_INT_RAX ||
                              (k1 == TJIT_VS_CONST_IMM && cu->tc.vs[1].tag == JS_TAG_INT) || b1_int);
                 if (l_i32 && r_i32) {
                     int32_t sp_ovf = tb_new_label(c);
+                    uint32_t sp_a1 = (op == OP_mul) ? 2u : ((op == OP_sub) ? 1u : 0u);
                     int32_t sp_deopt = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1,
-                                                   (op == OP_sub) ? 1u : 0u, (next_pos << 4) | 3u);
+                                                   sp_a1, (next_pos << 4) | 3u);
                     if (k0 == TJIT_VS_INT_RAX || k1 == TJIT_VS_INT_RAX)
                         x_mov32_rr(c, X_R8, X_RAX);
                     if (k1 == TJIT_VS_INT_RAX)
@@ -1662,8 +1774,10 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                     x_mov32_rr(c, X_R10, X_RAX);
                     if (op == OP_add)
                         x_add32_rr(c, X_RAX, X_RCX);
-                    else
+                    else if (op == OP_sub)
                         x_sub32_rr(c, X_RAX, X_RCX);
+                    else
+                        x_imul32_rr(c, X_RAX, X_RCX);
                     x_jcc(c, X_CC_O, sp_ovf);
                     x_jmp(c, cont);
                     tb_bind(c, sp_ovf);
@@ -2030,10 +2144,12 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
         /* If vs_depth == 2, flush bottom so vs_depth == 1 with RHS in vs[0] */
         if (cu->tc.vs_depth == 2)
             tc_vs_flush_bottom(&cu->tc);
-        if (cu->dfg.valid && cu->dfg.spec_int_pc[pos] == 1u && (op == OP_add || op == OP_sub)) {
+        if (cu->dfg.valid && cu->dfg.spec_int_pc[pos] == 1u &&
+            (op == OP_add || op == OP_sub || op == OP_mul)) {
             tc_flush_tos(&cu->tc);
-            int32_t sp_deopt = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1,
-                                           (op == OP_sub) ? 1u : 0u, (next_pos << 4) | 3u);
+            uint32_t sp_a1 = (op == OP_mul) ? 2u : ((op == OP_sub) ? 1u : 0u);
+            int32_t sp_deopt = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, sp_a1,
+                                           (next_pos << 4) | 3u);
             x_cmp32_mi(c, X_R13, -24, JS_TAG_INT);
             x_jcc(c, X_CC_NE, sp_deopt);
             x_cmp32_mi(c, X_R13, -8, JS_TAG_INT);
@@ -2042,8 +2158,10 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
             x_mov32_rm(c, X_RCX, X_R13, -16);
             if (op == OP_add)
                 x_add32_rr(c, X_RAX, X_RCX);
-            else
+            else if (op == OP_sub)
                 x_sub32_rr(c, X_RAX, X_RCX);
+            else
+                x_imul32_rr(c, X_RAX, X_RCX);
             x_jcc(c, X_CC_O, sp_deopt);
             x_sub64_ri(c, X_R13, 32);
             cu->tc.vs_depth = 1;
@@ -2578,65 +2696,10 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 break;
             }
         }
-        /* G5-1b: Zero-stack register Bitwise & Shifts -> TJIT_VS_INT_RAX! */
+        /* G5-1b: Zero-stack register Bitwise & Shifts -> TJIT_VS_INT_RAX / TJIT_VS_VAL_REG! */
         if (cu->tc.vs_depth == 2) {
             uint8_t k0 = cu->tc.vs[0].kind, k1 = cu->tc.vs[1].kind;
-            /* Case A0: BORROW op (INT_RAX | VAL_REG) -> VAL_REG (e.g. `hash ^= (data | 0)` & `b << codeSize`!) */
-            if (k0 == TJIT_VS_BORROW && (k1 == TJIT_VS_INT_RAX || k1 == TJIT_VS_VAL_REG) &&
-                op != OP_shr) {
-                int32_t bw_fb = tb_new_label(c), bw_fb_vr = tb_new_label(c),
-                        bw_sres = tb_new_label(c), bw_done = tb_new_label(c);
-                int32_t bw_sl =
-                    tc_add_slow(&cu->tc, TJIT_SLOW_BINOP, pos, bw_sres, -1, (uint32_t)op, 0);
-                if (k1 == TJIT_VS_VAL_REG) {
-                    x_test32_rr(c, X_RDX, X_RDX);
-                    x_jcc(c, X_CC_NE, bw_fb_vr);
-                }
-                x_mov32_rr(c, X_RCX, X_RAX);
-                x_cmp32_mi(c, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp + 8, JS_TAG_INT);
-                x_jcc(c, X_CC_NE, bw_fb);
-                x_mov32_rm(c, X_RAX, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp);
-                if (op == OP_and)
-                    x_and32_rr(c, X_RAX, X_RCX);
-                else if (op == OP_or)
-                    x_or32_rr(c, X_RAX, X_RCX);
-                else if (op == OP_xor)
-                    x_xor32_rr(c, X_RAX, X_RCX);
-                else if (op == OP_shl)
-                    x_shl32_cl(c, X_RAX);
-                else
-                    x_sar32_cl(c, X_RAX);
-                x_mov32_rr(c, X_RAX, X_RAX);
-                x_xor32_rr(c, X_RDX, X_RDX);
-                x_jmp(c, bw_done);
-
-                if (k1 == TJIT_VS_VAL_REG) {
-                    tb_bind(c, bw_fb_vr);
-                    x_mov_rr(c, X_R9, X_RAX);
-                    x_mov32_rr(c, X_R10, X_RDX);
-                    tc_emit_push_vslot_code(c, TJIT_VS_BORROW, cu->tc.vs[0].base_reg,
-                                            cu->tc.vs[0].disp, 0, 0);
-                    x_store_jsval(c, X_R13, 0, X_R9, X_R10);
-                    x_add64_ri(c, X_R13, 16);
-                    x_jmp(c, bw_sl);
-                }
-                tb_bind(c, bw_fb);
-                x_mov32_rr(c, X_R9, X_RCX);
-                tc_emit_push_vslot_code(c, TJIT_VS_BORROW, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp,
-                                        0, 0);
-                x_store_u32_payload_consume(c, X_R13, 0, X_R9);
-                x_mov_mi32(c, X_R13, 8, JS_TAG_INT);
-                x_add64_ri(c, X_R13, 16);
-                x_jmp(c, bw_sl);
-                tb_bind(c, bw_sres);
-                x_sub64_ri(c, X_R13, 16);
-                x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
-                tb_bind(c, bw_done);
-                cu->tc.vs_depth = 1;
-                cu->tc.vs[0].kind = TJIT_VS_VAL_REG;
-                break;
-            }
-            /* Case A: (INT_RAX | INT_XMM3) op (CONST_IMM(INT) | INT_RAX) (except OP_shr when shift == 0) */
+            /* Case A: Proven INT32 operands (except OP_shr when shift can be 0) -> zero-slow-stub INT_RAX! */
             if ((k0 == TJIT_VS_INT_RAX || k0 == TJIT_VS_INT_XMM3) &&
                 ((k1 == TJIT_VS_CONST_IMM && cu->tc.vs[1].tag == JS_TAG_INT &&
                   !(op == OP_shr && (cu->tc.vs[1].imm & 31) == 0)) ||
@@ -2679,139 +2742,117 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                 cu->tc.vs[0].kind = TJIT_VS_INT_RAX;
                 break;
             }
-            /* Case B: (VAL_REG | BORROW | F64_XMM0) op CONST_IMM(INT) -> TJIT_VS_INT_RAX (when op != OP_shr || (imm&31)!=0)! */
-            if ((k0 == TJIT_VS_VAL_REG || k0 == TJIT_VS_BORROW || k0 == TJIT_VS_F64_XMM0) &&
+            /* Case B: (VAL_REG | VAL_XMM3 | BORROW | F64_XMM0 | F64_XMM3) op CONST_IMM(INT) -> TJIT_VS_INT_RAX! */
+            if ((k0 == TJIT_VS_VAL_REG || k0 == TJIT_VS_VAL_XMM3 || k0 == TJIT_VS_BORROW ||
+                 k0 == TJIT_VS_F64_XMM0 || k0 == TJIT_VS_F64_XMM3) &&
                 k1 == TJIT_VS_CONST_IMM && cu->tc.vs[1].tag == JS_TAG_INT &&
                 !(op == OP_shr && (cu->tc.vs[1].imm & 31) == 0)) {
                 int32_t imm = cu->tc.vs[1].imm;
-                if (k0 == TJIT_VS_F64_XMM0) {
-                    int32_t f_oob = tb_new_label(c), f_done = tb_new_label(c);
-                    x_cvttsd2si64(c, X_RAX, 0);
-                    x_mov_rr(c, X_R9, X_RAX);
-                    x_neg64(c, X_R9);
-                    x_jcc(c, X_CC_O, f_oob);
-                    x_jmp(c, f_done);
-                    tb_bind(c, f_oob);
-                    x_sub64_ri(c, X_RSP, 16);
-                    x_movq_rx(c, X_RDI, 0);
-                    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                    x_call_c_reg(c, X_RAX);
-                    x_add64_ri(c, X_RSP, 16);
-                    tc_sc_emit_reload_live_xmm(c, &cu->tc);
-                    tb_bind(c, f_done);
-                    if (op == OP_and)
-                        x_and32_ri(c, X_RAX, imm);
-                    else if (op == OP_or)
-                        x_or32_ri(c, X_RAX, imm);
-                    else if (op == OP_xor)
-                        x_xor32_ri(c, X_RAX, imm);
-                    else if (op == OP_shl) {
-                        if (imm & 31)
-                            x_shl32_ri(c, X_RAX, (uint8_t)(imm & 31));
-                    } else if (op == OP_sar) {
-                        if (imm & 31)
-                            x_sar32_ri(c, X_RAX, (uint8_t)(imm & 31));
-                    } else {
-                        x_mov32_rr(c, X_RAX, X_RAX);
-                        x_shr32_ri(c, X_RAX, (uint8_t)(imm & 31));
-                    }
-                    cu->tc.vs_depth = 1;
-                    cu->tc.vs[0].kind = TJIT_VS_INT_RAX;
-                    break;
+                int32_t b_fb = tb_new_label(c), b_sres = tb_new_label(c), b_done = tb_new_label(c);
+                int32_t b_slow =
+                    tc_add_slow(&cu->tc, TJIT_SLOW_BINOP, pos, b_sres, -1, (uint32_t)op, 0);
+                tc_emit_vslot_to_i32_preserve(c, &cu->tc, 0, X_R9, b_fb);
+                x_mov32_rr(c, X_RAX, X_R9);
+                if (op == OP_and)
+                    x_and32_ri(c, X_RAX, imm);
+                else if (op == OP_or)
+                    x_or32_ri(c, X_RAX, imm);
+                else if (op == OP_xor)
+                    x_xor32_ri(c, X_RAX, imm);
+                else if (op == OP_shl) {
+                    if (imm & 31)
+                        x_shl32_ri(c, X_RAX, (uint8_t)(imm & 31));
+                } else if (op == OP_sar) {
+                    if (imm & 31)
+                        x_sar32_ri(c, X_RAX, (uint8_t)(imm & 31));
                 } else {
-                    /* VAL_REG or BORROW: fall-through JS_TAG_INT hot path + out-of-line Float64 ToInt32! */
-                    int32_t b_fb = tb_new_label(c), b_try_f64 = tb_new_label(c),
-                            b_f_oob = tb_new_label(c);
-                    int32_t b_do_alu = tb_new_label(c), b_sres = tb_new_label(c),
-                            b_done = tb_new_label(c);
-                    int32_t b_slow =
-                        tc_add_slow(&cu->tc, TJIT_SLOW_BINOP, pos, b_sres, -1, (uint32_t)op, 0);
-                    if (k0 == TJIT_VS_VAL_REG) {
-                        x_test32_rr(c, X_RDX, X_RDX);
-                        x_jcc(c, X_CC_NE, b_try_f64);
-                    } else {
-                        x_cmp32_mi(c, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp + 8, JS_TAG_INT);
-                        x_jcc(c, X_CC_NE, b_try_f64);
-                        x_mov32_rm(c, X_RAX, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp);
-                    }
-                    tb_bind(c, b_do_alu);
-                    if (op == OP_and)
-                        x_and32_ri(c, X_RAX, imm);
-                    else if (op == OP_or)
-                        x_or32_ri(c, X_RAX, imm);
-                    else if (op == OP_xor)
-                        x_xor32_ri(c, X_RAX, imm);
-                    else if (op == OP_shl) {
-                        if (imm & 31)
-                            x_shl32_ri(c, X_RAX, (uint8_t)(imm & 31));
-                    } else if (op == OP_sar) {
-                        if (imm & 31)
-                            x_sar32_ri(c, X_RAX, (uint8_t)(imm & 31));
-                    } else {
-                        x_mov32_rr(c, X_RAX, X_RAX);
-                        x_shr32_ri(c, X_RAX, (uint8_t)(imm & 31));
-                    }
                     x_mov32_rr(c, X_RAX, X_RAX);
-                    x_xor32_rr(c, X_RDX, X_RDX);
-                    x_jmp(c, b_done);
-
-                    tb_bind(c, b_try_f64);
-                    if (k0 == TJIT_VS_VAL_REG)
-                        x_cmp32_ri(c, X_RDX, JS_TAG_FLOAT64);
-                    else
-                        x_cmp32_mi(c, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp + 8, JS_TAG_FLOAT64);
-                    x_jcc(c, X_CC_NE, b_fb);
-                    if (k0 == TJIT_VS_VAL_REG)
-                        x_movq_xr(c, 0, X_RAX);
-                    else
-                        x_movsd_rm(c, 0, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp);
-                    x_cvttsd2si64(c, X_RAX, 0);
-                    x_mov_rr(c, X_R9, X_RAX);
-                    x_neg64(c, X_R9);
-                    x_jcc(c, X_CC_NO, b_do_alu);
-                    tb_bind(c, b_f_oob);
-                    x_sub64_ri(c, X_RSP, 16);
-                    x_movq_rx(c, X_RDI, 0);
-                    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                    x_call_c_reg(c, X_RAX);
-                    x_add64_ri(c, X_RSP, 16);
-                    tc_sc_emit_reload_live_xmm(c, &cu->tc);
-                    x_jmp(c, b_do_alu);
-
-                    tb_bind(c, b_fb);
-                    tc_emit_push_vslot_code(c, k0, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp, 0, 0);
-                    x_mov_mi32(c, X_R13, 0, imm);
-                    x_mov_mi32(c, X_R13, 8, JS_TAG_INT);
-                    x_add64_ri(c, X_R13, 16);
-                    x_jmp(c, b_slow);
-                    tb_bind(c, b_sres);
-                    x_sub64_ri(c, X_R13, 16);
-                    x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
-                    tb_bind(c, b_done);
-                    cu->tc.vs_depth = 1;
-                    cu->tc.vs[0].kind = TJIT_VS_VAL_REG;
-                    break;
+                    x_shr32_ri(c, X_RAX, (uint8_t)(imm & 31));
                 }
+                x_jmp(c, b_done);
+                tb_bind(c, b_fb);
+                tc_flush_tos(&cu->tc);
+                x_jmp(c, b_slow);
+                tb_bind(c, b_sres);
+                x_sub64_ri(c, X_R13, 16);
+                x_mov32_rm(c, X_RAX, X_R13, 0);
+                tb_bind(c, b_done);
+                cu->tc.vs_depth = 1;
+                cu->tc.vs[0].kind = TJIT_VS_INT_RAX;
+                break;
             }
-            tc_vs_flush_bottom(&cu->tc);
+            /* Case C: Unified 2-slot VS register Bitwise & Shifts (incl. XMM3 | VAL_REG rotations, Float64 Uint32, and OP_shr)! */
+            {
+                int32_t bw_fb = tb_new_label(c), bw_sres = tb_new_label(c),
+                        bw_done = tb_new_label(c);
+                int32_t bw_sl =
+                    tc_add_slow(&cu->tc, TJIT_SLOW_BINOP, pos, bw_sres, -1, (uint32_t)op, 0);
+                tc_emit_vslot_to_i32_preserve(c, &cu->tc, 1, X_RCX, bw_fb);
+                tc_emit_vslot_to_i32_preserve(c, &cu->tc, 0, X_R9, bw_fb);
+                x_mov32_rr(c, X_RAX, X_R9);
+                if (op == OP_and)
+                    x_and32_rr(c, X_RAX, X_RCX);
+                else if (op == OP_or)
+                    x_or32_rr(c, X_RAX, X_RCX);
+                else if (op == OP_xor)
+                    x_xor32_rr(c, X_RAX, X_RCX);
+                else if (op == OP_shl)
+                    x_shl32_cl(c, X_RAX);
+                else if (op == OP_sar)
+                    x_sar32_cl(c, X_RAX);
+                else {
+                    int32_t shr_hi = tb_new_label(c);
+                    x_mov32_rr(c, X_RAX, X_RAX);
+                    x_shr32_cl(c, X_RAX);
+                    x_test32_rr(c, X_RAX, X_RAX);
+                    x_jcc(c, X_CC_S, shr_hi);
+                    x_xor32_rr(c, X_RDX, X_RDX);
+                    x_jmp(c, bw_done);
+                    tb_bind(c, shr_hi);
+                    x_cvtsi2sd64(c, 1, X_RAX);
+                    x_movq_rx(c, X_RAX, 1);
+                    x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
+                    x_jmp(c, bw_done);
+                }
+                x_mov32_rr(c, X_RAX, X_RAX);
+                x_xor32_rr(c, X_RDX, X_RDX);
+                x_jmp(c, bw_done);
+
+                tb_bind(c, bw_fb);
+                tc_flush_tos(&cu->tc);
+                x_jmp(c, bw_sl);
+                tb_bind(c, bw_sres);
+                x_sub64_ri(c, X_R13, 16);
+                x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
+                tb_bind(c, bw_done);
+                cu->tc.vs_depth = 1;
+                cu->tc.vs[0].kind = TJIT_VS_VAL_REG;
+                break;
+            }
         }
-        if (cu->tc.vs_depth == 1 && cu->tc.vs[0].kind == TJIT_VS_CONST_IMM &&
-            cu->tc.vs[0].tag == JS_TAG_INT) {
-            x_mov_ri32(c, X_RAX, cu->tc.vs[0].imm);
-            cu->tc.vs[0].kind = TJIT_VS_INT_RAX;
-        }
-        if (cu->tc.vs_depth == 1 && cu->tc.vs[0].kind == TJIT_VS_INT_RAX) {
-            int32_t cont = tb_new_label(c);
-            int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_BINOP, pos, cont, -1, (uint32_t)op, 0);
-            int32_t flush_slow = tb_new_label(c);
-            int32_t bit_f64 = tb_new_label(c), do_alu = tb_new_label(c);
-            int32_t tos_shr_f64 = (op == OP_shr) ? tb_new_label(c) : -1;
-            x_mov32_rr(c, X_RCX, X_RAX); /* RHS int32 */
-            x_mov32_rm(c, X_RDX, X_R13, -8);
-            x_test32_rr(c, X_RDX, X_RDX);
-            x_jcc(c, X_CC_NE, bit_f64);
-            x_mov32_rm(c, X_RAX, X_R13, -16);
-            tb_bind(c, do_alu);
+        /* G5-1c: Deep-stack vs_depth == 1 ([R13 - 16] op vs[0]) -> keep result in TJIT_VS_VAL_REG! */
+        if (cu->tc.vs_depth == 1) {
+            int32_t flush_slow = tb_new_label(c), sres1 = tb_new_label(c), cont1 = tb_new_label(c);
+            int32_t slow1 = tc_add_slow(&cu->tc, TJIT_SLOW_BINOP, pos, sres1, -1, (uint32_t)op, 0);
+            int32_t lhs_f64 = tb_new_label(c), do_alu1 = tb_new_label(c);
+            tc_emit_vslot_to_i32_preserve(c, &cu->tc, 0, X_RCX, flush_slow);
+            x_mov32_rm(c, X_R8, X_R13, -8);
+            x_test32_rr(c, X_R8, X_R8);
+            x_jcc(c, X_CC_NE, lhs_f64);
+            x_mov32_rm(c, X_R9, X_R13, -16);
+            x_jmp(c, do_alu1);
+            tb_bind(c, lhs_f64);
+            x_cmp32_ri(c, X_R8, JS_TAG_FLOAT64);
+            x_jcc(c, X_CC_NE, flush_slow);
+            x_movsd_rm(c, 1, X_R13, -16);
+            x_cvttsd2si64(c, X_R9, 1);
+            x_mov_rr(c, X_R10, X_R9);
+            x_neg64(c, X_R10);
+            x_jcc(c, X_CC_O, flush_slow);
+
+            tb_bind(c, do_alu1);
+            x_sub64_ri(c, X_R13, 16);
+            x_mov32_rr(c, X_RAX, X_R9);
             if (op == OP_and)
                 x_and32_rr(c, X_RAX, X_RCX);
             else if (op == OP_or)
@@ -2823,52 +2864,32 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
             else if (op == OP_sar)
                 x_sar32_cl(c, X_RAX);
             else {
-                x_mov32_rr(c, X_RAX, X_RAX); /* zero-extend low 32 bits */
+                int32_t shr_hi1 = tb_new_label(c);
+                x_mov32_rr(c, X_RAX, X_RAX);
                 x_shr32_cl(c, X_RAX);
                 x_test32_rr(c, X_RAX, X_RAX);
-                x_jcc(c, X_CC_S, tos_shr_f64);
-            }
-            x_store_u32_payload_consume(c, X_R13, -16, X_RAX);
-            x_mov_mi32(c, X_R13, -8, JS_TAG_INT);
-            x_jmp(c, cont);
-            if (op == OP_shr) {
-                tb_bind(c, tos_shr_f64);
+                x_jcc(c, X_CC_S, shr_hi1);
+                x_xor32_rr(c, X_RDX, X_RDX);
+                x_jmp(c, cont1);
+                tb_bind(c, shr_hi1);
                 x_cvtsi2sd64(c, 1, X_RAX);
                 x_movq_rx(c, X_RAX, 1);
-                x_mov_mr(c, X_R13, -16, X_RAX);
-                x_mov_mi32(c, X_R13, -8, JS_TAG_FLOAT64);
-                x_jmp(c, cont);
+                x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
+                x_jmp(c, cont1);
             }
-            tb_bind(c, bit_f64);
-            x_cmp32_ri(c, X_RDX, JS_TAG_FLOAT64);
-            x_jcc(c, X_CC_NE, flush_slow);
-            x_mov_rm(c, X_RAX, X_R13, -16);
-            x_movq_xr(c, 1, X_RAX);
-            x_cvttsd2si64(c, X_RAX, 1);
-            x_mov_rr(c, X_R9, X_RAX);
-            x_neg64(c, X_R9);
-            if (1) {
-                int32_t tos_f64_oob = tb_new_label(c);
-                x_jcc(c, X_CC_O, tos_f64_oob);
-                x_jmp(c, do_alu);
-                tb_bind(c, tos_f64_oob);
-                x_push(c, X_RCX);
-                x_sub64_ri(c, X_RSP, 8);
-                x_mov_rm(c, X_RDI, X_R13, -16);
-                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_f64_bits_to_int32);
-                x_call_c_reg(c, X_RAX);
-                x_add64_ri(c, X_RSP, 8);
-                x_pop(c, X_RCX);
-                tc_sc_emit_reload_live_xmm(c, &cu->tc);
-                x_jmp(c, do_alu);
-            }
+            x_mov32_rr(c, X_RAX, X_RAX);
+            x_xor32_rr(c, X_RDX, X_RDX);
+            x_jmp(c, cont1);
+
             tb_bind(c, flush_slow);
-            x_mov32_mr(c, X_R13, 0, X_RCX);
-            x_mov_mi32(c, X_R13, 8, JS_TAG_INT);
-            x_add64_ri(c, X_R13, 16);
-            x_jmp(c, slow);
-            tb_bind(c, cont);
-            cu->tc.vs_depth = 0;
+            tc_flush_tos(&cu->tc);
+            x_jmp(c, slow1);
+            tb_bind(c, sres1);
+            x_sub64_ri(c, X_R13, 16);
+            x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
+            tb_bind(c, cont1);
+            cu->tc.vs_depth = 1;
+            cu->tc.vs[0].kind = TJIT_VS_VAL_REG;
             break;
         }
         tc_flush_tos(&cu->tc);

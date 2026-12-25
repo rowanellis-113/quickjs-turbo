@@ -599,6 +599,10 @@ static inline void a64_sxtb(TJitBuf *b, int is64, int rd, int wn)
 {
     a64_sbfm(b, is64, rd, wn, 0, 7);
 }
+static inline void a64_sxth(TJitBuf *b, int is64, int rd, int wn)
+{
+    a64_sbfm(b, is64, rd, wn, 0, 15);
+}
 static inline void a64_uxtw(TJitBuf *b, int xd, int wn)
 {
     a64_mov_rr(b, 0, xd, wn);

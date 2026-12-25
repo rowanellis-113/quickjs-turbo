@@ -13,4 +13,3 @@ CMakeUserPresets.json
 fuzz
 .vscode/
 microbench*.txt
-vm/src/talaria/node_modules/

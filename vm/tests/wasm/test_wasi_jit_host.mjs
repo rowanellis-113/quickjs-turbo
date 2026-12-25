@@ -24,7 +24,7 @@ for (let i = 2; i < process.argv.length; i++) {
 const wasmPath = posArgs[0];
 if (!wasmPath) {
   console.error(
-    "Usage: node test_wasi_jit_host.mjs <interpreter-test-wasm_jit> [qjs] [aot.qbc] [--qbc-dir <dir>]",
+    "Usage: node test_wasi_jit_host.mjs <interpreter-test-wasm_jit> [qjs] [--qbc-dir <dir>]",
   );
   process.exit(2);
 }
@@ -150,7 +150,6 @@ try {
   );
 
   const qjsCliPath = posArgs[1];
-  const qbcPath = posArgs[2];
   if (qjsCliPath) {
     const cliMod = new WebAssembly.Module(readFileSync(qjsCliPath));
     const cliNonWasi = WebAssembly.Module.imports(cliMod).filter(
@@ -161,100 +160,6 @@ try {
       0,
       `qjs CLI must have 0 non-WASI imports, got: ${JSON.stringify(cliNonWasi)}`,
     );
-    if (qbcPath) {
-      const qbcHostCopy = join(scratchDir, "aot_tierb.qbc");
-      const qbcBytes = readFileSync(qbcPath);
-      const { writeFileSync } = await import("node:fs");
-      writeFileSync(qbcHostCopy, qbcBytes);
-      function runQbcOnCli(bindHost) {
-        const outP = join(scratchDir, `qbc-out-${++runSeq}.txt`);
-        const errP = join(scratchDir, `qbc-err-${runSeq}.txt`);
-        const oFd = openSync(outP, "w");
-        const eFd = openSync(errP, "w");
-        try {
-          const wasi = new WASI({
-            version: "preview1",
-            args: ["qjs", "/work/aot_tierb.qbc"],
-            env: { TALARIA_PRINT_STATS: "1", TALARIA_REQUIRE_HITS: "1" },
-            preopens: { "/work": scratchDir },
-            stdout: oFd,
-            stderr: eFd,
-          });
-          const importObj =
-            typeof wasi.getImportObject === "function"
-              ? wasi.getImportObject()
-              : { wasi_snapshot_preview1: wasi.wasiImport };
-          const cliInst = new WebAssembly.Instance(cliMod, importObj);
-          const compileErrors = [];
-          let bnd = null;
-          if (bindHost) {
-            bnd = bindQuickJSWasmJit(cliInst, {
-              onCompileError: (err) => compileErrors.push(String(err?.stack || err)),
-            });
-            assert.equal(bnd.bound, true);
-          }
-          const tblBefore = cliInst.exports.__indirect_function_table.length;
-          let peakTableLen = tblBefore;
-          if (bindHost) {
-            const origGrow = cliInst.exports.__indirect_function_table.grow.bind(
-              cliInst.exports.__indirect_function_table,
-            );
-            cliInst.exports.__indirect_function_table.grow = (delta) => {
-              const prev = origGrow(delta);
-              peakTableLen = Math.max(
-                peakTableLen,
-                cliInst.exports.__indirect_function_table.length,
-              );
-              return prev;
-            };
-          }
-          const rc = wasi.start(cliInst);
-          assert.ok(rc === undefined || rc === 0, `Non-zero qjs .qbc exit: ${rc}`);
-          assert.equal(
-            compileErrors.length,
-            0,
-            `TBC Tier-B Wasm compile errors: ${compileErrors.join("\n")}`,
-          );
-          /* Verify all dynamically allocated Tier-B worker slots (>= tblBefore) were recycled on JS_FreeRuntime! */
-          const tbl = cliInst.exports.__indirect_function_table;
-          for (let s = tblBefore; s < tbl.length; s++) {
-            assert.equal(tbl.get(s), null, `Leaked Tier-B Wasm table slot ${s}`);
-          }
-          if (bnd) bnd.unbind();
-          closeSync(oFd);
-          closeSync(eFd);
-          return {
-            stdout: readFileSync(outP, "utf8").trim(),
-            stderr: readFileSync(errP, "utf8").trim(),
-            grewTable: peakTableLen > tblBefore || tbl.length > tblBefore,
-          };
-        } finally {
-          try {
-            closeSync(oFd);
-          } catch {}
-          try {
-            closeSync(eFd);
-          } catch {}
-        }
-      }
-      const qTierA = runQbcOnCli(false);
-      const qTierB = runQbcOnCli(true);
-      assert.equal(
-        qTierB.stdout,
-        qTierA.stdout,
-        `TBC Tier-B vs Tier-A output mismatch: ${qTierB.stdout} != ${qTierA.stdout}`,
-      );
-      assert.equal(qTierA.grewTable, false);
-      assert.ok(
-        qTierB.grewTable,
-        "Expected TBC Tier-B dynamic .wasm compiler to allocate & execute indirect table slot",
-      );
-      assert.match(
-        qTierB.stderr,
-        /\bdeopt_hits=0\b/,
-        `Unexpected deopt in TBC Tier-B Wasm: ${qTierB.stderr}`,
-      );
-    }
   }
 
   console.log(

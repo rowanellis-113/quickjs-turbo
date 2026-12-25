@@ -15,6 +15,21 @@ static int tc_emit_pass1_and_lbbv_ranges(TJitCompileCtx *cu)
     cu->emit_range_hi = bc_len;
     cu->tdz_checked_mask = 0;
     if (cu->dfg.valid && cu->dfg.reached[0]) {
+        if (cu->dfg.spec_enabled && b->aot_arg_types != 0u) {
+            int32_t arg_deopt_lbl = -1;
+            for (uint32_t a = 0; a < 5u && a < (uint32_t)b->arg_count && a < TJIT_DFG_ARG_MAX;
+                 a++) {
+                uint8_t k0 = cu->dfg.ktag[TJIT_DFG_LOC_MAX + a];
+                uint8_t sk0 = cu->dfg.sound_ktag[TJIT_DFG_LOC_MAX + a];
+                if ((k0 == TJIT_KTAG_INT || k0 == TJIT_KTAG_BOOL) && sk0 != k0) {
+                    if (arg_deopt_lbl < 0)
+                        arg_deopt_lbl = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, 0, -1, -1, 0, 0);
+                    int32_t req_tag = (k0 == TJIT_KTAG_BOOL) ? JS_TAG_BOOL : JS_TAG_INT;
+                    x_cmp32_mi(c, X_R15, (int32_t)(a * 16u + 8u), req_tag);
+                    x_jcc(c, X_CC_NE, arg_deopt_lbl);
+                }
+            }
+        }
         cu->tdz_checked_mask = cu->dfg.tdz[0];
         tc_dfg_apply_on_label(&cu->tc, &cu->dfg.ktag[0], 0u);
     }
@@ -193,7 +208,7 @@ emit_range_start:
             tc_flush_tos(&cu->tc);
             tc_sc_on_label(&cu->tc);
             if (cu->dfg.valid && !cu->tc.lbbv_active && cu->dfg.reached[pos])
-                tc_dfg_apply_on_label(&cu->tc, &cu->dfg.ktag[(size_t)pos * 12u],
+                tc_dfg_apply_on_label(&cu->tc, &cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX],
                                       cu->dfg.label_xmm_mask[pos]);
             tb_bind(c, cu->tc.pc_labels[pos]);
 #ifdef QJS_PROPERTY_IC
@@ -277,7 +292,25 @@ emit_range_start:
                 }
             }
 #endif
-            /* DFG-Lite v2 (2a/2d): Speculative OSR/preheader tag guard + XMM8..XMM11 preload outside inner_hdr_lbl! */
+            /* Normalize interpreter js_number() INT-boxed exact doubles to FLOAT64 on OSR entry */
+            if (!cu->tc.lbbv_active && cu->dfg.valid && cu->dfg.reached[pos] &&
+                (cu->force_no_spec || (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7))))) {
+                for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
+                    if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_F64) {
+                        int breg_f = (s >= TJIT_DFG_LOC_MAX) ? X_R15 : X_R14;
+                        int32_t disp_f =
+                            (int32_t)((s >= TJIT_DFG_LOC_MAX ? (s - TJIT_DFG_LOC_MAX) : s) * 16u);
+                        int32_t f64_osr_ok = tb_new_label(c);
+                        x_cmp32_mi(c, breg_f, disp_f + 8, JS_TAG_FLOAT64);
+                        x_jcc(c, X_CC_E, f64_osr_ok);
+                        x_cvtsi2sd_rm(c, 1, breg_f, disp_f);
+                        x_movsd_mr(c, breg_f, disp_f, 1);
+                        x_mov_mi32(c, breg_f, disp_f + 8, JS_TAG_FLOAT64);
+                        tb_bind(c, f64_osr_ok);
+                    }
+                }
+            }
+            /* DFG-Lite v2 (2a/2d): Speculative OSR/preheader tag guard + XMM4..XMM15 preload outside inner_hdr_lbl! */
             if (dfg_enter_lp >= 0) {
                 const TJitDfgLoopXmm *dlp = &cu->dfg.loops[dfg_enter_lp];
                 int32_t hdr_deopt = dlp->has_spec_guard ? tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT,
@@ -310,19 +343,22 @@ emit_range_start:
                        (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7)))) {
                 /* Non-pinned loop header with speculative INT32 slot: guard once on OSR/preheader entry if needed */
                 int need_g = 0;
-                for (uint32_t s = 0; s < 12u; s++) {
-                    if (cu->dfg.ktag[(size_t)pos * 12u + s] == TJIT_KTAG_INT &&
-                        cu->dfg.sound_ktag[(size_t)pos * 12u + s] != TJIT_KTAG_INT)
+                for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
+                    if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_INT &&
+                        cu->dfg.sound_ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] != TJIT_KTAG_INT)
                         need_g = 1;
                 }
                 if (need_g) {
                     int32_t hdr_deopt =
                         tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, 0, pos << 4);
-                    for (uint32_t s = 0; s < 12u; s++) {
-                        if (cu->dfg.ktag[(size_t)pos * 12u + s] == TJIT_KTAG_INT &&
-                            cu->dfg.sound_ktag[(size_t)pos * 12u + s] != TJIT_KTAG_INT) {
-                            int breg_l = (s >= 8u) ? X_R15 : X_R14;
-                            int32_t disp_l = (int32_t)((s >= 8u ? (s - 8u) : s) * 16u);
+                    for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
+                        if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_INT &&
+                            cu->dfg.sound_ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] !=
+                                TJIT_KTAG_INT) {
+                            int breg_l = (s >= TJIT_DFG_LOC_MAX) ? X_R15 : X_R14;
+                            int32_t disp_l =
+                                (int32_t)((s >= TJIT_DFG_LOC_MAX ? (s - TJIT_DFG_LOC_MAX) : s) *
+                                          16u);
                             x_cmp32_mi(c, breg_l, disp_l + 8, JS_TAG_INT);
                             x_jcc(c, X_CC_NE, hdr_deopt);
                         }
@@ -436,6 +472,7 @@ emit_range_start:
             case OP_get_var_ref2:
             case OP_get_var_ref3:
             case OP_get_var_ref:
+            case OP_get_var_ref_check:
             case OP_get_var:
             case OP_get_var_undef:
             case OP_inc_loc:
@@ -1676,6 +1713,11 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
 static TJitCode *tjit_compile_function_ex(JSContext *ctx, JSFunctionBytecode *b,
                                           JSVarRef **live_var_refs)
 {
+    if (b->aot_flags & QBC_AOT_FLAG_TIER2_DIRECT) {
+        TJitCode *t2 = tjit_compile_function_tiered(ctx, b, live_var_refs, 2, NULL);
+        if (t2)
+            return t2;
+    }
     return tjit_compile_function_tiered(ctx, b, live_var_refs, 1, NULL);
 }
 

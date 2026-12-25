@@ -243,5 +243,6 @@
   "map-string-keys.inc": "src/common/value/map-string-keys.inc",
   "async-output.inc": "src/common/promise/async-output.inc",
   "promise-non-thenable-common.h": "src/common/promise/non-thenable-common.h",
-  "debug-inspect-spec.h": "src/common/debug/inspect-spec.h"
+  "debug-inspect-spec.h": "src/common/debug/inspect-spec.h",
+  "qbc-aot.inc": "src/common/wire/qbc-aot.inc"
 }

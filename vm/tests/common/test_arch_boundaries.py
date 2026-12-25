@@ -178,7 +178,7 @@ def main() -> int:
 
     # 1. Symmetric vm/ root structure
     expected_subs = {
-        "src": {"common", "arm64", "x86", "wasm", "talaria", "sources.json"},
+        "src": {"common", "arm64", "x86", "wasm", "sources.json"},
         "asm": {"arm64", "x86"},
         "tools": {"common", "arm64", "x86", "wasm"},
         "cmake": {"common", "arm64", "x86", "wasm", "QuickJSUpstreamPin.cmake"},

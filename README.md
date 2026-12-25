@@ -143,7 +143,7 @@ Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js` and open `chrome:
 
 On x86-64 and ARM64, the interpreter checks stack bounds, argument counts and branch targets before dispatching to assembly. Other functions run in C. The assembly path keeps the program counter and stack pointer in registers until a call, GC safepoint, exception or finalizer needs them.
 
-`quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. Native TVM builds layer the strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`), Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`), and `qjsc --aot` emits zero-CC `.qbc` TBC v1 dual-tier AOT bundles. See the [interpreter design](vm/docs/architecture/common/OPTIMIZATIONS.md), [memory management](vm/docs/architecture/common/HYBRID-GC.md) and [ABI and baseline JIT proposal](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md).
+`quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. Native TVM builds layer the strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`), Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`), and `qjsc --aot` emits pure-C whole-unit optimized QBC-AOT bundles. See the [interpreter design](vm/docs/architecture/common/OPTIMIZATIONS.md), [memory management](vm/docs/architecture/common/HYBRID-GC.md) and [ABI and baseline JIT proposal](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md).
 
 ## Platforms
 

@@ -3355,7 +3355,8 @@ static inline TJitT2DynCallSite *tjit_alloc_dyn_call_site(TJitRuntime *jrt)
     if (!jrt)
         return NULL;
     if (!jrt->dyn_call_pool) {
-        jrt->dyn_call_pool = calloc(TJIT_DYN_CALL_POOL_MAX, sizeof(TJitT2DynCallSite));
+        jrt->dyn_call_pool =
+            tjit_vm_zalloc((size_t)TJIT_DYN_CALL_POOL_MAX * sizeof(TJitT2DynCallSite));
         jrt->dyn_call_pool_next = 0;
     }
     if (!jrt->dyn_call_pool || jrt->dyn_call_pool_next >= TJIT_DYN_CALL_POOL_MAX)
@@ -4468,15 +4469,22 @@ static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resu
     TJitRuntime *jrt = rt->tjit_rt;
     JSFunctionBytecode *b = st->b;
     TJitCode *cur_jc = b->tjit_code;
-    TJitCode *ns_jc = (cur_jc && (cur_jc->flags & TJIT_FLAG_NO_SPEC) && cur_jc->osr_entry_off > 0 &&
-                       cur_jc->resume_tab)
+    TJitCode *ns_jc = (cur_jc && (cur_jc->flags & TJIT_FLAG_NO_SPEC) &&
+                       (resume_pc == 0u || (cur_jc->osr_entry_off > 0 && cur_jc->resume_tab)))
                           ? cur_jc
                           : NULL;
     if (!ns_jc) {
         size_t saved_max = jrt->max_bytes;
         if (jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u > jrt->max_bytes)
             jrt->max_bytes = jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u;
-        ns_jc = tjit_compile_function_tiered(b->realm, b, st->var_refs, 3, cur_jc);
+        int deopt_tier = 3;
+#ifdef QJS_HAS_BC_AOT_HINTS
+        if (resume_pc == 0u && b->aot_arg_types != 0u) {
+            b->aot_arg_types = 0u;
+            deopt_tier = 2;
+        }
+#endif
+        ns_jc = tjit_compile_function_tiered(b->realm, b, st->var_refs, deopt_tier, cur_jc);
         jrt->max_bytes = saved_max;
         if (!ns_jc) {
             if (cur_jc) {
@@ -4516,6 +4524,11 @@ static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resu
             jrt->retired_code_list = cur_jc;
         }
         tjit_bind_code(b, ns_jc);
+    }
+    if (resume_pc == 0u) {
+        st->pc = b->byte_code_buf;
+        tjit_invoke_entry(ns_jc->entry, st);
+        return;
     }
     const TJitResumeEntry *rtab = (const TJitResumeEntry *)ns_jc->resume_tab;
     uint32_t lo = 0, hi = ns_jc->resume_cnt;
@@ -6376,15 +6389,22 @@ static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resu
     TJitRuntime *jrt = rt->tjit_rt;
     JSFunctionBytecode *b = st->b;
     TJitCode *cur_jc = b->tjit_code;
-    TJitCode *ns_jc = (cur_jc && (cur_jc->flags & TJIT_FLAG_NO_SPEC) && cur_jc->osr_entry_off > 0 &&
-                       cur_jc->resume_tab)
+    TJitCode *ns_jc = (cur_jc && (cur_jc->flags & TJIT_FLAG_NO_SPEC) &&
+                       (resume_pc == 0u || (cur_jc->osr_entry_off > 0 && cur_jc->resume_tab)))
                           ? cur_jc
                           : NULL;
     if (!ns_jc) {
         size_t saved_max = jrt->max_bytes;
         if (jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u > jrt->max_bytes)
             jrt->max_bytes = jrt->total_bytes + (size_t)TJIT_CHUNK_SIZE * 2u;
-        ns_jc = tjit_compile_function_tiered(b->realm, b, st->var_refs, 3, cur_jc);
+        int deopt_tier = 3;
+#ifdef QJS_HAS_BC_AOT_HINTS
+        if (resume_pc == 0u && b->aot_arg_types != 0u) {
+            b->aot_arg_types = 0u;
+            deopt_tier = 2;
+        }
+#endif
+        ns_jc = tjit_compile_function_tiered(b->realm, b, st->var_refs, deopt_tier, cur_jc);
         jrt->max_bytes = saved_max;
         if (!ns_jc) {
             if (cur_jc) {
@@ -6415,6 +6435,11 @@ static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resu
             jrt->retired_code_list = cur_jc;
         }
         tjit_bind_code(b, ns_jc);
+    }
+    if (resume_pc == 0u) {
+        st->pc = b->byte_code_buf;
+        tjit_invoke_entry(ns_jc->entry, st);
+        return;
     }
     const TJitResumeEntry *rtab = (const TJitResumeEntry *)ns_jc->resume_tab;
     uint32_t lo = 0, hi = ns_jc->resume_cnt;

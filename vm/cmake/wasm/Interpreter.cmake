@@ -74,11 +74,9 @@ endif()
 add_custom_command(
     OUTPUT "${qjs_wasm_core}" "${qjs_wasm_vm_dir}/interpreter-private-abi.h"
            "${qjs_wasm_vm_dir}/layout.json" "${qjs_wasm_vm_dir}/WASM-VM.json"
-    BYPRODUCTS "${qjs_wasm_vm_dir}/quickjs-wasm32-property-wire.h"
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/wasm/prepare_wasm32.py"
             ${qjs_wasm_gen_args}
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/wasm/prepare_wasm32.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/talaria/vm-bridge/patch_native_zf.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasm32-runtime.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasm32-hot-ops.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasi-jit-bridge.h"

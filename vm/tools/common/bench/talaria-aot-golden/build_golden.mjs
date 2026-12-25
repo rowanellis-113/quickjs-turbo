@@ -17,7 +17,6 @@ const VM_ROOT = path.resolve(HERE, "../../../..");
 const REPO_ROOT = path.resolve(VM_ROOT, "..");
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(HERE, "manifest.json"), "utf8"));
 const SHIM_PATH = path.resolve(HERE, "../realworld-npm100/shim.mjs");
-const TALARIA_COMPILER = path.resolve(VM_ROOT, "src/talaria/src/compiler.mjs");
 
 function parseArgs(argv) {
   const opts = {
@@ -55,7 +54,6 @@ function findNodeModulesDir(opts) {
     opts.workDir,
     path.join(REPO_ROOT, "build", "realworld-npm100"),
     path.resolve(REPO_ROOT, "..", "realworld-npm100"),
-    path.join(VM_ROOT, "src", "talaria"),
   ].filter(Boolean);
   for (const dir of candidates) {
     if (fs.existsSync(path.join(dir, "node_modules", "esbuild", "lib", "main.js"))) {
@@ -81,7 +79,7 @@ function ensurePackagesInstalled(targetDir) {
 }
 
 function buildEntrySource(item, def) {
-  const imp = def.importCode.replace("__TALARIA_COMPILER_ENTRY__", TALARIA_COMPILER);
+  const imp = def.importCode;
   return `import { installWebShim } from ${JSON.stringify(SHIM_PATH)};
 installWebShim();
 const __now = typeof performance !== "undefined" && typeof performance.now === "function" ? () => performance.now() : () => Date.now();
@@ -145,10 +143,7 @@ module.exports = assert;
     "utf8",
   );
 
-  const nodePaths = [
-    path.join(modBase, "node_modules"),
-    path.join(VM_ROOT, "src", "talaria", "node_modules"),
-  ].filter((p) => fs.existsSync(p));
+  const nodePaths = [path.join(modBase, "node_modules")].filter((p) => fs.existsSync(p));
 
   const commonBuildOpts = {
     bundle: true,

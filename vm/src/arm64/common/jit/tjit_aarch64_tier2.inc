@@ -73,6 +73,9 @@ enum {
 #define A64_T2_MAX_LOOPS 8
 #define A64_T2_MAX_PIN_SLOTS 10
 #define A64_T2_MAX_FCONST 4
+#define A64_T2_LOC_MAX 54u
+#define A64_T2_ARG_MAX 10u
+#define A64_T2_SC_MAX 64u
 
 typedef struct A64T2VSlot {
     uint8_t kind;
@@ -114,7 +117,7 @@ typedef struct A64T2LoopPlan {
     uint8_t pure_i32_arr;
     uint8_t nslots;
     uint8_t nfconsts;
-    int8_t sid_to_pin[16];
+    int8_t sid_to_pin[A64_T2_SC_MAX];
     A64T2PinSlot slots[A64_T2_MAX_PIN_SLOTS];
     A64T2HoistFConst fconsts[A64_T2_MAX_FCONST];
 } A64T2LoopPlan;
@@ -163,9 +166,9 @@ typedef struct A64T2Ctx {
     uint8_t *boundaries;
     uint8_t *backedge_tgts;
     int16_t *sp_h;
-    uint8_t *sound_kt; /* [bc_len * 12] */
+    uint8_t *sound_kt; /* [bc_len * A64_T2_SC_MAX] */
 
-    uint16_t slot_ok;
+    uint64_t slot_ok;
     int has_loop_backedge;
     int has_js_call;
     int uses_this;
@@ -491,22 +494,22 @@ static int a64_t2_analyze(A64T2Ctx *cu)
     (void)has_high_tdz;
     cu->slot_ok = 0;
     if (!cu->has_high_loc_alias && (b->vardefs || !cu->has_fclosure)) {
-        for (uint32_t i = 0; i < 8u && i < (uint32_t)b->var_count; i++) {
+        for (uint32_t i = 0; i < A64_T2_LOC_MAX && i < (uint32_t)b->var_count; i++) {
             if ((cu->aliased_loc_mask & (1ULL << i)) || (tdz_loc_mask & (1ULL << i)))
                 continue;
             if (b->vardefs && b->vardefs[b->arg_count + i].is_captured)
                 continue;
-            cu->slot_ok |= (uint16_t)(1u << i);
+            cu->slot_ok |= (UINT64_C(1) << i);
         }
     }
     if (!cu->has_mapped_args && !cu->has_op_rest && !cu->has_high_arg_alias &&
         (b->vardefs || !cu->has_fclosure)) {
-        for (uint32_t j = 0; j < 8u && j < (uint32_t)b->arg_count; j++) {
+        for (uint32_t j = 0; j < A64_T2_ARG_MAX && j < (uint32_t)b->arg_count; j++) {
             if (cu->aliased_arg_mask & (1ULL << j))
                 continue;
             if (b->vardefs && b->vardefs[j].is_captured)
                 continue;
-            cu->slot_ok |= (uint16_t)(1u << (8u + j));
+            cu->slot_ok |= (UINT64_C(1) << (A64_T2_LOC_MAX + j));
         }
     }
 
@@ -570,9 +573,14 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         free(stk_kt);
         return 0;
     }
+    const uint32_t n_loc =
+        ((uint32_t)b->var_count < A64_T2_LOC_MAX) ? (uint32_t)b->var_count : A64_T2_LOC_MAX;
+    const uint32_t n_arg =
+        ((uint32_t)b->arg_count < A64_T2_ARG_MAX) ? (uint32_t)b->arg_count : A64_T2_ARG_MAX;
     reached[0] = 1;
-    for (uint32_t s = 0; s < 16u; s++)
-        cu->sound_kt[s] = (s < 8u && (cu->slot_ok & (1u << s))) ? A64_KT_NONREF : A64_KT_BOT;
+    for (uint32_t s = 0; s < A64_T2_SC_MAX; s++)
+        cu->sound_kt[s] =
+            (s < A64_T2_LOC_MAX && (cu->slot_ok & (UINT64_C(1) << s))) ? A64_KT_NONREF : A64_KT_BOT;
 
     int changed = 1;
     int iter = 0;
@@ -585,8 +593,12 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 p += (uint32_t)sz;
                 continue;
             }
-            uint8_t cur_kt[16];
-            memcpy(cur_kt, &cu->sound_kt[(size_t)p * 16u], 16u);
+            uint8_t cur_kt[A64_T2_SC_MAX] = {0};
+            if (n_loc > 0)
+                memcpy(cur_kt, &cu->sound_kt[(size_t)p * A64_T2_SC_MAX], n_loc);
+            if (n_arg > 0)
+                memcpy(cur_kt + A64_T2_LOC_MAX,
+                       &cu->sound_kt[(size_t)p * A64_T2_SC_MAX + A64_T2_LOC_MAX], n_arg);
             uint8_t st[16];
             int32_t h = cu->sp_h[p];
             for (int k = 0; k < 16; k++)
@@ -601,8 +613,9 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             int sk_kind = 0, sk_arg = 0;
             uint32_t sk_idx = 0;
             if (a64_t2_decode_slot_op(bc, p, &sk_kind, &sk_arg, &sk_idx)) {
-                uint32_t sid = sk_arg ? (8u + sk_idx) : sk_idx;
-                int ok_s = (sk_idx < 8u) && (cu->slot_ok & (1u << sid));
+                uint32_t sid = sk_arg ? (A64_T2_LOC_MAX + sk_idx) : sk_idx;
+                int ok_s = (sk_arg ? (sk_idx < A64_T2_ARG_MAX) : (sk_idx < A64_T2_LOC_MAX)) &&
+                           ((cu->slot_ok & (UINT64_C(1) << sid)) != 0);
                 if (sk_kind == 0) {
                     if (nh >= 0 && nh < 16)
                         st[nh] = ok_s ? cur_kt[sid] : A64_KT_BOT;
@@ -720,7 +733,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 case OP_inc_loc:
                 case OP_dec_loc: {
                     uint32_t lidx = bc[p + 1];
-                    if (lidx < 8u && (cu->slot_ok & (1u << lidx)))
+                    if (lidx < A64_T2_LOC_MAX && (cu->slot_ok & (UINT64_C(1) << lidx)))
                         cur_kt[lidx] = (cur_kt[lidx] == A64_KT_INT || cur_kt[lidx] == A64_KT_F64 ||
                                         cur_kt[lidx] == A64_KT_BOOL)
                                            ? A64_KT_NONREF
@@ -729,7 +742,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 }
                 case OP_add_loc: {
                     uint32_t lidx = bc[p + 1];
-                    if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
+                    if (lidx < A64_T2_LOC_MAX && (cu->slot_ok & (UINT64_C(1) << lidx))) {
                         cur_kt[lidx] =
                             ((cur_kt[lidx] == A64_KT_INT || cur_kt[lidx] == A64_KT_F64) &&
                              (top0 == A64_KT_INT || top0 == A64_KT_F64))
@@ -740,7 +753,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 }
 #ifdef QJS_DEBUGGER
                 case OP_nop:
-                    for (int s = 0; s < 16; s++)
+                    for (uint32_t s = 0; s < A64_T2_SC_MAX; s++)
                         cur_kt[s] = A64_KT_BOT;
                     for (int k = 0; k < h && k < 16; k++)
                         st[k] = A64_KT_BOT;
@@ -767,13 +780,25 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 uint32_t t = tgts[ti];
                 if (!reached[t]) {
                     reached[t] = 1;
-                    memcpy(&cu->sound_kt[(size_t)t * 16u], cur_kt, 16u);
+                    if (n_loc > 0)
+                        memcpy(&cu->sound_kt[(size_t)t * A64_T2_SC_MAX], cur_kt, n_loc);
+                    if (n_arg > 0)
+                        memcpy(&cu->sound_kt[(size_t)t * A64_T2_SC_MAX + A64_T2_LOC_MAX],
+                               cur_kt + A64_T2_LOC_MAX, n_arg);
                     for (int k = 0; k < 8; k++)
                         stk_kt[(size_t)t * 8u + (size_t)k] = (k < nh_out) ? st[k] : A64_KT_BOT;
                     changed = 1;
                 } else {
-                    uint8_t *dkt = &cu->sound_kt[(size_t)t * 16u];
-                    for (int s = 0; s < 16; s++) {
+                    uint8_t *dkt = &cu->sound_kt[(size_t)t * A64_T2_SC_MAX];
+                    for (uint32_t s = 0; s < n_loc; s++) {
+                        uint8_t m = a64_t2_kt_meet(dkt[s], cur_kt[s]);
+                        if (m != dkt[s]) {
+                            dkt[s] = m;
+                            changed = 1;
+                        }
+                    }
+                    for (uint32_t a = 0; a < n_arg; a++) {
+                        uint32_t s = A64_T2_LOC_MAX + a;
                         uint8_t m = a64_t2_kt_meet(dkt[s], cur_kt[s]);
                         if (m != dkt[s]) {
                             dkt[s] = m;
@@ -794,7 +819,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         }
     }
     if (changed)
-        memset(cu->sound_kt, A64_KT_BOT, (size_t)bc_len * 16u);
+        memset(cu->sound_kt, A64_KT_BOT, (size_t)bc_len * A64_T2_SC_MAX);
 
     /* Discover innermost non-overlapping natural loops [hdr_pc, end_pc) for Register Allocation & LICM */
     uint32_t cand_h[16], cand_e[16];
@@ -862,36 +887,49 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         uint32_t dom_limit =
             e; /* first forward branch target inside (h, e], bounds unconditional prefix */
 
-        uint16_t read_cnt[16] = {0};
-        uint16_t write_cnt[16] = {0};
-        uint8_t has_f64_src[16] = {0};
-        uint8_t has_i32_src[16] = {0};
-        uint8_t has_mul_use[16] = {0};
-        uint8_t has_nonnum_src[16] = {0};
-        uint8_t dom_arr_use[16] = {0};
-        uint8_t dom_get_len_use[16] = {0};
-        uint8_t has_put_arr_use[16] = {0};
-        JSShape *dom_obj_shape[16] = {NULL};
-        uint8_t obj_shape_conflict[16] = {0};
-        uint8_t slot_put_replace[16] = {0};
+        uint16_t read_cnt[A64_T2_SC_MAX] = {0};
+        uint16_t write_cnt[A64_T2_SC_MAX] = {0};
+        uint8_t has_f64_src[A64_T2_SC_MAX] = {0};
+        uint8_t has_i32_src[A64_T2_SC_MAX] = {0};
+        uint8_t has_mul_use[A64_T2_SC_MAX] = {0};
+        uint8_t has_nonnum_src[A64_T2_SC_MAX] = {0};
+        uint8_t dom_arr_use[A64_T2_SC_MAX] = {0};
+        uint8_t dom_get_len_use[A64_T2_SC_MAX] = {0};
+        uint8_t has_put_arr_use[A64_T2_SC_MAX] = {0};
+        JSShape *dom_obj_shape[A64_T2_SC_MAX] = {NULL};
+        uint8_t obj_shape_conflict[A64_T2_SC_MAX] = {0};
+        uint8_t slot_put_replace[A64_T2_SC_MAX] = {0};
 
         uint32_t fc_idx[8] = {0};
         uint16_t fc_cnt[8] = {0};
         uint8_t fc_n = 0;
 
-        /* Check pre-loop assignments [0, h) for initial slot type hints (e.g. `let s = 0.5;` vs `let i = 0;`) */
-        uint8_t pre_f64_hint[16] = {0};
-        uint8_t pre_i32_hint[16] = {0};
-        uint16_t pre_written = 0;
+        /* Check pre-loop assignments [0, h) & AOT parameter hints for initial slot type hints */
+        uint8_t pre_f64_hint[A64_T2_SC_MAX] = {0};
+        uint8_t pre_i32_hint[A64_T2_SC_MAX] = {0};
+        if (b->aot_arg_types != 0u) {
+            for (uint32_t aj = 0; aj < 5u && aj < n_arg; aj++) {
+                uint32_t sid = A64_T2_LOC_MAX + aj;
+                if (!(cu->slot_ok & (UINT64_C(1) << sid)))
+                    continue;
+                uint32_t at = (b->aot_arg_types >> (aj * 3u)) & 7u;
+                if (at == QBC_AOT_ARG_INT)
+                    pre_i32_hint[sid] = 1u;
+                else if (at == QBC_AOT_ARG_F64)
+                    pre_f64_hint[sid] = 1u;
+            }
+        }
+        uint64_t pre_written = 0;
         uint8_t last_push_f64 = 0, last_push_i32 = 0;
         for (uint32_t p = 0; p < h;) {
             int op = bc[p], sz = tc_opcode_size(op);
             int sk_k = 0, sk_a = 0;
             uint32_t sk_i = 0;
             if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i) && sk_k >= 1) {
-                uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
-                if (sk_i < 8u && (cu->slot_ok & (1u << sid))) {
-                    pre_written |= (uint16_t)(1u << sid);
+                uint32_t sid = sk_a ? (A64_T2_LOC_MAX + sk_i) : sk_i;
+                if ((sk_a ? (sk_i < A64_T2_ARG_MAX) : (sk_i < A64_T2_LOC_MAX)) &&
+                    (cu->slot_ok & (UINT64_C(1) << sid))) {
+                    pre_written |= (UINT64_C(1) << sid);
                     if (last_push_f64)
                         pre_f64_hint[sid] = 1;
                     if (last_push_i32)
@@ -899,8 +937,8 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 }
                 last_push_f64 = last_push_i32 = 0;
             } else if ((op == OP_inc_loc || op == OP_dec_loc || op == OP_add_loc) &&
-                       bc[p + 1] < 8u) {
-                pre_written |= (uint16_t)(1u << bc[p + 1]);
+                       bc[p + 1] < A64_T2_LOC_MAX) {
+                pre_written |= (UINT64_C(1) << bc[p + 1]);
                 last_push_f64 = last_push_i32 = 0;
             } else if ((op >= OP_push_minus1 && op <= OP_push_7) || op == OP_push_i8 ||
                        op == OP_push_i16 || op == OP_push_i32) {
@@ -982,8 +1020,9 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             int sk_k = 0, sk_a = 0;
             uint32_t sk_i = 0;
             if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i)) {
-                uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
-                int ok_s = (sk_i < 8u) && (cu->slot_ok & (1u << sid));
+                uint32_t sid = sk_a ? (A64_T2_LOC_MAX + sk_i) : sk_i;
+                int ok_s = (sk_a ? (sk_i < A64_T2_ARG_MAX) : (sk_i < A64_T2_LOC_MAX)) &&
+                           ((cu->slot_ok & (UINT64_C(1) << sid)) != 0);
                 if (sk_k == 0) {
                     if (ok_s)
                         read_cnt[sid]++;
@@ -1010,7 +1049,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 }
             } else if (op == OP_inc_loc || op == OP_dec_loc) {
                 uint32_t lidx = bc[p + 1];
-                if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
+                if (lidx < A64_T2_LOC_MAX && (cu->slot_ok & (UINT64_C(1) << lidx))) {
                     read_cnt[lidx]++;
                     write_cnt[lidx]++;
                     has_i32_src[lidx] = 1;
@@ -1018,7 +1057,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             } else if (op == OP_add_loc) {
                 uint32_t lidx = bc[p + 1];
                 uint8_t top_t = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
-                if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
+                if (lidx < A64_T2_LOC_MAX && (cu->slot_ok & (UINT64_C(1) << lidx))) {
                     read_cnt[lidx]++;
                     write_cnt[lidx]++;
                     if (top_t == 2u || pre_f64_hint[lidx])
@@ -1291,15 +1330,15 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             (uint8_t)(call_free && !has_any_put_field && !has_any_get_field && loop_has_f64_math);
         lp.pure_i32_arr = (uint8_t)(call_free && !has_any_put_field && !has_any_get_field &&
                                     !loop_has_f64_math && loop_has_bitop);
-        for (int s = 0; s < 16; s++)
+        for (uint32_t s = 0; s < A64_T2_SC_MAX; s++)
             lp.sid_to_pin[s] = -1;
 
-        uint8_t cand_kind[16] = {0};
-        uint32_t cand_score[16] = {0};
-        for (int s = 0; s < 16; s++) {
-            if (!(cu->slot_ok & (1u << s)))
+        uint8_t cand_kind[A64_T2_SC_MAX] = {0};
+        uint32_t cand_score[A64_T2_SC_MAX] = {0};
+        for (uint32_t s = 0; s < A64_T2_SC_MAX; s++) {
+            if (!(cu->slot_ok & (UINT64_C(1) << s)))
                 continue;
-            if (s < 8 && !(pre_written & (1u << s)))
+            if (s < A64_T2_LOC_MAX && !(pre_written & (UINT64_C(1) << s)))
                 continue; /* Uninitialized local at loop header would always fail pin guard */
             uint32_t total_ops = (uint32_t)read_cnt[s] + (uint32_t)write_cnt[s] * 2u;
             if (total_ops == 0)
@@ -1330,12 +1369,12 @@ static int a64_t2_analyze(A64T2Ctx *cu)
 
         /* Allocate up to 4 GPRs (X24, X26, X27, X28) for PIN_I32 & PIN_OBJ, and up to 8 FPRs (D8..D15) for PIN_F64 */
         uint8_t n_gpr = 0, n_fpr = 0;
-        uint16_t picked = 0;
+        uint64_t picked = 0;
         while (lp.nslots < A64_T2_MAX_PIN_SLOTS) {
             int best_s = -1;
             uint32_t best_sc = 0;
-            for (int s = 0; s < 16; s++) {
-                if ((picked & (1u << s)) || cand_kind[s] == A64_PIN_NONE)
+            for (uint32_t s = 0; s < A64_T2_SC_MAX; s++) {
+                if ((picked & (UINT64_C(1) << s)) || cand_kind[s] == A64_PIN_NONE)
                     continue;
                 if (cand_kind[s] == A64_PIN_F64) {
                     if (n_fpr >= 8u)
@@ -1346,16 +1385,18 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 }
                 if (cand_score[s] > best_sc) {
                     best_sc = cand_score[s];
-                    best_s = s;
+                    best_s = (int)s;
                 }
             }
             if (best_s < 0)
                 break;
-            picked |= (uint16_t)(1u << best_s);
+            picked |= (UINT64_C(1) << (uint32_t)best_s);
             A64T2PinSlot *ps = &lp.slots[lp.nslots];
             ps->sid = (uint8_t)best_s;
-            ps->is_arg = (uint8_t)(best_s >= 8 ? 1 : 0);
-            ps->idx = (uint16_t)(best_s >= 8 ? (best_s - 8) : best_s);
+            ps->is_arg = (uint8_t)((uint32_t)best_s >= A64_T2_LOC_MAX ? 1 : 0);
+            ps->idx =
+                (uint16_t)((uint32_t)best_s >= A64_T2_LOC_MAX ? ((uint32_t)best_s - A64_T2_LOC_MAX)
+                                                              : (uint32_t)best_s);
             ps->kind = cand_kind[best_s];
             ps->is_dirty = (uint8_t)(write_cnt[best_s] > 0);
             ps->write_through = (uint8_t)(!call_free && ps->is_dirty);
@@ -1532,7 +1573,8 @@ static void a64_t2_flush_vs_bottom(A64T2Ctx *cu, uint32_t pos)
     if (cu->vs_depth == 0)
         return;
     A64T2VSlot bot = cu->vs[0];
-    uint8_t skt = (bot.sid < 16u) ? cu->sound_kt[(size_t)pos * 16u + bot.sid] : A64_KT_BOT;
+    uint8_t skt = (bot.sid < A64_T2_SC_MAX) ? cu->sound_kt[(size_t)pos * A64_T2_SC_MAX + bot.sid]
+                                            : A64_KT_BOT;
     a64_t2_emit_materialize_vslot(&cu->code, &bot, skt);
     a64_t2_release_vslot_reg(cu, &bot);
     for (uint8_t i = 1; i < cu->vs_depth; i++)
@@ -1674,9 +1716,9 @@ static const A64T2PinSlot *a64_t2_find_pin(const A64T2Ctx *cu, int is_arg, uint3
 {
     if (cu->cur_lp1 == 0)
         return NULL;
-    if (idx >= 8u)
+    if (is_arg ? (idx >= A64_T2_ARG_MAX) : (idx >= A64_T2_LOC_MAX))
         return NULL;
-    uint32_t sid = is_arg ? (8u + idx) : idx;
+    uint32_t sid = is_arg ? (A64_T2_LOC_MAX + idx) : idx;
     const A64T2LoopPlan *lp = &cu->loops[cu->cur_lp1 - 1u];
     int8_t pi = lp->sid_to_pin[sid];
     return (pi >= 0) ? &lp->slots[(uint8_t)pi] : NULL;
@@ -1959,8 +2001,8 @@ static inline int a64_t2_vs_is_i32_kt(const A64T2Ctx *cu, uint32_t pos, const A6
 {
     if (a64_t2_vs_is_i32(v))
         return 1;
-    if (v->kind == A64_VS_BORROW && v->sid < 16u &&
-        cu->sound_kt[(size_t)pos * 16u + v->sid] == A64_KT_INT)
+    if (v->kind == A64_VS_BORROW && v->sid < A64_T2_SC_MAX &&
+        cu->sound_kt[(size_t)pos * A64_T2_SC_MAX + v->sid] == A64_KT_INT)
         return 1;
     return 0;
 }
@@ -2649,15 +2691,6 @@ static int a64_t2_is_inlineable_leaf_callee_ex(JSContext *ctx, JSFunctionBytecod
 {
     if (!cb || cb == caller_b || cb->realm != ctx || cb->func_kind != JS_FUNC_NORMAL)
         return 0;
-#ifdef QJS_TALARIA_ZERO_FRAME
-    {
-        static int8_t tlr_req_hits_a64 = -1;
-        if (unlikely(tlr_req_hits_a64 < 0))
-            tlr_req_hits_a64 = (getenv("TALARIA_REQUIRE_HITS") != NULL) ? 1 : 0;
-        if (tlr_bc_has_kernel(cb) && unlikely(tlr_req_hits_a64 != 0))
-            return 0;
-    }
-#endif
     if (cb->is_derived_class_constructor || cb->need_home_object)
         return 0;
     if (!cb->byte_code_buf || cb->byte_code_len <= 0 || cb->byte_code_len > 96)
@@ -3670,7 +3703,7 @@ static void a64_t2_emit_inlined_ops(A64T2Ctx *cu, JSFunctionBytecode *cb, JSVarR
             TJitGlobalCell *gc = NULL;
             if (cu->ctx == cb->realm) {
                 if (!cu->jrt->gcell_pool)
-                    cu->jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                    cu->jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
                 if (cu->jrt->gcell_pool && cu->jrt->gcell_pool_next < 32768u) {
                     gc = &((TJitGlobalCell *)cu->jrt->gcell_pool)[cu->jrt->gcell_pool_next++];
                     tjit_populate_global_cell(cu->ctx, (JSAtom)gv_atom, gc);
@@ -5560,7 +5593,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     v->sid = ps->sid;
                     v->is_arg = 0;
                     v->idx = (uint16_t)idx;
-                } else if (cu->slot_ok & (1u << idx)) {
+                } else if (cu->slot_ok & (UINT64_C(1) << idx)) {
                     a64_t2_prepare_push(cu, pos);
                     A64T2VSlot *v = &cu->vs[cu->vs_depth++];
                     memset(v, 0, sizeof(*v));
@@ -5629,8 +5662,9 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 v->idx = (uint16_t)idx;
                 break;
             }
-            uint32_t sid = is_a ? (8u + idx) : idx;
-            if (idx < 8u && (cu->slot_ok & (1u << sid))) {
+            uint32_t sid = is_a ? (A64_T2_LOC_MAX + idx) : idx;
+            if ((is_a ? (idx < A64_T2_ARG_MAX) : (idx < A64_T2_LOC_MAX)) &&
+                (cu->slot_ok & (UINT64_C(1) << sid))) {
                 a64_t2_prepare_push(cu, pos);
                 A64T2VSlot *v = &cu->vs[cu->vs_depth++];
                 memset(v, 0, sizeof(*v));
@@ -5766,9 +5800,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             }
 
             /* Non-pinned slot store: elide old_val refcount check when sound_kt proves old value is non-ref! */
-            uint32_t sid = is_a ? (8u + idx) : idx;
-            int old_nonref = (idx < 8u) && (cu->slot_ok & (1u << sid)) &&
-                             a64_t2_kt_is_nonref(cu->sound_kt[(size_t)pos * 16u + sid]);
+            uint32_t sid = is_a ? (A64_T2_LOC_MAX + idx) : idx;
+            int old_nonref = (is_a ? (idx < A64_T2_ARG_MAX) : (idx < A64_T2_LOC_MAX)) &&
+                             ((cu->slot_ok & (UINT64_C(1) << sid)) != 0) &&
+                             a64_t2_kt_is_nonref(cu->sound_kt[(size_t)pos * A64_T2_SC_MAX + sid]);
             if (old_nonref && cu->vs_depth >= 1u) {
                 A64T2VSlot top = cu->vs[cu->vs_depth - 1u];
                 if (a64_t2_vs_is_i32(&top) || a64_t2_vs_is_f64(&top) ||
@@ -6948,8 +6983,9 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 
                 if (miss_nonobj_lbl >= 0) {
                     tb_bind_label(c, miss_nonobj_lbl);
-                    uint8_t skt =
-                        (recv.sid < 16u) ? cu->sound_kt[(size_t)pos * 16u + recv.sid] : A64_KT_BOT;
+                    uint8_t skt = (recv.sid < A64_T2_SC_MAX)
+                                      ? cu->sound_kt[(size_t)pos * A64_T2_SC_MAX + recv.sid]
+                                      : A64_KT_BOT;
                     a64_t2_emit_materialize_vslot(c, &recv, skt);
                     a64_b_lbl(c, slow_lbl);
                 }
@@ -7541,9 +7577,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     a64_add_ext64(c, A64_X14, A64_X14, A64_X9, 4);
                     a64_b_lbl(c, got_val);
 
+                    int32_t try_ta = tb_new_label(c), got_i32 = tb_new_label(c);
                     tb_bind_label(c, try_obj);
                     a64_cmp_ri(c, 0, A64_X9, JS_CLASS_OBJECT);
-                    a64_b_cond_lbl(c, A64_CC_NE, deopt_lbl);
+                    a64_b_cond_lbl(c, A64_CC_NE, try_ta);
                     a64_ldrb(c, A64_X10, A64_X0, (int64_t)bf->obj_exotic_off);
                     a64_mov_ri32(c, A64_X11, bf->obj_exotic_mask);
                     a64_tst_rr(c, 0, A64_X10, A64_X11);
@@ -7555,6 +7592,73 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     tb_bind_label(c, got_val);
                     a64_ldp_jsval(c, A64_X0, A64_X1, A64_X14, 0);
                     a64_cbnz_lbl(c, 0, A64_X1, deopt_lbl);
+                    a64_b_lbl(c, got_i32);
+
+                    tb_bind_label(c, try_ta);
+                    {
+                        int32_t ta_u8_ok = tb_new_label(c), ta_i8 = tb_new_label(c);
+                        int32_t ta_u16 = tb_new_label(c), ta_i16 = tb_new_label(c);
+                        int32_t ta_i32 = tb_new_label(c), ta_u32 = tb_new_label(c);
+                        a64_sub_ri(c, 0, A64_X10, A64_X9, JS_CLASS_UINT8C_ARRAY);
+                        a64_cmp_ri(c, 0, A64_X10, JS_CLASS_UINT32_ARRAY - JS_CLASS_UINT8C_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_HI, deopt_lbl);
+                        a64_ldr64(c, A64_X10, A64_X0, (int64_t)offsetof(JSObject, u.typed_array));
+                        a64_cbz_lbl(c, 1, A64_X10, deopt_lbl);
+                        a64_ldrb(c, A64_X11, A64_X10, (int64_t)offsetof(JSTypedArray, track_rab));
+                        a64_cbnz_lbl(c, 0, A64_X11, deopt_lbl);
+                        a64_ldr32(c, A64_X11, A64_X0, (int64_t)offsetof(JSObject, u.array.count));
+                        a64_cmp_rr(c, 0, A64_X8, A64_X11);
+                        a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
+                        a64_uxtw(c, A64_X11, A64_X8);
+                        a64_ldr64(c, A64_X10, A64_X0,
+                                  (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+
+                        a64_cmp_ri(c, 0, A64_X9, JS_CLASS_UINT8_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_EQ, ta_u8_ok);
+                        a64_cmp_ri(c, 0, A64_X9, JS_CLASS_UINT8C_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_NE, ta_i8);
+                        tb_bind_label(c, ta_u8_ok);
+                        a64_add_rr(c, 1, A64_X10, A64_X10, A64_X11);
+                        a64_ldrb(c, A64_X0, A64_X10, 0);
+                        a64_b_lbl(c, got_i32);
+
+                        tb_bind_label(c, ta_i8);
+                        a64_cmp_ri(c, 0, A64_X9, JS_CLASS_INT8_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_NE, ta_u16);
+                        a64_add_rr(c, 1, A64_X10, A64_X10, A64_X11);
+                        a64_ldrb(c, A64_X0, A64_X10, 0);
+                        a64_sxtb(c, 0, A64_X0, A64_X0);
+                        a64_b_lbl(c, got_i32);
+
+                        tb_bind_label(c, ta_u16);
+                        a64_cmp_ri(c, 0, A64_X9, JS_CLASS_UINT16_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_NE, ta_i16);
+                        a64_add_ext64(c, A64_X10, A64_X10, A64_X11, 1);
+                        a64_ldrh(c, A64_X0, A64_X10, 0);
+                        a64_b_lbl(c, got_i32);
+
+                        tb_bind_label(c, ta_i16);
+                        a64_cmp_ri(c, 0, A64_X9, JS_CLASS_INT16_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_NE, ta_i32);
+                        a64_add_ext64(c, A64_X10, A64_X10, A64_X11, 1);
+                        a64_ldrh(c, A64_X0, A64_X10, 0);
+                        a64_sxth(c, 0, A64_X0, A64_X0);
+                        a64_b_lbl(c, got_i32);
+
+                        tb_bind_label(c, ta_i32);
+                        a64_cmp_ri(c, 0, A64_X9, JS_CLASS_INT32_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_NE, ta_u32);
+                        a64_add_ext64(c, A64_X10, A64_X10, A64_X11, 2);
+                        a64_ldr32(c, A64_X0, A64_X10, 0);
+                        a64_b_lbl(c, got_i32);
+
+                        tb_bind_label(c, ta_u32);
+                        a64_add_ext64(c, A64_X10, A64_X10, A64_X11, 2);
+                        a64_ldr32(c, A64_X0, A64_X10, 0);
+                        a64_cmp_ri(c, 0, A64_X0, 0);
+                        a64_b_cond_lbl(c, A64_CC_LT, deopt_lbl);
+                    }
+                    tb_bind_label(c, got_i32);
                     a64_t2_release_vslot_reg(cu, &idxv);
                     cu->vs_depth -= 2u;
                     uint8_t dr = a64_t2_alloc_tmp_gpr(cu, pos);
@@ -7884,16 +7988,64 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 
             tb_bind_label(c, ge_u8_lbl);
             {
-                int32_t u8_ok = tb_new_label(c);
+                int32_t u8_ok = tb_new_label(c), ge_i8_s = tb_new_label(c);
+                int32_t ge_u16_s = tb_new_label(c), ge_i16_s = tb_new_label(c);
+                int32_t ge_u32_s = tb_new_label(c), ge_u32_f = tb_new_label(c);
                 a64_cmp_ri(c, 0, A64_X13, JS_CLASS_UINT8_ARRAY);
                 a64_b_cond_lbl(c, A64_CC_EQ, u8_ok);
                 a64_cmp_ri(c, 0, A64_X13, JS_CLASS_UINT8C_ARRAY);
-                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_i8_s);
                 tb_bind_label(c, u8_ok);
                 a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
                 a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
                 a64_ldrb(c, A64_X0, A64_X10, 0);
                 a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_i8_s);
+                a64_cmp_ri(c, 0, A64_X13, JS_CLASS_INT8_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_u16_s);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
+                a64_ldrb(c, A64_X0, A64_X10, 0);
+                a64_sxtb(c, 0, A64_X0, A64_X0);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_u16_s);
+                a64_cmp_ri(c, 0, A64_X13, JS_CLASS_UINT16_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_i16_s);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 1);
+                a64_ldrh(c, A64_X0, A64_X10, 0);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_i16_s);
+                a64_cmp_ri(c, 0, A64_X13, JS_CLASS_INT16_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, ge_u32_s);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 1);
+                a64_ldrh(c, A64_X0, A64_X10, 0);
+                a64_sxth(c, 0, A64_X0, A64_X0);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+
+                tb_bind_label(c, ge_u32_s);
+                a64_cmp_ri(c, 0, A64_X13, JS_CLASS_UINT32_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 2);
+                a64_ldr32(c, A64_X0, A64_X10, 0);
+                a64_cmp_ri(c, 0, A64_X0, 0);
+                a64_b_cond_lbl(c, A64_CC_LT, ge_u32_f);
+                a64_movz(c, 1, A64_X1, 0, 0);
+                a64_b_lbl(c, ge_commit_lbl);
+                tb_bind_label(c, ge_u32_f);
+                a64_uxtw(c, A64_X0, A64_X0);
+                a64_scvtf_dx64(c, A64_D0, A64_X0);
+                a64_fmov_xd(c, A64_X0, A64_D0);
+                a64_mov_ri64(c, A64_X1, JS_TAG_FLOAT64);
             }
 
             tb_bind_label(c, ge_commit_lbl);
@@ -8425,7 +8577,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             }
             if (!cic) {
                 if (!jrt->call_ic_pool)
-                    jrt->call_ic_pool = calloc(TJIT_CALL_IC_POOL_MAX, sizeof(TJitCallICSite));
+                    jrt->call_ic_pool =
+                        tjit_vm_zalloc((size_t)TJIT_CALL_IC_POOL_MAX * sizeof(TJitCallICSite));
                 if (jrt->call_ic_pool && jrt->call_ic_pool_next < TJIT_CALL_IC_POOL_MAX &&
                     cu->jc->call_ic_cnt < 65535u) {
                     uint32_t idx = jrt->call_ic_pool_next++;
@@ -8495,7 +8648,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             }
             if (!cic) {
                 if (!jrt->call_ic_pool)
-                    jrt->call_ic_pool = calloc(TJIT_CALL_IC_POOL_MAX, sizeof(TJitCallICSite));
+                    jrt->call_ic_pool =
+                        tjit_vm_zalloc((size_t)TJIT_CALL_IC_POOL_MAX * sizeof(TJitCallICSite));
                 if (jrt->call_ic_pool && jrt->call_ic_pool_next < TJIT_CALL_IC_POOL_MAX &&
                     cu->jc->call_ic_cnt < 65535u) {
                     uint32_t idx = jrt->call_ic_pool_next++;
@@ -8556,7 +8710,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             }
             if (!cc) {
                 if (!jrt->ctor_pool)
-                    jrt->ctor_pool = calloc(32768, sizeof(TJitCtorCache));
+                    jrt->ctor_pool = tjit_vm_zalloc(32768u * sizeof(TJitCtorCache));
                 if (jrt->ctor_pool && jrt->ctor_pool_next < 32768u &&
                     cu->jc->ctor_ic_cnt < 65535u) {
                     uint32_t cidx = jrt->ctor_pool_next++;
@@ -9174,7 +9328,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 #ifdef QJS_PROPERTY_IC
                 if (ctx == b->realm) {
                     if (!jrt->gcell_pool)
-                        jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                        jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
                     if (jrt->gcell_pool && jrt->gcell_pool_next < 32768u)
                         gc = &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
                 }
@@ -9212,7 +9366,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 #ifdef QJS_PROPERTY_IC
                 if (op == OP_put_var && ctx == b->realm) {
                     if (!jrt->gcell_pool)
-                        jrt->gcell_pool = calloc(32768, sizeof(TJitGlobalCell));
+                        jrt->gcell_pool = tjit_vm_zalloc(32768u * sizeof(TJitGlobalCell));
                     if (jrt->gcell_pool && jrt->gcell_pool_next < 32768u)
                         gc = &((TJitGlobalCell *)jrt->gcell_pool)[jrt->gcell_pool_next++];
                 }
@@ -10163,9 +10317,10 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         if (s.kind == A64_T2_COLD_SPEC_DEOPT) {
             /* 1) Materialize any live VStack items onto [X21] BEFORE overwriting var_buf */
             for (uint8_t k = 0; k < s.vs_cnt; k++) {
-                uint8_t skt = (s.vs_snap[k].sid < 16u)
-                                  ? cu->sound_kt[(size_t)s.pc_off * 16u + s.vs_snap[k].sid]
-                                  : A64_KT_BOT;
+                uint8_t skt =
+                    (s.vs_snap[k].sid < A64_T2_SC_MAX)
+                        ? cu->sound_kt[(size_t)s.pc_off * A64_T2_SC_MAX + s.vs_snap[k].sid]
+                        : A64_KT_BOT;
                 a64_t2_emit_materialize_vslot(c, &s.vs_snap[k], skt);
             }
             /* 2) Flush dirty loop-carried registers into var_buf/arg_buf */
@@ -10539,7 +10694,7 @@ static TJitCode *tjit_a64_compile_tier2(JSContext *ctx, JSFunctionBytecode *b,
     TJitRuntime *jrt = rt->tjit_rt;
     if (!jrt || !jrt->enabled || b->func_kind != JS_FUNC_NORMAL)
         return NULL;
-    if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 4096)
+    if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 4608)
         return NULL;
 
     uint8_t *hstub = tjit_a64_ensure_helper_stub(jrt);
@@ -10566,7 +10721,7 @@ static TJitCode *tjit_a64_compile_tier2(JSContext *ctx, JSFunctionBytecode *b,
     cu.boundaries = (uint8_t *)calloc((bc_len + 7u) / 8u + 1u, 1);
     cu.backedge_tgts = (uint8_t *)calloc((bc_len + 7u) / 8u + 1u, 1);
     cu.sp_h = (int16_t *)malloc(bc_len * sizeof(int16_t));
-    cu.sound_kt = (uint8_t *)calloc((size_t)bc_len * 16u, 1);
+    cu.sound_kt = (uint8_t *)calloc((size_t)bc_len * A64_T2_SC_MAX, 1);
     if (!cu.pc_labels || !cu.boundaries || !cu.backedge_tgts || !cu.sp_h || !cu.sound_kt) {
         a64_t2_cleanup(&cu, 1);
         return NULL;

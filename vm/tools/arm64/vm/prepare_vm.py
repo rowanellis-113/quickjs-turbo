@@ -2044,12 +2044,6 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
             receipt["fast_vm"]["generated_sha256"] = nd_sha
             put(out / "FAST-VM.json", json.dumps(receipt["fast_vm"], indent=2) + "\n")
     put(out / "VM.json", json.dumps(receipt, indent=2) + "\n")
-    tlr_patch = source / "src/talaria/vm-bridge/patch_native_zf.py"
-    if tlr_patch.exists():
-        subprocess.run(
-            [sys.executable, "-B", str(tlr_patch), "--backend", "arm64", "--native-dir", str(out)],
-            check=True,
-        )
     print(
         "AARCH64_REGISTER_TIER_GENERATED",
         len(HOT),
