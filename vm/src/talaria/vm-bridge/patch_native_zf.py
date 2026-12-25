@@ -145,23 +145,39 @@ static TLR_NOINLINE TLR_UNUSED JSValue tlr_invoke_bytecode_kernel_val(JSContext 
                 "uint8_t wjit_state : 2; uint8_t tlr_has_kernel : 1; uint8_t tlr_has_meta : 1;",
                 "JSFunctionBytecode wasm32 0-byte bitfields",
             )
-        else:
+            use_fk_byte = False
+        elif backend == "portable":
             src = replace_once(
                 src,
                 "    uint8_t backtrace_barrier : 1; /* stop backtrace on this function */",
                 "    uint8_t backtrace_barrier : 1; /* stop backtrace on this function */\n    uint8_t tlr_has_kernel : 1; uint8_t tlr_has_meta : 1;",
-                "JSFunctionBytecode 144B 0-byte bitfields",
+                "JSFunctionBytecode 144B portable bitfields",
             )
+            use_fk_byte = False
+        else:
+            # Native TVM without TJIT: bits 4..6 of byte 17 belong to JS_FrameLeafGuard
+            # (masked with 0x8F = 143 in leaf-entry.py); place tlr_has_meta in bit 7
+            # and track kernel binding in FRAME_KIND(b) (byte 23 == 0x40u).
+            src = replace_once(
+                src,
+                "    uint8_t backtrace_barrier : 1; /* stop backtrace on this function */",
+                "    uint8_t backtrace_barrier : 1; /* stop backtrace on this function */\n    uint8_t _qjs_leaf_tag_reserved : 3; uint8_t tlr_has_meta : 1;",
+                "JSFunctionBytecode 144B native non-tjit bitfields",
+            )
+            use_fk_byte = True
+        if use_fk_byte:
+            kern_pred_hdr = (
+                "#define QJS_TALARIA_FK_KERNEL 1\n"
+                "#define TLR_FRAME_KIND_BYTE(b) (((unsigned char *)(b))[offsetof(JSFunctionBytecode, byte_code_buf) - 1])\n"
+                "#define tlr_bc_has_kernel(b) (unlikely(TLR_FRAME_KIND_BYTE(b) == 0x40u))\n"
+            )
+        else:
+            kern_pred_hdr = "#define tlr_bc_has_kernel(b) (unlikely((b)->tlr_has_kernel != 0))\n"
         non_tjit_hdr = (
             "struct QJSLazyFuncState *lazy_state; } JSFunctionBytecode;\n"
             "#define tlr_bc_has_meta_fast(b) (unlikely((b)->tlr_has_meta != 0))\n"
             "static uint16_t tlr_bc_fast_kid(const JSFunctionBytecode *b);\n"
-            "static void tlr_meta_erase(JSFunctionBytecode *b);\n"
-            "#ifdef FRAME_KIND\n"
-            "# define tlr_bc_has_kernel(b) (FRAME_KIND(b) == 0x40u)\n"
-            "#else\n"
-            "# define tlr_bc_has_kernel(b) (unlikely((b)->tlr_has_kernel != 0))\n"
-            "#endif\n" + common_decls
+            "static void tlr_meta_erase(JSFunctionBytecode *b);\n" + kern_pred_hdr + common_decls
         )
         src = replace_once(
             src,
@@ -321,7 +337,10 @@ static TlrBcMetaEntry *tlr_meta_find_locked(const JSFunctionBytecode *b) { if (!
     tomb->bc = b; b->tlr_has_meta = 1; g_tlr_meta_live++;
     return tomb; }
 static void tlr_meta_erase(JSFunctionBytecode *b) {
-    b->tlr_has_kernel = 0; b->tlr_has_meta = 0;
+#ifndef QJS_TALARIA_FK_KERNEL
+    b->tlr_has_kernel = 0;
+#endif
+    b->tlr_has_meta = 0;
     tlr_spin_lock(&g_tlr_meta_lock);
     TlrBcMetaEntry *e = tlr_meta_find_locked(b); if (e) {
         memset(e, 0, sizeof(*e)); e->bc = (const JSFunctionBytecode *)(uintptr_t)1;
@@ -330,7 +349,11 @@ static void tlr_meta_erase(JSFunctionBytecode *b) {
         tlr_atomic_inc_u64(&g_tlr_meta_epoch); }
     tlr_spin_unlock(&g_tlr_meta_lock); }
 static uint16_t tlr_bc_fast_kid(const JSFunctionBytecode *b) {
+#ifdef QJS_TALARIA_FK_KERNEL
+    if (likely(TLR_FRAME_KIND_BYTE(b) != 0x40u)) return 0;
+#else
     if (likely(!b->tlr_has_kernel)) return 0;
+#endif
     uint32_t sl = tlr_tls_kid_idx(b);
     uint64_t ep = tlr_atomic_load_u64(&g_tlr_meta_epoch);
     TlrTlsKidSlot *cs = &g_tlr_tls_kids[sl];
@@ -681,7 +704,9 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
     if (b->tjit_hotness != UINT32_MAX && b->tjit_hotness < 64u) b->tjit_hotness = 64u;
 #else
     (void)ctx; uint8_t orig_fk = 0;
+#ifndef QJS_TALARIA_FK_KERNEL
     b->tlr_has_kernel = 0;
+#endif
     tlr_spin_lock(&g_tlr_meta_lock); TlrBcMetaEntry *e = tlr_meta_find_locked(b);
     if (e) {
         orig_fk = e->orig_fk; e->kernel_id = 0; e->wire_meta = 0; e->deopt_cnt = 0; e->orig_fk = 0; tlr_atomic_inc_u64(&g_tlr_meta_epoch);
@@ -699,7 +724,9 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
     b->tlr_kernel_id = 0; b->tlr_deopt_cnt = (uint8_t)(tagged & 0xFFu);
     b->tlr_orig_fk = (uint8_t)((tagged >> 8) & 0xFFu);
 #else
+#ifndef QJS_TALARIA_FK_KERNEL
     b->tlr_has_kernel = 0;
+#endif
     tlr_spin_lock(&g_tlr_meta_lock); TlrBcMetaEntry *e = tlr_meta_upsert_locked(b);
     if (e) {
         e->kernel_id = 0; e->wire_meta = tagged; tlr_atomic_inc_u64(&g_tlr_meta_epoch);
@@ -765,7 +792,9 @@ TLR_HIDDEN int JS_TalariaDefaultArrayIterOk(JSContext *ctx) { return (ctx && ctx
     if (!e) { tlr_spin_unlock(&g_tlr_meta_lock); return; }
     if (e->kernel_id != 0) orig_fk = e->orig_fk;
     e->kernel_id = kid1; e->wire_meta = 0; e->deopt_cnt = 0; e->orig_fk = orig_fk;
+#ifndef QJS_TALARIA_FK_KERNEL
     b->tlr_has_kernel = 1;
+#endif
     tlr_atomic_inc_u64(&g_tlr_meta_epoch); tlr_spin_unlock(&g_tlr_meta_lock);
 #ifdef FRAME_KIND
     FRAME_KIND(b) = 0x40u;
@@ -988,6 +1017,16 @@ def patch_vm_s(vm_s_path: Path, has_tjit: bool) -> None:
             f"cmp WORD PTR [rdx+18], 13\njne interp_host_call\nmov r9, QWORD PTR [rdx+48]\n{chk_clean}\nmovzx eax, BYTE PTR [r9+23]\ntest al, 1\njz linux_forward_original_host",
             "vm.S interp_meta_prepare_call non-tjit",
         )
+    elif (
+        "cmp WORD PTR [rdx+18], 13\njne interp_host_call\nmov r9, QWORD PTR [rdx+48]\nmovzx eax, BYTE PTR [r9+23]\nand eax, 21"
+        in src
+    ):
+        src = replace_once(
+            src,
+            "cmp WORD PTR [rdx+18], 13\njne interp_host_call\nmov r9, QWORD PTR [rdx+48]\nmovzx eax, BYTE PTR [r9+23]\nand eax, 21",
+            f"cmp WORD PTR [rdx+18], 13\njne interp_host_call\nmov r9, QWORD PTR [rdx+48]\n{chk_clean}\nmovzx eax, BYTE PTR [r9+23]\nand eax, 21",
+            "vm.S interp_meta_prepare_call non-tjit leaf",
+        )
 
     def make_tramp(lbl_pfx: str, rel_lbl: str, exc_lbl: str, tail_lbl: str) -> str:
         return (
@@ -1028,6 +1067,16 @@ def patch_vm_s(vm_s_path: Path, has_tjit: bool) -> None:
             "cmp WORD PTR [rdx+18], 13\njne dirty_interp_host_call\nmov r9, QWORD PTR [rdx+48]\nmovzx eax, BYTE PTR [r9+23]\ntest al, 1\njz dirty_linux_forward_original_host",
             f"cmp WORD PTR [rdx+18], 13\njne dirty_interp_host_call\nmov r9, QWORD PTR [rdx+48]\n{chk_dirty}\nmovzx eax, BYTE PTR [r9+23]\ntest al, 1\njz dirty_linux_forward_original_host",
             "vm.S dirty_interp_meta_prepare_call non-tjit",
+        )
+    elif (
+        "cmp WORD PTR [rdx+18], 13\njne dirty_interp_host_call\nmov r9, QWORD PTR [rdx+48]\nmovzx eax, BYTE PTR [r9+23]\nand eax, 21"
+        in src
+    ):
+        src = replace_once(
+            src,
+            "cmp WORD PTR [rdx+18], 13\njne dirty_interp_host_call\nmov r9, QWORD PTR [rdx+48]\nmovzx eax, BYTE PTR [r9+23]\nand eax, 21",
+            f"cmp WORD PTR [rdx+18], 13\njne dirty_interp_host_call\nmov r9, QWORD PTR [rdx+48]\n{chk_dirty}\nmovzx eax, BYTE PTR [r9+23]\nand eax, 21",
+            "vm.S dirty_interp_meta_prepare_call non-tjit leaf",
         )
     src = replace_once(
         src,

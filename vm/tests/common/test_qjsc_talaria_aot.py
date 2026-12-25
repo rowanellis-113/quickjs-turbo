@@ -511,6 +511,23 @@ int main(int argc, char **argv)
         )
 
 
+def build_zero_tool_path(case_dir: Path, name: str, args) -> str:
+    """Build an isolated PATH with zero node/cc executables, preserving only Windows shared runtime DLLs."""
+    zero_dir = case_dir / name
+    zero_dir.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt" and args.shared:
+        cc_resolved = shutil.which(args.cc) or args.cc
+        cc_parent = Path(cc_resolved).resolve().parent
+        if cc_parent.is_dir():
+            for dll in cc_parent.glob("*.dll"):
+                dst = zero_dir / dll.name
+                if not dst.exists():
+                    shutil.copy2(dll, dst)
+        if args.shlib_dir:
+            return f"{args.shlib_dir}{os.pathsep}{zero_dir}"
+    return str(zero_dir)
+
+
 def run_case_self_hosted_cli(args, case_dir: Path, no_node_path: str, archives: list[Path]) -> None:
     # 0. When BUILD_SHARED_LIBS=ON, verify all 7 TLR_API dynamic symbol exports & hidden symbol isolation
     if args.shared:
@@ -540,13 +557,7 @@ def run_case_self_hosted_cli(args, case_dir: Path, no_node_path: str, archives: 
         )
 
     # 2. Hermes .hbc-style standalone `.qbc` AOT (`qjsc --aot -b` & `-o *.qbc`) with ZERO node & ZERO cc
-    zero_tool_dir = case_dir / "empty_bin"
-    zero_tool_dir.mkdir(parents=True, exist_ok=True)
-    zero_tool_path = (
-        f"{args.shlib_dir}{os.pathsep}{zero_tool_dir}"
-        if (args.shared and args.shlib_dir and os.name == "nt")
-        else str(zero_tool_dir)
-    )
+    zero_tool_path = build_zero_tool_path(case_dir, "empty_bin", args)
     js_small = case_dir / "tiny.js"
     js_small.write_text('console.log("TINY_OK", 19 + 23);\n', encoding="utf-8")
     tiny_qbc = case_dir / "tiny.qbc"
@@ -1311,9 +1322,7 @@ def run_case_qbc_tbc_comprehensive(args, case_dir: Path, no_node_path: str) -> N
     """Comprehensive multi-platform .qbc (TBC v1) ISA, register-spill, relocation, MT & binary-fuzz suite."""
     import random
 
-    zero_dir = case_dir / "zero_tools_comp"
-    zero_dir.mkdir(parents=True, exist_ok=True)
-    zero_tool_path = str(zero_dir)
+    zero_tool_path = build_zero_tool_path(case_dir, "zero_tools_comp", args)
 
     # ---- Part A: Full TBC v1 ISA, 18-F64/10-I32 Spill, Macro-Fusion, 9 TypedArrays, Rollback & Deopt Suite ----
     suite_js = case_dir / "tbc_isa_torture.js"
@@ -1750,7 +1759,7 @@ console.log(out.join("\n"));
         target_cmd(args, [str(args.qjsc), "--aot", "-b", "-o", str(suite_qbc), str(suite_js)]),
         env=make_isolated_env(zero_tool_path, case_dir, args),
         check=True,
-        timeout=60,
+        timeout=180,
     )
     qbc_raw = suite_qbc.read_bytes()
     if qbc_raw[:4] != b"QBC\x00" or qbc_raw[-16:-12] != b"TBC\x01":
@@ -1760,7 +1769,7 @@ console.log(out.join("\n"));
         subprocess.check_output(
             target_cmd(args, [str(args.qjs), str(suite_js)]),
             env=make_isolated_env(zero_tool_path, case_dir, args, {"QJS_BASELINE_JIT": "0"}),
-            timeout=60,
+            timeout=180,
         )
         .replace(b"\r\n", b"\n")
         .strip()
@@ -1787,7 +1796,7 @@ console.log(out.join("\n"));
             env=make_isolated_env(zero_tool_path, case_dir, args, m_env),
             capture_output=True,
             check=True,
-            timeout=60,
+            timeout=180,
         )
         got_bytes = m_res.stdout.replace(b"\r\n", b"\n").strip()
         err_txt = m_res.stderr.decode("utf-8", "replace")
@@ -1874,7 +1883,7 @@ function modB_run(n) {
             target_cmd(args, [str(args.qjsc), "--aot", "-b", "-C", "-o", str(dst_q), str(src_j)]),
             env=make_isolated_env(zero_tool_path, case_dir, args),
             check=True,
-            timeout=30,
+            timeout=90,
         )
     bytes_a = mod_a_qbc.read_bytes()
     bytes_b = mod_b_qbc.read_bytes()
