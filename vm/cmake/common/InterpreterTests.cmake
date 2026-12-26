@@ -1031,6 +1031,8 @@ if(QJS_HYBRID_GC
         list(GET _qjs_hgc_parts 2 hybrid_expected_mode)
         set(_qjs_hgc_regex
             "HYBRID_GC_AB_TORTURE_OK[\\s\\S]*HYBRID_GC \\{\"mode\":${hybrid_expected_mode},")
+        set(_qjs_hgc_ctest_regex
+            "HYBRID_GC_AB_TORTURE_OK.*HYBRID_GC \\{\"mode\":${hybrid_expected_mode},")
         if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND CMAKE_CROSSCOMPILING_EMULATOR)
             set(_qjs_hgc_wasi_env --env QJS_HYBRID_GC_REPORT=1)
             if(hybrid_env)
@@ -1055,8 +1057,8 @@ if(QJS_HYBRID_GC
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
                 set_tests_properties(
                     interpreter-hybrid-gc-${hybrid_mode}
-                    PROPERTIES PASS_REGULAR_EXPRESSION "${_qjs_hgc_regex}" FAIL_REGULAR_EXPRESSION
-                               "Error:|Assertion failed")
+                    PROPERTIES PASS_REGULAR_EXPRESSION "${_qjs_hgc_ctest_regex}"
+                               FAIL_REGULAR_EXPRESSION "Error:|Assertion failed")
             endif()
         else()
             if(Python3_EXECUTABLE)
@@ -1074,8 +1076,8 @@ if(QJS_HYBRID_GC
                                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
                 set_tests_properties(
                     interpreter-hybrid-gc-${hybrid_mode}
-                    PROPERTIES PASS_REGULAR_EXPRESSION "${_qjs_hgc_regex}" FAIL_REGULAR_EXPRESSION
-                               "Error:|Assertion failed")
+                    PROPERTIES PASS_REGULAR_EXPRESSION "${_qjs_hgc_ctest_regex}"
+                               FAIL_REGULAR_EXPRESSION "Error:|Assertion failed")
             endif()
             if(hybrid_env)
                 set_tests_properties(interpreter-hybrid-gc-${hybrid_mode}

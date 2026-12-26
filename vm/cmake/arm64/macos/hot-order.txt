@@ -47,6 +47,7 @@ _JS_FastDefineArrayElStrObj
 _JS_FastRest
 _JS_FastAppend
 _JS_FastApply
+_JS_FastNullProto
 
 # Hot __TEXT,__text cluster (allocators, GC, objects, property IC, RegExp, strings, legacy interp)
 _JS_NewObjectFromShape
@@ -61,10 +62,10 @@ _js_create_from_ctor
 _js_property_ic_get
 _js_ic_evict_group
 _JS_GetPropertyInternal
-_JS_SetPropertyInternal
+_JS_SetPropertyInternal2
 _js_map_find_record_hash
 _lre_exec_backtrack8
-_lre_exec_backtrack16
+_lre_exec_backtrack
 _lre_exec_registers
 _lre_exec
 _js_regexp_exec

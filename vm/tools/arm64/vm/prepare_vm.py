@@ -942,6 +942,7 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
     if has_tjit:
         names += [
             ("OFF_JSRuntime_tjit_rt", "offsetof(JSRuntime,tjit_rt)"),
+            ("OFF_JSRuntime_interrupt_handler", "offsetof(JSRuntime,interrupt_handler)"),
             ("OFF_JSFunctionBytecode_tjit_code", "offsetof(JSFunctionBytecode,tjit_code)"),
             ("OFF_JSFunctionBytecode_tjit_hotness", "offsetof(JSFunctionBytecode,tjit_hotness)"),
             ("OFF_TJitRuntime_threshold", "offsetof(TJitRuntime,threshold)"),
@@ -1547,7 +1548,6 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             "        JSValue _tjr;\n"
             "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,new_target,argc,argv,flags,&_tjr)))\n"
             "            return _tjr;\n"
-            "        return JS_LegacyCallInternal(ctx,func_obj,this_obj,new_target,argc,argv,flags);\n"
             "    }\n" + ci_old,
             1,
         )
@@ -1557,8 +1557,11 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             ci_disp,
             "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+            "        if (!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
             "            _hb->tjit_hotness++;\n"
+            "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
+            "                _hb->realm->interrupt_counter = 1531;\n"
+            "        }\n"
             "    }\n" + ci_disp,
             1,
         )
@@ -1578,7 +1581,6 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             + "        JSValue _tjr;\n"
             + "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV,&_tjr)))\n"
             + "            return _tjr;\n"
-            + "        return JS_LegacyCall(ctx,func_obj,this_obj,argc,argv);\n"
             + "    }\n",
             1,
         )
@@ -1588,8 +1590,11 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             jc_old,
             "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (_hb->func_kind==JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+            "        if (_hb->func_kind==JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
             "            _hb->tjit_hotness++;\n"
+            "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
+            "                _hb->realm->interrupt_counter = 1531;\n"
+            "        }\n"
             "    }\n" + jc_old,
             1,
         )
@@ -2048,6 +2053,15 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
                 f"    b .L{pfx}slow\n"
                 f".L{pfx}tjit_store_hot:\n"
                 f"    str w12, [x7, #ARM_OFF_JSFunctionBytecode_tjit_hotness]\n"
+                f"    ldr x12, [x19, #ARM_OFF_JSFrameRegisterState_rt]\n"
+                f"    ldr x12, [x12, #ARM_OFF_JSRuntime_interrupt_handler]\n"
+                f"    cbnz x12, .L{pfx}tjit_call_skip\n"
+                f"    ldr x12, [x7, #ARM_OFF_JSFunctionBytecode_realm]\n"
+                f"    ldr w13, [x12, #ARM_OFF_JSContext_interrupt_counter]\n"
+                f"    cmp w13, #1531\n"
+                f"    b.le .L{pfx}tjit_call_skip\n"
+                f"    mov w13, #1531\n"
+                f"    str w13, [x12, #ARM_OFF_JSContext_interrupt_counter]\n"
                 f".L{pfx}tjit_call_skip:"
             )
             nd_txt = nd_txt.replace(anc, hook, 1)

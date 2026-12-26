@@ -3075,6 +3075,7 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 a64_ldr64(c, A64_X10, A64_TJIT_CTX, (int64_t)offsetof(JSContext, class_proto));
                 a64_add_ext64(c, A64_X10, A64_X10, A64_X5, 4);
                 a64_ldr64(c, A64_X10, A64_X10, 0);
+                a64_cbz_lbl(c, 1, A64_X10, slow_lbl);
                 a64_ldr64(c, A64_X11, A64_X9, (int64_t)offsetof(JSShape, proto));
                 a64_cmp_rr(c, 1, A64_X10, A64_X11);
                 a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);

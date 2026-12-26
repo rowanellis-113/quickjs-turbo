@@ -1,9 +1,11 @@
 # macOS ARM64 native test matrix (Mach-O binary/unwind policy + core ARM64 functional checks).
 find_package(Threads REQUIRED)
 
-add_test(NAME macos-arm64-macho-policy
-         COMMAND "${Python3_EXECUTABLE}" -B
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_macho_arm64.py")
+if(Python3_EXECUTABLE)
+    add_test(NAME macos-arm64-macho-policy
+             COMMAND "${Python3_EXECUTABLE}" -B
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_macho_arm64.py")
+endif()
 
 add_executable(macos-arm64-cvm-unwind
                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_macos_cvm_unwind.c")

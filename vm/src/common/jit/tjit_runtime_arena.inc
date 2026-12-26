@@ -1022,12 +1022,15 @@ static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
         }
 #elif defined(__APPLE__)
         if (ch->rx_end > 0) {
-            (void)mprotect(ch->base, ch->rx_end, PROT_NONE);
+            /* XNU vm_map_reusable_pages requires VM_PROT_WRITE; transition RX -> RW ->
+             * MADV_FREE_REUSABLE -> PROT_NONE so there is never a W+X window and EINVAL is avoided. */
+            (void)mprotect(ch->base, ch->rx_end, PROT_READ | PROT_WRITE);
 #ifdef MADV_FREE_REUSABLE
             (void)madvise(ch->base, ch->rx_end, MADV_FREE_REUSABLE);
 #else
             (void)madvise(ch->base, ch->rx_end, MADV_FREE);
 #endif
+            (void)mprotect(ch->base, ch->rx_end, PROT_NONE);
         }
 #else
         if (ch->rx_end > 0) {

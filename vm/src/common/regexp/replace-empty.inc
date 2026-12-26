@@ -65,7 +65,8 @@ typedef struct js_regexp_empty_proto_cache {
 #include QJS_UNIFIED_TLS_HEADER
 QJS_UNIFIED_TLS_ASSERT_SLOT(js_regexp_empty_proto_cache_t, 1, REGEXP_EMPTY_CACHE,
                             "unified TLS regexp_empty_cache layout");
-static inline js_regexp_empty_proto_cache_t *js_regexp_empty_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) js_regexp_empty_proto_cache_t *
+js_regexp_empty_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_EMPTY_CACHE, js_regexp_empty_proto_cache_t);
 }

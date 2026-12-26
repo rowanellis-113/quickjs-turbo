@@ -8662,6 +8662,110 @@ static int test_u82_typedarray_len_put_and_closure_cmp_parity(void)
     return 0;
 }
 
+static JSValue u83_set_u8_class_proto(JSContext *ctx, JSValueConst this_val, int argc,
+                                      JSValueConst *argv)
+{
+    (void)this_val;
+    if (argc < 2)
+        return JS_UNDEFINED;
+    JSClassID cid = JS_GetClassID(argv[0]);
+    JS_SetClassProto(ctx, cid, JS_DupValue(ctx, argv[1]));
+    return JS_UNDEFINED;
+}
+
+static int test_u83_set_class_proto_ta_len_and_audit_parity(void)
+{
+    static const char src[] =
+        "(() => {\n"
+        "  /* 1. P1-1 + P3-3: JS_SetClassProto must invalidate TypedArray .length IC & null-proto guard */\n"
+        "  function leafLen(a) { return a.length; }\n"
+        "  function inlinedLen(a) { return leafLen(a); }\n"
+        "  function loopLen(a) { let s = 0; for (let i = 0; i < 4; i++) s += a.length; return s; }\n"
+        "  const baseTa = new Uint8Array(12);\n"
+        "  let warm = 0;\n"
+        "  for (let i = 0; i < 60; i++) warm += leafLen(baseTa) + inlinedLen(baseTa) + loopLen(baseTa);\n"
+        "  const customProto = { length: 777 };\n"
+        "  setU8ClassProto(baseTa, customProto);\n"
+        "  const taCustom = new Uint8Array(12);\n"
+        "  Object.setPrototypeOf(taCustom, customProto);\n"
+        "  const rCustom = [leafLen(taCustom), inlinedLen(taCustom), loopLen(taCustom)].join(',');\n"
+        "  setU8ClassProto(baseTa, null);\n"
+        "  const taNull = new Uint8Array(12);\n"
+        "  Object.setPrototypeOf(taNull, null);\n"
+        "  const rNull = [String(leafLen(taNull)), String(inlinedLen(taNull)), String(loopLen(taNull))].join(',');\n"
+        "  /* 2. P1-2: No-loop arguments functions past 16+ calls */\n"
+        "  function noLoopArgs() { return arguments.length + (arguments[0] | 0) + (arguments[1] | 0); }\n"
+        "  let aSum = 0;\n"
+        "  for (let i = 0; i < 80; i++) aSum += noLoopArgs(i, i + 1, 9);\n"
+        "  /* 3. P2-3: Latin-1 0x80..0xFF NEON dual-table RegExp + IMM_I32*IMM_I32 (-0 edge) */\n"
+        "  const latin = 'aaaa\\u00e9\\u00f1\\u00fc\\u00dfbbbb\\u00c0\\u00ffcccc'.repeat(8);\n"
+        "  const m1 = latin.match(/[\\u00e0-\\u00ff]+/g);\n"
+        "  const m2 = latin.match(/[^a-z\\u00e0-\\u00ff]+/g);\n"
+        "  function immMulCheck(n) {\n"
+        "    let s = 0;\n"
+        "    for (let i = 0; i < n; i++) s += (7 * 9) + (-3 * 4);\n"
+        "    const negZero = 0 * -1;\n"
+        "    return s + ':' + Object.is(negZero, -0) + ':' + Object.is(-1 * 0, -0);\n"
+        "  }\n"
+        "  return [warm, rCustom, rNull, aSum, m1 ? m1.length : -1, m2 ? m2.length : -1, immMulCheck(40)].join('|');\n"
+        "})()";
+    char ref_buf[256] = {0};
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32] = {0};
+        int had_prev = (prev_jit != NULL);
+        if (had_prev)
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue g = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, g, "setU8ClassProto",
+                          JS_NewCFunction(ctx, u83_set_u8_class_proto, "setU8ClassProto", 2));
+        JS_FreeValue(ctx, g);
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u83>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+                if (!strstr(ref_buf, "|777,777,3108|undefined,undefined,NaN|")) {
+                    fprintf(stderr, "U83 unexpected tier0 baseline: '%s'\n", ref_buf);
+                    bad = 1;
+                }
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U83 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -8823,6 +8927,9 @@ int main(void)
     if (test_u82_typedarray_len_put_and_closure_cmp_parity() != 0)
         return 1;
     printf("U82 9-TypedArray .length/put/get, closure-cmp NaN & F64 stencil parity: PASS\n");
+    if (test_u83_set_class_proto_ta_len_and_audit_parity() != 0)
+        return 1;
+    printf("U83 JS_SetClassProto TA.len + no-loop args + NEON Latin1 + IMM mul parity: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");

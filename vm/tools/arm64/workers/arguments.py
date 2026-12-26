@@ -123,7 +123,11 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
         has_tjit = "JSRuntime.tjit_rt" in layout["offsets"]
         tjit_arg_bump = (
             "        JSFunctionBytecode *_ab=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (unlikely(ctx->rt->tjit_rt!=NULL) && !_ab->tjit_code && _ab->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n"
+            "        if (unlikely(ctx->rt->tjit_rt!=NULL) && !_ab->tjit_code && _ab->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+            "            _ab->tjit_hotness++;\n"
+            "            if (!ctx->rt->interrupt_handler && _ab->realm->interrupt_counter > 1531)\n"
+            "                _ab->realm->interrupt_counter = 1531;\n"
+            "        }\n"
             if has_tjit
             else ""
         )

@@ -10,7 +10,7 @@ struct JSFrameSharedAnchor;
 
 typedef struct QJSMacosX86TlsSlot {
     _Atomic(uintptr_t) tsd;
-    void *ptr;
+    _Atomic(void *) ptr;
 } QJSMacosX86TlsSlot;
 
 #define QJS_MACOS_X86_TLS_CACHE_SLOTS 4u
@@ -19,26 +19,26 @@ extern QJSMacosX86TlsSlot qjs_macos_x86_tls_slots[QJS_MACOS_X86_TLS_CACHE_SLOTS]
 extern void *qjs_macos_x86_get_tls_slow(uintptr_t tsd)
     __attribute__((visibility("hidden"), noinline));
 
-static inline uintptr_t qjs_macos_x86_read_tsd(void)
+static inline __attribute__((always_inline)) uintptr_t qjs_macos_x86_read_tsd(void)
 {
     uintptr_t tsd;
     __asm__("movq %%gs:0, %0" : "=r"(tsd));
     return tsd;
 }
 
-static inline void *qjs_macos_x86_tls_base_inline(void)
+static inline __attribute__((always_inline)) void *qjs_macos_x86_tls_base_inline(void)
 {
     uintptr_t tsd = qjs_macos_x86_read_tsd();
     if (__builtin_expect(
             atomic_load_explicit(&qjs_macos_x86_tls_slots[0].tsd, memory_order_acquire) == tsd, 1))
-        return qjs_macos_x86_tls_slots[0].ptr;
+        return atomic_load_explicit(&qjs_macos_x86_tls_slots[0].ptr, memory_order_relaxed);
     if (__builtin_expect(
             atomic_load_explicit(&qjs_macos_x86_tls_slots[1].tsd, memory_order_acquire) == tsd, 1))
-        return qjs_macos_x86_tls_slots[1].ptr;
+        return atomic_load_explicit(&qjs_macos_x86_tls_slots[1].ptr, memory_order_relaxed);
     if (atomic_load_explicit(&qjs_macos_x86_tls_slots[2].tsd, memory_order_acquire) == tsd)
-        return qjs_macos_x86_tls_slots[2].ptr;
+        return atomic_load_explicit(&qjs_macos_x86_tls_slots[2].ptr, memory_order_relaxed);
     if (atomic_load_explicit(&qjs_macos_x86_tls_slots[3].tsd, memory_order_acquire) == tsd)
-        return qjs_macos_x86_tls_slots[3].ptr;
+        return atomic_load_explicit(&qjs_macos_x86_tls_slots[3].ptr, memory_order_relaxed);
     return qjs_macos_x86_get_tls_slow(tsd);
 }
 

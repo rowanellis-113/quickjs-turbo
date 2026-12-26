@@ -52,7 +52,7 @@ typedef struct QJS_UNIFIED_TLS_MAY_ALIAS QjsDateFieldsCache {
 } QjsDateFieldsCache;
 QJS_UNIFIED_TLS_ASSERT_SLOT(QjsDateFieldsCache, 1, DATE_FIELDS_CACHE,
                             "unified TLS date_fields_cache layout");
-static inline QjsDateFieldsCache *qjs_date_fields_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) QjsDateFieldsCache *qjs_date_fields_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(DATE_FIELDS_CACHE, QjsDateFieldsCache);
 }

@@ -90,6 +90,15 @@ ARM64_HOT_INLINE_REWRITES = tuple(
 )
 
 
+ARM64_HOT_INLINE_EXPECTED = {
+    entry[0]: (4 if entry[0] in ("strv", "str8", "str16") else entry[3])
+    for entry in COMMON_HOT_INLINE_REWRITES
+    if entry[0] != "js_linux_try_dense_next"
+}
+ARM64_HOT_INLINE_EXPECTED["qjs_int_to_string_fast_slow_call"] = 1
+ARM64_HOT_INLINE_EXPECTED["qjs_number_to_string_int64_fast_noinline"] = 2
+
+
 def map_c_section(name):
     return _common_map_c_section(
         name,
@@ -655,7 +664,8 @@ def _patch_regexp_header(text):
         "                          QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
         "                          QJS_MACOS_TLS_ALIGN_LINUX_RE_EMPTY_CACHE,\n"
         '                          "macOS ARM64 linux_re_empty_cache layout");\n'
-        "static inline js_linux_regexp_empty_proto_cache_t *js_linux_regexp_empty_cache_tls_ptr(void)\n"
+        "static inline __attribute__((always_inline)) js_linux_regexp_empty_proto_cache_t *\n"
+        "js_linux_regexp_empty_cache_tls_ptr(void)\n"
         "{\n"
         "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_LINUX_RE_EMPTY_CACHE,\n"
         "                                    js_linux_regexp_empty_proto_cache_t);\n"
@@ -1010,6 +1020,13 @@ def adapt_c_tree(source, output):
         dst = output / filename
         dst.write_text(content, encoding="utf-8")
         adapted_files[filename] = sha(dst)
+
+    for key, expected in ARM64_HOT_INLINE_EXPECTED.items():
+        actual = inline_counts.get(key, 0)
+        if actual != expected:
+            raise ValueError(
+                f"Hot inline anchor count mismatch for {key}: expected {expected}, got {actual}"
+            )
 
     return (
         adapted_files,

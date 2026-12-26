@@ -67,16 +67,6 @@ static __attribute__((constructor)) void qjs_macos_x86_tls_lib_init(void)
     pthread_once(&qjs_macos_x86_tls_key_once, qjs_macos_x86_tls_create_key);
 }
 
-static __attribute__((destructor)) void qjs_macos_x86_tls_lib_fini(void)
-{
-    if (atomic_exchange_explicit(&qjs_macos_x86_tls_key_ready, 0, memory_order_acq_rel)) {
-        for (unsigned i = 0; i < QJS_MACOS_X86_TLS_CACHE_SLOTS; i++) {
-            atomic_store_explicit(&qjs_macos_x86_tls_slots[i].tsd, 2u, memory_order_release);
-        }
-        pthread_key_delete(qjs_macos_x86_tls_dtor_key);
-    }
-}
-
 __attribute__((visibility("hidden"), noinline)) void *qjs_macos_x86_get_tls_slow(uintptr_t tsd)
 {
     pthread_once(&qjs_macos_x86_tls_key_once, qjs_macos_x86_tls_create_key);
@@ -88,7 +78,7 @@ __attribute__((visibility("hidden"), noinline)) void *qjs_macos_x86_get_tls_slow
     for (unsigned i = 0; i < QJS_MACOS_X86_TLS_CACHE_SLOTS; i++) {
         uintptr_t cur = atomic_load_explicit(&qjs_macos_x86_tls_slots[i].tsd, memory_order_acquire);
         if (cur == tsd)
-            return qjs_macos_x86_tls_slots[i].ptr;
+            return atomic_load_explicit(&qjs_macos_x86_tls_slots[i].ptr, memory_order_relaxed);
         if (cur == 0u || cur == 2u) {
             uintptr_t expected = cur;
             if (atomic_compare_exchange_strong_explicit(&qjs_macos_x86_tls_slots[i].tsd, &expected,
@@ -96,7 +86,7 @@ __attribute__((visibility("hidden"), noinline)) void *qjs_macos_x86_get_tls_slow
                                                         memory_order_relaxed)) {
                 if (pthread_setspecific(qjs_macos_x86_tls_dtor_key, (void *)(uintptr_t)(i + 1u)) ==
                     0) {
-                    qjs_macos_x86_tls_slots[i].ptr = p;
+                    atomic_store_explicit(&qjs_macos_x86_tls_slots[i].ptr, p, memory_order_relaxed);
                     atomic_store_explicit(&qjs_macos_x86_tls_slots[i].tsd, tsd,
                                           memory_order_release);
                 } else {

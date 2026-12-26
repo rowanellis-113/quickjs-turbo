@@ -3486,41 +3486,68 @@ static inline void lre_build_byte_bitmap8(const uint8_t *atom_pc, uint64_t bm[4]
 }
 
 #ifdef LRE_HAVE_NEON
-static inline void lre_neon_build_bm_tables(const uint64_t bm[4], uint8x16_t *out_lo,
-                                            uint8x16_t *out_hi, int *out_non_ascii)
+static inline void lre_neon_build_bm_tables(const uint64_t bm[4], uint8x16_t *out_lo_ascii,
+                                            uint8x16_t *out_lo_hi, int *out_non_ascii)
 {
-    uint8_t lo[16] = {0};
+    uint8_t lo_ascii[16] = {0};
+    uint8_t lo_hi[16] = {0};
     for (unsigned b = 0; b < 128u; b++) {
         if ((bm[b >> 6] >> (b & 63)) & 1ULL)
-            lo[b & 15u] |= (uint8_t)(1u << (b >> 4));
+            lo_ascii[b & 15u] |= (uint8_t)(1u << (b >> 4));
     }
-    static const uint8_t hi_bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0};
-    *out_lo = vld1q_u8(lo);
-    *out_hi = vld1q_u8(hi_bits);
-    *out_non_ascii = ((bm[2] | bm[3]) != 0);
+    int non_ascii = ((bm[2] | bm[3]) != 0);
+    if (non_ascii) {
+        for (unsigned b = 128u; b < 256u; b++) {
+            if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+                lo_hi[b & 15u] |= (uint8_t)(1u << ((b >> 4) & 7u));
+        }
+    }
+    *out_lo_ascii = vld1q_u8(lo_ascii);
+    *out_lo_hi = vld1q_u8(lo_hi);
+    *out_non_ascii = non_ascii;
 }
 
 static inline const uint8_t *lre_neon_find_bm8(const uint8_t *p, const uint8_t *end,
-                                               uint8x16_t lo_tbl, uint8x16_t hi_tbl, int non_ascii,
+                                               uint8x16_t lo_ascii, uint8x16_t lo_hi, int non_ascii,
                                                const uint64_t bm[4])
 {
+    static const uint8_t hi_bits_ascii[16] = {1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0};
+    static const uint8_t hi_bits_full[16] = {1, 2, 4, 8, 16, 32, 64, 128,
+                                             1, 2, 4, 8, 16, 32, 64, 128};
     const uint8x16_t mask_0f = vdupq_n_u8(0x0fu);
-    const uint8x16_t msb_80 = vdupq_n_u8(0x80u);
-    while (p + 16 <= end) {
-        uint8x16_t v = vld1q_u8(p);
-        uint8x16_t row = vqtbl1q_u8(lo_tbl, vandq_u8(v, mask_0f));
-        uint8x16_t bit = vqtbl1q_u8(hi_tbl, vshrq_n_u8(v, 4));
-        uint8x16_t hit = vandq_u8(row, bit);
-        if (non_ascii)
-            hit = vorrq_u8(hit, vcgeq_u8(v, msb_80));
-        if (vmaxvq_u8(hit) != 0) {
-            for (unsigned i = 0; i < 16u; i++) {
-                uint8_t ch = p[i];
-                if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
-                    return p + i;
+    if (!non_ascii) {
+        const uint8x16_t hi_tbl = vld1q_u8(hi_bits_ascii);
+        while (p + 16 <= end) {
+            uint8x16_t v = vld1q_u8(p);
+            uint8x16_t row = vqtbl1q_u8(lo_ascii, vandq_u8(v, mask_0f));
+            uint8x16_t bit = vqtbl1q_u8(hi_tbl, vshrq_n_u8(v, 4));
+            if (vmaxvq_u8(vandq_u8(row, bit)) != 0) {
+                for (unsigned i = 0; i < 16u; i++) {
+                    uint8_t ch = p[i];
+                    if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+                        return p + i;
+                }
             }
+            p += 16;
         }
-        p += 16;
+    } else {
+        const uint8x16_t hi_tbl = vld1q_u8(hi_bits_full);
+        const uint8x16_t msb_80 = vdupq_n_u8(0x80u);
+        while (p + 16 <= end) {
+            uint8x16_t v = vld1q_u8(p);
+            uint8x16_t lo_idx = vandq_u8(v, mask_0f);
+            uint8x16_t row = vbslq_u8(vcltq_u8(v, msb_80), vqtbl1q_u8(lo_ascii, lo_idx),
+                                      vqtbl1q_u8(lo_hi, lo_idx));
+            uint8x16_t bit = vqtbl1q_u8(hi_tbl, vshrq_n_u8(v, 4));
+            if (vmaxvq_u8(vandq_u8(row, bit)) != 0) {
+                for (unsigned i = 0; i < 16u; i++) {
+                    uint8_t ch = p[i];
+                    if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+                        return p + i;
+                }
+            }
+            p += 16;
+        }
     }
     while (p < end) {
         uint8_t ch = *p;

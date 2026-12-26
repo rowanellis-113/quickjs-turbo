@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from arm64.android.prepare_android_arm64 import verify_jit_no_x18
 from arm64.macos.adapt_macho import adapt_all
 
 
@@ -40,6 +41,7 @@ def main():
     if a.fast_vm:
         cmd.append("--fast-vm")
     subprocess.run(cmd, check=True)
+    verify_jit_no_x18(source)
     adapt_all(source, out)
 
 

@@ -61,7 +61,8 @@ typedef struct QJS_UNIFIED_TLS_MAY_ALIAS QjsFastInProtoCacheTable {
 
 QJS_UNIFIED_TLS_ASSERT_SLOT(QjsFastInProtoCacheTable, 1, FAST_IN_PROTO_CACHE,
                             "Unified TLS fast_in_proto_cache layout");
-static inline QjsFastInProtoCacheTable *qjs_fast_in_proto_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) QjsFastInProtoCacheTable *
+qjs_fast_in_proto_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(FAST_IN_PROTO_CACHE, QjsFastInProtoCacheTable);
 }

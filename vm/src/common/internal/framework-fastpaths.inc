@@ -66,7 +66,8 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsForInProtoCache {
 #ifdef QJS_UNIFIED_TLS_HEADER
 QJS_UNIFIED_TLS_ASSERT_SLOT(QjsForInProtoCache, 1, FOR_IN_PROTO_CACHE,
                             "unified TLS for_in_proto_cache layout");
-static inline QjsForInProtoCache *qjs_for_in_proto_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) QjsForInProtoCache *
+qjs_for_in_proto_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(FOR_IN_PROTO_CACHE, QjsForInProtoCache);
 }
@@ -90,7 +91,7 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArraySliceCache {
 #ifdef QJS_UNIFIED_TLS_HEADER
 QJS_UNIFIED_TLS_ASSERT_SLOT(QjsArraySliceCache, 1, ARRAY_SLICE_CACHE,
                             "unified TLS array_slice_cache layout");
-static inline QjsArraySliceCache *qjs_array_slice_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) QjsArraySliceCache *qjs_array_slice_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(ARRAY_SLICE_CACHE, QjsArraySliceCache);
 }
@@ -115,7 +116,7 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArrayIterCache {
 #ifdef QJS_UNIFIED_TLS_HEADER
 QJS_UNIFIED_TLS_ASSERT_SLOT(QjsArrayIterCache, 1, ARRAY_ITER_CACHE,
                             "unified TLS array_iter_cache layout");
-static inline QjsArrayIterCache *qjs_array_iter_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) QjsArrayIterCache *qjs_array_iter_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(ARRAY_ITER_CACHE, QjsArrayIterCache);
 }
@@ -138,7 +139,8 @@ typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsRegExpSymReplaceCache {
 #ifdef QJS_UNIFIED_TLS_HEADER
 QJS_UNIFIED_TLS_ASSERT_SLOT(QjsRegExpSymReplaceCache, 1, REGEXP_SYM_REPLACE_CACHE,
                             "unified TLS regexp_sym_replace_cache layout");
-static inline QjsRegExpSymReplaceCache *qjs_regexp_sym_replace_cache_tls_ptr(void)
+static inline __attribute__((always_inline)) QjsRegExpSymReplaceCache *
+qjs_regexp_sym_replace_cache_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(REGEXP_SYM_REPLACE_CACHE, QjsRegExpSymReplaceCache);
 }
@@ -878,7 +880,7 @@ typedef struct QJS_UNIFIED_TLS_MAY_ALIAS {
 
 QJS_UNIFIED_TLS_ASSERT_SLOT(QJSJsonDeclineToken, 1, JSON_DECLINE_TOK,
                             "Unified TLS json_decline_tok layout");
-static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)
+static inline __attribute__((always_inline)) QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)
 {
     return QJS_UNIFIED_TLS_SLOT_PTR(JSON_DECLINE_TOK, QJSJsonDeclineToken);
 }

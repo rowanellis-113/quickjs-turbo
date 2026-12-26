@@ -951,8 +951,9 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
             mem = mmap(NULL, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
         if (mem == MAP_FAILED) {
-            if (errno == EPERM || errno == EACCES)
-                jrt->enabled = 0; /* Graceful hardened-runtime fallback to native Tier-0 VM */
+            if (errno == EPERM || errno == EACCES || errno == EINVAL)
+                jrt->enabled =
+                    0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
             return NULL;
         }
         pthread_jit_write_protect_np(1);

@@ -739,6 +739,7 @@ jobs:
           set -euo pipefail
           cmake -S vm -B build/macos-x86_64-pregen -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
             -DQJS_FRAME_BACKEND=MACOS_X86_64 \
             -DQJS_USE_PREGEN_ASM=ON \
             -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
@@ -770,9 +771,11 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/asan-native-macos-x86_64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_X86_64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-macos-x86_64 --parallel 4 \
             --target interpreter-test-arena_asan_poison \
-                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff
+                     interpreter-test-turbo_api interpreter-test-compiler_memory \
+                     tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     macos-x86-cvm-unwind
           ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff)$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-cvm-unwind)$'
 
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
@@ -807,6 +810,7 @@ jobs:
             --output out/pregen-macos-arm64
           cmake -S vm -B build/macos-arm64-pregen -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
             -DQJS_FRAME_BACKEND=MACOS_ARM64 \
             -DQJS_USE_PREGEN_ASM=ON \
             -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" \
@@ -835,9 +839,11 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/asan-native-macos-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/asan-native-macos-arm64 --parallel 4 \
             --target interpreter-test-arena_asan_poison \
-                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff macos-arm64-tls-mt
+                     interpreter-test-turbo_api interpreter-test-compiler_memory \
+                     tjit-test-unit tjit-test-aarch64-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     macos-arm64-tls-mt macos-arm64-cvm-unwind
           ctest --test-dir build/asan-native-macos-arm64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-arm64-tls-mt)$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-aarch64-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-arm64-tls-mt|macos-arm64-cvm-unwind)$'
 
       - name: Verify cross-arch macOS x86_64 & iOS/iPadOS native AUTO targets
         shell: bash

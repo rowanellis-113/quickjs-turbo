@@ -76,33 +76,32 @@ def render_tls_header():
         "",
         "typedef struct QJSMacosArm64TlsSlot {",
         "    _Atomic(uintptr_t) tsd;",
-        "    void *ptr;",
+        "    _Atomic(void *) ptr;",
         "} QJSMacosArm64TlsSlot;",
         "",
         "#define QJS_MACOS_ARM64_TLS_CACHE_SLOTS 4u",
         'extern QJSMacosArm64TlsSlot qjs_macos_arm64_tls_slots[QJS_MACOS_ARM64_TLS_CACHE_SLOTS] __attribute__((visibility("hidden")));',
         'extern void *qjs_macos_arm64_get_tls_slow(uintptr_t tsd) __attribute__((visibility("hidden"), noinline));',
-        'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));',
-        'extern struct JSFrameSharedAnchor **qjs_macos_arm64_get_shared_slot(void) __attribute__((visibility("hidden"), const));',
+        'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), noinline));',
         "",
-        "static inline uintptr_t qjs_macos_arm64_read_tsd(void)",
+        "static inline __attribute__((always_inline)) uintptr_t qjs_macos_arm64_read_tsd(void)",
         "{",
         "    uintptr_t tsd;",
         '    __asm__("mrs %0, tpidrro_el0" : "=r"(tsd));',
         "    return tsd & ~(uintptr_t)7u;",
         "}",
         "",
-        "static inline void *qjs_macos_arm64_tls_base_inline(void)",
+        "static inline __attribute__((always_inline)) void *qjs_macos_arm64_tls_base_inline(void)",
         "{",
         "    uintptr_t tsd = qjs_macos_arm64_read_tsd();",
         "    if (__builtin_expect(atomic_load_explicit(&qjs_macos_arm64_tls_slots[0].tsd, memory_order_acquire) == tsd, 1))",
-        "        return qjs_macos_arm64_tls_slots[0].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[0].ptr, memory_order_relaxed);",
         "    if (__builtin_expect(atomic_load_explicit(&qjs_macos_arm64_tls_slots[1].tsd, memory_order_acquire) == tsd, 1))",
-        "        return qjs_macos_arm64_tls_slots[1].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[1].ptr, memory_order_relaxed);",
         "    if (atomic_load_explicit(&qjs_macos_arm64_tls_slots[2].tsd, memory_order_acquire) == tsd)",
-        "        return qjs_macos_arm64_tls_slots[2].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[2].ptr, memory_order_relaxed);",
         "    if (atomic_load_explicit(&qjs_macos_arm64_tls_slots[3].tsd, memory_order_acquire) == tsd)",
-        "        return qjs_macos_arm64_tls_slots[3].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[3].ptr, memory_order_relaxed);",
         "    return qjs_macos_arm64_get_tls_slow(tsd);",
         "}",
         "",
@@ -200,15 +199,6 @@ def render_tls_source():
         "{\n"
         "    pthread_once(&qjs_macos_arm64_tls_key_once, qjs_macos_arm64_tls_create_key);\n"
         "}\n\n"
-        "static __attribute__((destructor)) void qjs_macos_arm64_tls_lib_fini(void)\n"
-        "{\n"
-        "    if (atomic_exchange_explicit(&qjs_macos_arm64_tls_key_ready, 0, memory_order_acq_rel)) {\n"
-        "        for (unsigned i = 0; i < QJS_MACOS_ARM64_TLS_CACHE_SLOTS; i++) {\n"
-        "            atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].tsd, 2u, memory_order_release);\n"
-        "        }\n"
-        "        pthread_key_delete(qjs_macos_arm64_tls_dtor_key);\n"
-        "    }\n"
-        "}\n\n"
         '__attribute__((visibility("hidden"), noinline)) void *qjs_macos_arm64_get_tls_slow(uintptr_t tsd)\n'
         "{\n"
         "    pthread_once(&qjs_macos_arm64_tls_key_once, qjs_macos_arm64_tls_create_key);\n"
@@ -220,14 +210,14 @@ def render_tls_source():
         "    for (unsigned i = 0; i < QJS_MACOS_ARM64_TLS_CACHE_SLOTS; i++) {\n"
         "        uintptr_t cur = atomic_load_explicit(&qjs_macos_arm64_tls_slots[i].tsd, memory_order_acquire);\n"
         "        if (cur == tsd)\n"
-        "            return qjs_macos_arm64_tls_slots[i].ptr;\n"
+        "            return atomic_load_explicit(&qjs_macos_arm64_tls_slots[i].ptr, memory_order_relaxed);\n"
         "        if (cur == 0u || cur == 2u) {\n"
         "            uintptr_t expected = cur;\n"
         "            if (atomic_compare_exchange_strong_explicit(\n"
         "                    &qjs_macos_arm64_tls_slots[i].tsd, &expected, 1u,\n"
         "                    memory_order_acq_rel, memory_order_relaxed)) {\n"
         "                if (pthread_setspecific(qjs_macos_arm64_tls_dtor_key, (void *)(uintptr_t)(i + 1u)) == 0) {\n"
-        "                    qjs_macos_arm64_tls_slots[i].ptr = p;\n"
+        "                    atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].ptr, p, memory_order_relaxed);\n"
         "                    atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].tsd, tsd, memory_order_release);\n"
         "                } else {\n"
         "                    atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].tsd, 2u, memory_order_release);\n"
@@ -238,13 +228,8 @@ def render_tls_source():
         "    }\n"
         "    return p;\n"
         "}\n\n"
-        '__attribute__((visibility("hidden"), noinline, const)) void *qjs_macos_arm64_get_fast_vm_tls(void)\n'
+        '__attribute__((visibility("hidden"), noinline)) void *qjs_macos_arm64_get_fast_vm_tls(void)\n'
         "{\n"
         "    return qjs_macos_arm64_tls_base_inline();\n"
-        "}\n\n"
-        '__attribute__((visibility("hidden"), noinline, const)) struct JSFrameSharedAnchor **qjs_macos_arm64_get_shared_slot(void)\n'
-        "{\n"
-        "    QJSMacosArm64FastVMTLS *p = (QJSMacosArm64FastVMTLS *)qjs_macos_arm64_tls_base_inline();\n"
-        "    return &p->shared_top;\n"
         "}\n"
     )
