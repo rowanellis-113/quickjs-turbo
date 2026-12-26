@@ -6,6 +6,8 @@
 
 [![CI](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/ci.yml)
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
+[![Stability](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/stability.yml?branch=main&label=stability)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/stability.yml)
+[![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
 [![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -143,7 +145,7 @@ Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js` and open `chrome:
 
 On x86-64 and ARM64, the interpreter checks stack bounds, argument counts and branch targets before dispatching to assembly. Other functions run in C. The assembly path keeps the program counter and stack pointer in registers until a call, GC safepoint, exception or finalizer needs them.
 
-`quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. Native TVM builds layer the strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`), Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`), and `qjsc --aot` emits pure-C whole-unit optimized QBC-AOT bundles. See the [interpreter design](vm/docs/architecture/common/OPTIMIZATIONS.md), [memory management](vm/docs/architecture/common/HYBRID-GC.md) and [ABI and baseline JIT proposal](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md).
+`quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. Native TVM builds layer the strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`), Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`), and `qjsc --aot` emits pure-C whole-unit optimized QBC-AOT bundles. See the [interpreter design](vm/docs/architecture/common/OPTIMIZATIONS.md), [memory management](vm/docs/architecture/common/HYBRID-GC.md) and [ABI and baseline JIT proposal](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md).
 
 ## Platforms
 
