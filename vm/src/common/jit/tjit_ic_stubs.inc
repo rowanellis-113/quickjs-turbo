@@ -8323,8 +8323,7 @@ static __maybe_unused uint8_t *tjit_ensure_in_fast_stub(TJitRuntime *jrt)
     {
         int32_t in_try_sym = tb_new_label(c), in_key_ok = tb_new_label(c);
         int32_t in_have_ksh = tb_new_label(c);
-        const int32_t in_oproto_off =
-            (int32_t)(offsetof(JSContext, class_proto) + (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+        const int32_t in_oproto_off = (int32_t)((size_t)JS_CLASS_OBJECT * sizeof(JSValue));
         x_mov32_rm(c, X_RAX, X_R13, -24);
         x_cmp32_ri(c, X_RAX, JS_TAG_STRING);
         x_jcc(c, X_CC_NE, in_try_sym);
@@ -8353,9 +8352,12 @@ static __maybe_unused uint8_t *tjit_ensure_in_fast_stub(TJitRuntime *jrt)
         x_mov_rr(c, X_R11, X_R10);
         x_cmp32_mi(c, X_R10, offsetof(JSShape, prop_count), 0);
         x_jcc(c, X_CC_NE, in_have_ksh);
-        x_cmp32_mi(c, X_R12, in_oproto_off + 8, JS_TAG_OBJECT);
+        x_mov_rm(c, X_RCX, X_R12, offsetof(JSContext, class_proto));
+        x_test64_rr(c, X_RCX, X_RCX);
+        x_jcc(c, X_CC_E, in_have_ksh);
+        x_cmp32_mi(c, X_RCX, in_oproto_off + 8, JS_TAG_OBJECT);
         x_jcc(c, X_CC_NE, in_have_ksh);
-        x_mov_rm(c, X_RCX, X_R12, in_oproto_off);
+        x_mov_rm(c, X_RCX, X_RCX, in_oproto_off);
         x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_RCX);
         x_jcc(c, X_CC_NE, in_have_ksh);
         x_mov_rr(c, X_R11, X_RCX);

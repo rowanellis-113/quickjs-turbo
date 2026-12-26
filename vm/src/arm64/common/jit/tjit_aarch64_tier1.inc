@@ -45,6 +45,410 @@ typedef struct A64ColdStub {
     void *fn_ptr;
 } A64ColdStub;
 
+typedef struct A64ElidePlan {
+    int32_t elide_rest_loc;
+    int32_t elide_rest_kind;
+    uint32_t elide_rest_first;
+    uint32_t elide_rest_start;
+    uint32_t elide_rest_end;
+    uint32_t elide_rest_apply_start;
+    uint32_t elide_rest_apply_end;
+    uint8_t elide_rest_is_method;
+    int32_t elide_args_loc;
+    uint32_t elide_args_start;
+    uint32_t elide_args_end;
+} A64ElidePlan;
+
+static inline int a64_is_boundary(const uint8_t *boundaries, uint32_t pos)
+{
+    return (boundaries[pos >> 3] & (1u << (pos & 7u))) != 0;
+}
+
+static void a64_detect_elide_rest_and_args(const JSFunctionBytecode *b, const uint8_t *bc,
+                                           uint32_t bc_len, const uint8_t *boundaries, int is_coro,
+                                           int force_no_spec, int has_loop_backedge,
+                                           int has_fclosure, int has_catch, int has_op_rest,
+                                           int has_mapped_args, int *p_has_arg_mut,
+                                           A64ElidePlan *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->elide_rest_loc = -1;
+    out->elide_rest_kind = -1;
+    out->elide_args_loc = -1;
+    if (is_coro || force_no_spec)
+        return;
+
+    /* Scan past stack-neutral local prologue (OP_set_loc_uninitialized, OP_push_this + OP_put_loc*) */
+    uint32_t rstart = 0;
+    int32_t prolog_loc_mask = 0;
+    while (rstart < bc_len && !a64_is_boundary(boundaries, rstart)) {
+        uint8_t pr_op = bc[rstart];
+        if (pr_op == OP_set_loc_uninitialized && rstart + 3u <= bc_len) {
+            uint32_t u_idx = get_u16(bc + rstart + 1u);
+            if (u_idx < 30u)
+                prolog_loc_mask |= (1 << u_idx);
+            else
+                prolog_loc_mask = -1;
+            rstart += 3u;
+        } else if (pr_op == OP_push_this && rstart + 2u <= bc_len &&
+                   !a64_is_boundary(boundaries, rstart + 1u)) {
+            uint8_t pl_op = bc[rstart + 1u];
+            if (pl_op >= OP_put_loc0 && pl_op <= OP_put_loc3) {
+                prolog_loc_mask |= (1 << (pl_op - OP_put_loc0));
+                rstart += 2u;
+            } else if (pl_op == OP_put_loc8 && rstart + 3u <= bc_len) {
+                uint32_t u_idx = bc[rstart + 2u];
+                if (u_idx < 30u)
+                    prolog_loc_mask |= (1 << u_idx);
+                else
+                    prolog_loc_mask = -1;
+                rstart += 3u;
+            } else if (pl_op == OP_put_loc && rstart + 4u <= bc_len) {
+                uint32_t u_idx = get_u16(bc + rstart + 2u);
+                if (u_idx < 30u)
+                    prolog_loc_mask |= (1 << u_idx);
+                else
+                    prolog_loc_mask = -1;
+                rstart += 4u;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+
+    /* 1. Zero-allocation rest spread forwarding (`(...rest) => target(...rest)`). */
+    if (rstart + 10u <= bc_len && bc[rstart] == OP_rest && !a64_is_boundary(boundaries, rstart) &&
+        !a64_is_boundary(boundaries, rstart + 3u)) {
+        uint32_t rfirst = get_u16(bc + rstart + 1u);
+        uint8_t pop0 = bc[rstart + 3u];
+        int32_t rloc = -1, rkind = -1;
+        uint32_t put_end = 0;
+        if (pop0 >= OP_put_loc0 && pop0 <= OP_put_loc3) {
+            rloc = (int32_t)(pop0 - OP_put_loc0);
+            rkind = 0;
+            put_end = rstart + 4u;
+        } else if (pop0 == OP_put_loc8 && rstart + 5u <= bc_len) {
+            rloc = (int32_t)bc[rstart + 4u];
+            rkind = 0;
+            put_end = rstart + 5u;
+        } else if (pop0 == OP_put_loc && rstart + 6u <= bc_len) {
+            rloc = (int32_t)get_u16(bc + rstart + 4u);
+            rkind = 0;
+            put_end = rstart + 6u;
+        } else if (pop0 >= OP_put_arg0 && pop0 <= OP_put_arg3) {
+            rloc = (int32_t)(pop0 - OP_put_arg0);
+            rkind = 1;
+            put_end = rstart + 4u;
+        } else if (pop0 == OP_put_arg && rstart + 6u <= bc_len) {
+            rloc = (int32_t)get_u16(bc + rstart + 4u);
+            rkind = 1;
+            put_end = rstart + 6u;
+        }
+        int cap_bad = 0;
+        if (rkind == 0 && rloc >= 0) {
+            if (prolog_loc_mask < 0 || (rloc < 30 && (prolog_loc_mask & (1 << rloc))))
+                cap_bad = 1;
+        }
+        if (rloc >= 0 && b->vardefs) {
+            if (rkind == 0 && rloc < b->var_count && b->vardefs[b->arg_count + rloc].is_captured)
+                cap_bad = 1;
+            if (rkind == 1 && rloc < b->arg_count && b->vardefs[rloc].is_captured)
+                cap_bad = 1;
+        }
+        for (uint32_t kb = rstart + 1u; kb < put_end && !cap_bad; kb++) {
+            if (a64_is_boundary(boundaries, kb))
+                cap_bad = 1;
+        }
+        if (rloc >= 0 && !cap_bad && !has_loop_backedge && rfirst <= 16u && !has_mapped_args &&
+            (rkind == 0 ? (uint32_t)b->arg_count <= rfirst : (uint32_t)rloc == rfirst)) {
+            uint32_t rloc_uses = 0, rloc_use_pos = 0, spread_src_pos = UINT32_MAX;
+            uint32_t spread_seq_start = 0, spread_seq_end = 0;
+            uint8_t spread_is_method = 0;
+            int safe = 1;
+            for (uint32_t sp_pos = put_end; sp_pos < bc_len;) {
+                int sop = bc[sp_pos];
+                int ssz = tc_opcode_size(sop);
+                if (ssz <= 0 || sp_pos + (uint32_t)ssz > bc_len) {
+                    safe = 0;
+                    break;
+                }
+                if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
+                    sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
+                    sop == OP_close_loc || sop == OP_special_object || sop == OP_init_ctor ||
+                    sop == OP_with_get_var || sop == OP_with_put_var || sop == OP_with_delete_var ||
+                    sop == OP_with_make_ref || sop == OP_with_get_ref
+#ifdef QJS_DEBUGGER
+                    || sop == OP_nop
+#endif
+                ) {
+                    safe = 0;
+                    break;
+                }
+                if (sop == OP_array_from && sp_pos + 3u < bc_len &&
+                    get_u16(bc + sp_pos + 1u) == 0u) {
+                    uint32_t p1 = sp_pos + 3u;
+                    if (p1 + 1u < bc_len && !a64_is_boundary(boundaries, p1) &&
+                        bc[p1] == OP_push_0) {
+                        uint32_t p2 = p1 + 1u;
+                        if (p2 < bc_len && !a64_is_boundary(boundaries, p2)) {
+                            int gop = bc[p2];
+                            int32_t gref = -1;
+                            uint32_t gsz = 0;
+                            if (rkind == 0) {
+                                if (gop >= OP_get_loc0 && gop <= OP_get_loc3) {
+                                    gref = gop - OP_get_loc0;
+                                    gsz = 1u;
+                                } else if (gop == OP_get_loc8 && p2 + 2u <= bc_len) {
+                                    gref = bc[p2 + 1u];
+                                    gsz = 2u;
+                                } else if (gop == OP_get_loc && p2 + 3u <= bc_len) {
+                                    gref = (int32_t)get_u16(bc + p2 + 1u);
+                                    gsz = 3u;
+                                }
+                            } else {
+                                if (gop >= OP_get_arg0 && gop <= OP_get_arg3) {
+                                    gref = gop - OP_get_arg0;
+                                    gsz = 1u;
+                                } else if (gop == OP_get_arg && p2 + 3u <= bc_len) {
+                                    gref = (int32_t)get_u16(bc + p2 + 1u);
+                                    gsz = 3u;
+                                }
+                            }
+                            uint32_t p3 = p2 + gsz;
+                            if (gref == rloc && gsz > 0u && p3 + 6u <= bc_len &&
+                                !a64_is_boundary(boundaries, p3) && bc[p3] == OP_append &&
+                                !a64_is_boundary(boundaries, p3 + 1u) && bc[p3 + 1u] == OP_drop) {
+                                uint32_t p4 = p3 + 2u;
+                                if (p4 + 5u <= bc_len && !a64_is_boundary(boundaries, p4) &&
+                                    bc[p4] == OP_undefined &&
+                                    !a64_is_boundary(boundaries, p4 + 1u) &&
+                                    bc[p4 + 1u] == OP_swap &&
+                                    !a64_is_boundary(boundaries, p4 + 2u) &&
+                                    bc[p4 + 2u] == OP_apply && get_u16(bc + p4 + 3u) == 0u) {
+                                    spread_src_pos = p2;
+                                    spread_seq_start = sp_pos;
+                                    spread_seq_end = p4 + 5u;
+                                    spread_is_method = 0u;
+                                } else if (p4 + 4u <= bc_len && !a64_is_boundary(boundaries, p4) &&
+                                           bc[p4] == OP_perm3 &&
+                                           !a64_is_boundary(boundaries, p4 + 1u) &&
+                                           bc[p4 + 1u] == OP_apply && get_u16(bc + p4 + 2u) == 0u) {
+                                    spread_src_pos = p2;
+                                    spread_seq_start = sp_pos;
+                                    spread_seq_end = p4 + 4u;
+                                    spread_is_method = 1u;
+                                }
+                            }
+                        }
+                    }
+                }
+                int32_t ref1 = -1, ref2 = -1;
+                if (rkind == 0) {
+                    if (sop >= OP_get_loc0 && sop <= OP_get_loc3)
+                        ref1 = sop - OP_get_loc0;
+                    else if (sop >= OP_put_loc0 && sop <= OP_put_loc3)
+                        ref1 = sop - OP_put_loc0;
+                    else if (sop >= OP_set_loc0 && sop <= OP_set_loc3)
+                        ref1 = sop - OP_set_loc0;
+                    else if (sop == OP_get_loc8 || sop == OP_put_loc8 || sop == OP_set_loc8 ||
+                             sop == OP_inc_loc || sop == OP_dec_loc || sop == OP_add_loc)
+                        ref1 = bc[sp_pos + 1u];
+                    else if (sop == OP_get_loc || sop == OP_put_loc || sop == OP_set_loc ||
+                             sop == OP_get_loc_check || sop == OP_put_loc_check ||
+                             sop == OP_put_loc_check_init || sop == OP_set_loc_uninitialized)
+                        ref1 = (int32_t)get_u16(bc + sp_pos + 1u);
+                    else if (sop == OP_get_loc0_loc1) {
+                        ref1 = 0;
+                        ref2 = 1;
+                    }
+                } else {
+                    if (sop >= OP_get_arg0 && sop <= OP_get_arg3)
+                        ref1 = sop - OP_get_arg0;
+                    else if (sop >= OP_put_arg0 && sop <= OP_put_arg3)
+                        ref1 = sop - OP_put_arg0;
+                    else if (sop >= OP_set_arg0 && sop <= OP_set_arg3)
+                        ref1 = sop - OP_set_arg0;
+                    else if (sop == OP_get_arg || sop == OP_put_arg || sop == OP_set_arg)
+                        ref1 = (int32_t)get_u16(bc + sp_pos + 1u);
+                }
+                if (ref1 == rloc || ref2 == rloc) {
+                    rloc_uses++;
+                    rloc_use_pos = sp_pos;
+                }
+                sp_pos += (uint32_t)ssz;
+            }
+            if (safe && rloc_uses == 1u && rloc_use_pos == spread_src_pos &&
+                spread_seq_end > spread_seq_start) {
+                out->elide_rest_loc = rloc;
+                out->elide_rest_kind = rkind;
+                out->elide_rest_first = rfirst;
+                out->elide_rest_start = rstart;
+                out->elide_rest_end = put_end;
+                out->elide_rest_apply_start = spread_seq_start;
+                out->elide_rest_apply_end = spread_seq_end;
+                out->elide_rest_is_method = spread_is_method;
+                if (rkind == 1 && *p_has_arg_mut) {
+                    int rem_mut = 0;
+                    if (b->vardefs) {
+                        for (int ai = 0; ai < b->arg_count; ai++) {
+                            if (b->vardefs[ai].is_captured) {
+                                rem_mut = 1;
+                                break;
+                            }
+                        }
+                    }
+                    for (uint32_t ap1 = put_end; ap1 < bc_len && !rem_mut;) {
+                        int aop = bc[ap1];
+                        int asz = tc_opcode_size(aop);
+                        if (asz <= 0 || ap1 + (uint32_t)asz > bc_len)
+                            break;
+                        if ((aop >= OP_put_arg0 && aop <= OP_put_arg3) || aop == OP_put_arg ||
+                            (aop >= OP_set_arg0 && aop <= OP_set_arg3) || aop == OP_set_arg ||
+                            aop == OP_make_arg_ref
+#ifdef QJS_DEBUGGER
+                            || aop == OP_nop
+#endif
+                        ) {
+                            rem_mut = 1;
+                            break;
+                        }
+                        ap1 += (uint32_t)asz;
+                    }
+                    if (!rem_mut && (has_mapped_args || tjit_callee_child_mutates_captured_arg(b) ||
+                                     (!b->vardefs && has_fclosure)))
+                        rem_mut = 1;
+                    *p_has_arg_mut = rem_mut;
+                }
+            }
+        }
+    }
+
+    /* 2. Zero-allocation scalar replacement of non-escaping `arguments` (`arguments.length` + `arguments[i]`). */
+    if (out->elide_rest_loc < 0 && !has_fclosure && !has_catch && !has_op_rest &&
+        !(*p_has_arg_mut) && !has_mapped_args && rstart + 3u <= bc_len &&
+        bc[rstart] == OP_special_object && !a64_is_boundary(boundaries, rstart) &&
+        !a64_is_boundary(boundaries, rstart + 2u)) {
+        uint8_t sarg = bc[rstart + 1u];
+        if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS) {
+            uint8_t pop0 = bc[rstart + 2u];
+            int32_t aloc = -1;
+            uint32_t put_end = 0;
+            if (pop0 >= OP_put_loc0 && pop0 <= OP_put_loc3) {
+                aloc = (int32_t)(pop0 - OP_put_loc0);
+                put_end = rstart + 3u;
+            } else if (pop0 == OP_put_loc8 && rstart + 4u <= bc_len) {
+                aloc = (int32_t)bc[rstart + 3u];
+                put_end = rstart + 4u;
+            } else if (pop0 == OP_put_loc && rstart + 5u <= bc_len) {
+                aloc = (int32_t)get_u16(bc + rstart + 3u);
+                put_end = rstart + 5u;
+            }
+            int cap_bad = 0;
+            if (aloc < 0 || prolog_loc_mask < 0 || (aloc < 30 && (prolog_loc_mask & (1 << aloc))))
+                cap_bad = 1;
+            if (!cap_bad && b->vardefs && aloc < b->var_count &&
+                b->vardefs[b->arg_count + aloc].is_captured)
+                cap_bad = 1;
+            for (uint32_t kb = rstart + 1u; kb < put_end && !cap_bad; kb++) {
+                if (a64_is_boundary(boundaries, kb))
+                    cap_bad = 1;
+            }
+            if (!cap_bad) {
+                int safe = 1;
+                for (uint32_t sp_pos = put_end; sp_pos < bc_len;) {
+                    int sop = bc[sp_pos];
+                    int ssz = tc_opcode_size(sop);
+                    if (ssz <= 0 || sp_pos + (uint32_t)ssz > bc_len) {
+                        safe = 0;
+                        break;
+                    }
+                    if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
+                        sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
+                        sop == OP_close_loc || sop == OP_special_object || sop == OP_init_ctor ||
+                        sop == OP_with_get_var || sop == OP_with_put_var ||
+                        sop == OP_with_delete_var || sop == OP_with_make_ref ||
+                        sop == OP_with_get_ref
+#ifdef QJS_DEBUGGER
+                        || sop == OP_nop
+#endif
+                    ) {
+                        safe = 0;
+                        break;
+                    }
+                    int32_t get_l = -1;
+                    if (sop >= OP_get_loc0 && sop <= OP_get_loc3)
+                        get_l = sop - OP_get_loc0;
+                    else if (sop == OP_get_loc8)
+                        get_l = bc[sp_pos + 1u];
+                    else if (sop == OP_get_loc)
+                        get_l = (int32_t)get_u16(bc + sp_pos + 1u);
+                    if (get_l == aloc) {
+                        uint32_t p1 = sp_pos + (uint32_t)ssz;
+                        if (p1 >= bc_len || a64_is_boundary(boundaries, p1)) {
+                            safe = 0;
+                            break;
+                        }
+                        int op1 = bc[p1];
+                        if (op1 == OP_get_length) {
+                            sp_pos = p1 + 1u;
+                            continue;
+                        }
+                        int isz1 = tc_opcode_size(op1);
+                        int idx_ok = 0;
+                        if (op1 == OP_push_minus1 || (op1 >= OP_push_0 && op1 <= OP_push_7) ||
+                            op1 == OP_push_i8 || op1 == OP_push_i16 || op1 == OP_push_i32 ||
+                            (op1 >= OP_get_arg0 && op1 <= OP_get_arg3) || op1 == OP_get_arg) {
+                            idx_ok = 1;
+                        } else if (op1 >= OP_get_loc0 && op1 <= OP_get_loc3) {
+                            idx_ok = ((op1 - OP_get_loc0) != aloc);
+                        } else if (op1 == OP_get_loc8 && p1 + 2u <= bc_len) {
+                            idx_ok = ((int32_t)bc[p1 + 1u] != aloc);
+                        } else if (op1 == OP_get_loc && p1 + 3u <= bc_len) {
+                            idx_ok = ((int32_t)get_u16(bc + p1 + 1u) != aloc);
+                        }
+                        uint32_t p2 = p1 + (uint32_t)isz1;
+                        if (idx_ok && isz1 > 0 && p2 < bc_len && !a64_is_boundary(boundaries, p2) &&
+                            bc[p2] == OP_get_array_el) {
+                            sp_pos = p2 + 1u;
+                            continue;
+                        }
+                        safe = 0;
+                        break;
+                    }
+                    int32_t ref1 = -1, ref2 = -1;
+                    if (sop >= OP_put_loc0 && sop <= OP_put_loc3)
+                        ref1 = sop - OP_put_loc0;
+                    else if (sop >= OP_set_loc0 && sop <= OP_set_loc3)
+                        ref1 = sop - OP_set_loc0;
+                    else if (sop == OP_put_loc8 || sop == OP_set_loc8 || sop == OP_inc_loc ||
+                             sop == OP_dec_loc || sop == OP_add_loc)
+                        ref1 = bc[sp_pos + 1u];
+                    else if (sop == OP_put_loc || sop == OP_set_loc || sop == OP_get_loc_check ||
+                             sop == OP_put_loc_check || sop == OP_put_loc_check_init ||
+                             sop == OP_set_loc_uninitialized)
+                        ref1 = (int32_t)get_u16(bc + sp_pos + 1u);
+                    else if (sop == OP_get_loc0_loc1) {
+                        ref1 = 0;
+                        ref2 = 1;
+                    }
+                    if (ref1 == aloc || ref2 == aloc) {
+                        safe = 0;
+                        break;
+                    }
+                    sp_pos += (uint32_t)ssz;
+                }
+                if (safe) {
+                    out->elide_args_loc = aloc;
+                    out->elide_args_start = rstart;
+                    out->elide_args_end = put_end;
+                }
+            }
+        }
+    }
+}
+
 typedef struct A64CompileCtx {
     JSContext *ctx;
     JSRuntime *rt;
@@ -103,6 +507,7 @@ typedef struct A64CompileCtx {
     uint64_t aliased_arg_mask;
     int has_high_loc_alias;
     int has_high_arg_alias;
+    A64ElidePlan elide;
 } A64CompileCtx;
 
 /* Build once-per-runtime shared 22-instruction AAPCS64 C-helper trampoline:
@@ -1081,6 +1486,12 @@ static int a64_pass0_scan(A64CompileCtx *cu)
         cu->has_arg_mut = 1;
     if (!cu->has_arg_mut && !cu->b->vardefs && cu->has_fclosure)
         cu->has_arg_mut = 1;
+    a64_detect_elide_rest_and_args(cu->b, bc, bc_len, cu->boundaries, cu->is_coro,
+                                   cu->force_no_spec, cu->has_loop_backedge, cu->has_fclosure,
+                                   cu->has_catch, cu->has_op_rest, cu->has_mapped_args,
+                                   &cu->has_arg_mut, &cu->elide);
+    if (cu->elide.elide_args_loc >= 0)
+        cu->has_special_obj = 0;
     a64_prescan_objlit_sites(bc, bc_len, cu->boundaries, &cu->obj_plans, &cu->obj_sites,
                              &cu->obj_plan_cnt);
     cu->exit_return_lbl = tb_new_label(c);
@@ -1403,6 +1814,14 @@ static int a64_emit_pass1(A64CompileCtx *cu)
     a64_bti_c(c);
 
     for (uint32_t pos = 0; pos < bc_len;) {
+        if (cu->elide.elide_rest_loc >= 0 && pos == cu->elide.elide_rest_start) {
+            pos = cu->elide.elide_rest_end;
+            continue;
+        }
+        if (cu->elide.elide_args_loc >= 0 && pos == cu->elide.elide_args_start) {
+            pos = cu->elide.elide_args_end;
+            continue;
+        }
         if (cu->pc_labels[pos] >= 0) {
             tb_bind_label(c, cu->pc_labels[pos]);
             if (cu->backedge_tgts[pos >> 3] & (1u << (pos & 7u)))
@@ -1447,6 +1866,121 @@ static int a64_emit_pass1(A64CompileCtx *cu)
         int op = bc[pos];
         int sz = tc_opcode_size(op);
         uint32_t next_pos = pos + (uint32_t)sz;
+
+        if (cu->elide.elide_args_loc >= 0) {
+            int32_t gl = -1;
+            if (op >= OP_get_loc0 && op <= OP_get_loc3)
+                gl = op - OP_get_loc0;
+            else if (op == OP_get_loc8)
+                gl = bc[pos + 1u];
+            else if (op == OP_get_loc)
+                gl = (int32_t)get_u16(bc + pos + 1u);
+            if (gl == cu->elide.elide_args_loc) {
+                uint32_t p1 = next_pos;
+                int op1 = bc[p1];
+                if (op1 == OP_get_length) {
+                    a64_ldr32(c, A64_X0, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
+                    a64_sxtw(c, A64_X0, A64_X0);
+                    a64_stp_jsval(c, A64_X0, A64_XZR, A64_TJIT_SP, 0);
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                    pos = p1 + 1u;
+                    continue;
+                }
+                int isz1 = tc_opcode_size(op1);
+                uint32_t p2 = p1 + (uint32_t)isz1;
+                int32_t cont = tb_new_label(c);
+                int32_t slow_push = tb_new_label(c);
+                int32_t slow =
+                    a64_add_cold(cu, A64_COLD_HELPER0, p2, cont,
+                                 (void *)(uintptr_t)tjit_slow_elided_args_get, 0, 0, NULL);
+                int is_const = 0;
+                int32_t cidx = 0;
+                int is_arg = 0;
+                uint32_t sidx = 0;
+                if (op1 == OP_push_minus1) {
+                    is_const = 1;
+                    cidx = -1;
+                } else if (op1 >= OP_push_0 && op1 <= OP_push_7) {
+                    is_const = 1;
+                    cidx = op1 - OP_push_0;
+                } else if (op1 == OP_push_i8) {
+                    is_const = 1;
+                    cidx = (int8_t)bc[p1 + 1u];
+                } else if (op1 == OP_push_i16) {
+                    is_const = 1;
+                    cidx = (int16_t)get_u16(bc + p1 + 1u);
+                } else if (op1 == OP_push_i32) {
+                    is_const = 1;
+                    cidx = (int32_t)get_u32(bc + p1 + 1u);
+                } else if (op1 >= OP_get_loc0 && op1 <= OP_get_loc3) {
+                    sidx = (uint32_t)(op1 - OP_get_loc0);
+                } else if (op1 == OP_get_loc8) {
+                    sidx = bc[p1 + 1u];
+                } else if (op1 == OP_get_loc) {
+                    sidx = get_u16(bc + p1 + 1u);
+                } else if (op1 >= OP_get_arg0 && op1 <= OP_get_arg3) {
+                    is_arg = 1;
+                    sidx = (uint32_t)(op1 - OP_get_arg0);
+                } else {
+                    is_arg = 1;
+                    sidx = get_u16(bc + p1 + 1u);
+                }
+                if (is_const) {
+                    if (cidx >= 0 && cidx <= 65535) {
+                        a64_ldr32(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
+                        a64_mov_ri32(c, A64_X3, cidx);
+                        a64_cmp_rr(c, 0, A64_X3, A64_X2);
+                        a64_b_cond_lbl(c, A64_CC_HS, slow_push);
+                        a64_ldr64(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
+                        a64_ldp_jsval(c, A64_X0, A64_X1, A64_X2, cidx * 16);
+                        a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X4);
+                        a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
+                        a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                        a64_b_lbl(c, cont);
+                    }
+                    tb_bind_label(c, slow_push);
+                    a64_mov_ri32(c, A64_X0, cidx);
+                    a64_sxtw(c, A64_X0, A64_X0);
+                    a64_stp_jsval(c, A64_X0, A64_XZR, A64_TJIT_SP, 0);
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                    a64_b_lbl(c, slow);
+                } else {
+                    int breg = is_arg ? A64_TJIT_ARG : A64_TJIT_LOC;
+                    a64_ldp_jsval(c, A64_X0, A64_X1, breg, (int32_t)(sidx * 16u));
+                    a64_cbnz_lbl(c, 0, A64_X1, slow_push);
+                    a64_ldr32(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
+                    a64_cmp_rr(c, 0, A64_X0, A64_X2);
+                    a64_b_cond_lbl(c, A64_CC_HS, slow_push);
+                    a64_ldr64(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
+                    a64_add_ext64(c, A64_X2, A64_X2, A64_X0, 4);
+                    a64_ldp_jsval(c, A64_X0, A64_X1, A64_X2, 0);
+                    a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X4);
+                    a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                    a64_b_lbl(c, cont);
+                    tb_bind_label(c, slow_push);
+                    a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X4);
+                    a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                    a64_b_lbl(c, slow);
+                }
+                tb_bind_label(c, cont);
+                pos = p2 + 1u;
+                continue;
+            }
+        }
+        if (cu->elide.elide_rest_loc >= 0 && pos == cu->elide.elide_rest_apply_start) {
+            int32_t cont = tb_new_label(c);
+            int32_t slow = a64_add_cold(
+                cu, A64_COLD_HELPER0_U32, cu->elide.elide_rest_apply_end - 3u, cont,
+                (void *)(uintptr_t)tjit_slow_apply_elided_rest,
+                cu->elide.elide_rest_first | ((uint32_t)cu->elide.elide_rest_is_method << 8), 0,
+                NULL);
+            a64_b_lbl(c, slow);
+            tb_bind_label(c, cont);
+            pos = cu->elide.elide_rest_apply_end;
+            continue;
+        }
 
         switch (op) {
         case OP_nop:
@@ -2357,9 +2891,20 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             a64_mov_ri32(c, A64_X1, (op == OP_typeof_is_function) ? 1 : 0);
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_typeof_is, 1);
             break;
-        case OP_in:
+        case OP_in: {
+            uint8_t *in_st = jrt ? tjit_a64_ensure_in_fast_stub(jrt) : NULL;
+            if (in_st) {
+                int32_t cont_lbl = tb_new_label(c);
+                int32_t slow_lbl = a64_add_cold(cu, A64_COLD_HELPER0, pos, cont_lbl,
+                                                (void *)(uintptr_t)tjit_slow_in, 0, 0, NULL);
+                a64_call_stub_ptr(c, jrt, in_st);
+                a64_cbnz_lbl(c, 0, A64_X0, slow_lbl);
+                tb_bind_label(c, cont_lbl);
+                break;
+            }
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_in, 1);
             break;
+        }
         case OP_instanceof: {
             TJitInstanceOfCache *io_c = NULL;
 #ifdef QJS_PROPERTY_IC
@@ -4113,7 +4658,8 @@ static int a64_emit_pass1(A64CompileCtx *cu)
         pos = next_pos;
     }
 
-    if (cu->is_coro && cu->has_bailout)
+    if ((cu->is_coro || cu->elide.elide_rest_loc >= 0 || cu->elide.elide_args_loc >= 0) &&
+        cu->has_bailout)
         return 0;
     return !c->oom;
 }
@@ -4129,10 +4675,12 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
     TJitBuf *c = &cu->code;
 
     const int pre_nr =
-        (!cu->is_coro && !cu->has_bailout)
+        (!cu->is_coro && !cu->has_bailout && cu->elide.elide_args_loc < 0 &&
+         cu->elide.elide_rest_loc < 0)
             ? a64_prove_no_ref_locals(b, cu->aliased_loc_mask, cu->has_high_loc_alias)
             : 0;
-    if (!cu->is_coro && !cu->has_bailout && !cu->has_special_obj &&
+    if (!cu->is_coro && !cu->has_bailout && !cu->has_special_obj && cu->elide.elide_args_loc < 0 &&
+        cu->elide.elide_rest_loc < 0 &&
         (!cu->has_fclosure || (!cu->has_define_class && b->var_ref_count <= 8)) &&
         b->stack_size <= 32 && b->var_count <= 64 && b->arg_count <= 8) {
         int need_vr = (cu->has_fclosure && b->var_ref_count > 0) ? 1 : 0;
@@ -4325,7 +4873,8 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
 
     /* 4. Secondary Loop-Backedge / Speculative-Deopt OSR Entry Trampoline */
     int32_t osr_tramp_lbl = -1;
-    if (!cu->is_coro && (cu->has_loop_backedge || cu->force_no_spec)) {
+    if (!cu->is_coro && (cu->has_loop_backedge || cu->force_no_spec) &&
+        cu->elide.elide_args_loc < 0 && cu->elide.elide_rest_loc < 0) {
         osr_tramp_lbl = tb_new_label(c);
         tb_bind_label(c, osr_tramp_lbl);
         a64_emit_tjit_tier1_prologue(c, 0);
@@ -4339,7 +4888,7 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
 
     uint16_t uninit_pic_cnt = 0;
 #ifdef QJS_PROPERTY_IC
-    if (cu->tier == 1 && !cu->is_coro && bc_len <= 4096u && cu->ctx->rt->property_ic_mode == 1 &&
+    if (cu->tier == 1 && !cu->is_coro && bc_len <= 65536u && cu->ctx->rt->property_ic_mode == 1 &&
         b->property_ic != JS_IC_DISABLED) {
         if (js_property_ic_is_ptr(b->property_ic)) {
             const JSPropertyIC *pic_end = b->property_ic;
@@ -4355,7 +4904,7 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
 #endif
     uint32_t init_t2_cd = 0u;
     if (cu->tier == 1 && !cu->is_coro && !cu->has_bailout && !cu->has_catch &&
-        !cu->has_special_obj && bc_len <= 4096u && !tjit_tier2_env_disabled()) {
+        !cu->has_special_obj && bc_len <= 65536u && !tjit_tier2_env_disabled()) {
         if (cu->has_loop_backedge) {
             init_t2_cd = (jrt->threshold <= 1u) ? 2u : 4u;
         } else if (bc_len <= 640u) {
@@ -4494,8 +5043,9 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
         if (cu->has_special_obj) {
             jc->flags |= TJIT_FLAG_NEEDS_FULL_STATE;
         } else {
-            if (!cu->has_js_call && !cu->has_fclosure && !b->need_home_object && !cu->has_catch &&
-                b->var_count <= 8 && b->arg_count <= 8 && b->stack_size <= 20)
+            if (cu->elide.elide_args_loc < 0 && cu->elide.elide_rest_loc < 0 && !cu->has_js_call &&
+                !cu->has_fclosure && !b->need_home_object && !cu->has_catch && b->var_count <= 8 &&
+                b->arg_count <= 8 && b->stack_size <= 20)
                 jc->flags |= TJIT_FLAG_LEAF_SIMPLE | TJIT_FLAG_LEAF_PURE;
             if (!cu->has_fclosure || (!cu->has_define_class && b->var_ref_count <= 8)) {
                 if (cu->has_fclosure)
@@ -4518,8 +5068,9 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
                        (uint32_t)b->arg_count + (uint32_t)b->var_count <= 64u) {
                 jc->dcs_lane_idx = 4;
             }
-            if (!cu->has_arg_mut && !cu->has_op_rest && !cu->has_mapped_args &&
-                cu->aliased_arg_mask == 0 && !cu->has_high_arg_alias) {
+            if (!cu->has_arg_mut && !cu->has_op_rest && cu->elide.elide_rest_loc < 0 &&
+                cu->elide.elide_args_loc < 0 && !cu->has_mapped_args && cu->aliased_arg_mask == 0 &&
+                !cu->has_high_arg_alias) {
                 jc->flags |= TJIT_FLAG_BORROW_ARGS;
                 if (jc->dcs_lane_idx != 5 || jc->folded_entry_off > 0u || jc->folded_bkt > 0u)
                     jc->flags |= TJIT_FLAG_BORROW_DCS;

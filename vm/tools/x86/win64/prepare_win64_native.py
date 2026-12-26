@@ -3813,7 +3813,6 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
         JSValue _tjr;
         if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, new_target, argc, argv, flags, &_tjr)))
             return _tjr;
-        return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
     }
 #endif
     if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt) == 2 ||
@@ -3860,7 +3859,6 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
         JSValue _tjr;
         if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, JS_UNDEFINED, argc, argv, JS_CALL_FLAG_COPY_ARGV, &_tjr)))
             return _tjr;
-        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
     }
 #endif
     if (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 2)

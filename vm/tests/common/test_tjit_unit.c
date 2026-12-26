@@ -8766,6 +8766,185 @@ static int test_u83_set_class_proto_ta_len_and_audit_parity(void)
     return 0;
 }
 
+/* U84: Regression test for P2-1 (elide_args + elide_rest in Tier-1 & Tier-2 + mid-loop
+ * spec-deopt materialization), P2-2 (pure-ASM OP_in fast stub with OWN/UNSET/Symbol/empty-{}/
+ * epoch-invalidation/getter/Proxy), and P2-3a (>4096B Tier-2 function parity). */
+static int test_u84_elide_args_rest_in_and_large_t2_parity(void)
+{
+    static const char *src =
+        "(function () {\n"
+        "  'use strict';\n"
+        "  const out = [];\n"
+        "  /* 1) P2-1a: elide_args loopless + looped + Tier-2 spec-deopt materialization */\n"
+        "  function sumArgs() {\n"
+        "    let s = 0;\n"
+        "    for (let i = 0; i < arguments.length; i++) s += arguments[i];\n"
+        "    return s;\n"
+        "  }\n"
+        "  function pickConst(a) {\n"
+        "    return arguments.length * 100 + (arguments[0] | 0) + (arguments[2] | 0) +\n"
+        "           (arguments[5] === undefined ? 7 : 0) + (arguments[-1] === undefined ? 3 : 0);\n"
+        "  }\n"
+        "  function pickDyn(idx) {\n"
+        "    return arguments[idx];\n"
+        "  }\n"
+        "  function mappedCheck(x) {\n"
+        "    return (function (a) { a = 99; return arguments[0]; })(x);\n"
+        "  }\n"
+        "  let s1 = 0, s2 = 0;\n"
+        "  for (let k = 0; k < 200; k++) {\n"
+        "    s1 += sumArgs(1, 2, 3, k & 7, 5);\n"
+        "    s2 += pickConst(10, 20, 30, 40);\n"
+        "    if (k === 180) s2 += pickConst(1);\n"
+        "  }\n"
+        "  /* Trigger Tier-2 speculative deopt mid-loop inside elide_args (int -> float -> string) */\n"
+        "  const deoptF = sumArgs(1, 2, 3.5, 4);\n"
+        "  const deoptS = sumArgs(1, 2, 'x', 4);\n"
+        "  /* Trigger slow path in elide_args with non-int/OOB/property keys */\n"
+        "  let dynAcc = '';\n"
+        "  for (let k = 0; k < 100; k++) {\n"
+        "    const r0 = pickDyn(1, 'A', 'B');\n"
+        "    const r1 = pickDyn(9, 'A', 'B');\n"
+        "    const r2 = pickDyn('length', 'A', 'B');\n"
+        "    if (k === 99) dynAcc = r0 + ',' + r1 + ',' + r2;\n"
+        "  }\n"
+        "  out.push(s1 + ',' + s2 + ',' + deoptF + ',' + deoptS + ',' + dynAcc + ',' + mappedCheck(1));\n"
+        "\n"
+        "  /* 2) P2-1b: elide_rest function + method + leading arg + custom iterator bailout */\n"
+        "  function add4(a, b, c, d) { return (a | 0) + (b | 0) * 2 + (c | 0) * 3 + (d | 0) * 4; }\n"
+        "  function fwdFn(...rest) { return add4(...rest); }\n"
+        "  function fwdLead(x, ...rest) { return x * 10 + add4(...rest); }\n"
+        "  const rec = { base: 7, m(a, b, c) { return this.base + a + b * 2 + c * 3; } };\n"
+        "  function fwdMeth(o, ...rest) { return o.m(...rest); }\n"
+        "  let r1 = 0, r2 = 0, r3 = 0;\n"
+        "  for (let k = 0; k < 200; k++) {\n"
+        "    r1 += fwdFn(1, 2, 3, k & 3);\n"
+        "    r2 += fwdLead(k & 3, 4, 5, 6, 7);\n"
+        "    r3 += fwdMeth(rec, 1, 2, k & 3);\n"
+        "  }\n"
+        "  /* Mutate Array.prototype[Symbol.iterator] to verify elide_rest bailout parity */\n"
+        "  const origIter = Array.prototype[Symbol.iterator];\n"
+        "  Array.prototype[Symbol.iterator] = function* () {\n"
+        "    for (let i = 0; i < this.length; i++) yield this[i] + 100;\n"
+        "  };\n"
+        "  let rCustom = 0;\n"
+        "  try {\n"
+        "    rCustom = fwdFn(1, 2, 3, 4) + fwdMeth(rec, 1, 2, 3);\n"
+        "  } finally {\n"
+        "    Array.prototype[Symbol.iterator] = origIter;\n"
+        "  }\n"
+        "  out.push(r1 + ',' + r2 + ',' + r3 + ',' + rCustom);\n"
+        "\n"
+        "  /* 3) P2-2: OP_in pure-ASM fast stub (OWN, UNSET, empty {}, Symbol, proto, delete, getter, Proxy) */\n"
+        "  const symHit = Symbol('hit');\n"
+        "  const symMiss = Symbol('miss');\n"
+        "  let getterCalls = 0;\n"
+        "  const o1 = { alpha: 1, beta: 2, [symHit]: 9 };\n"
+        "  Object.defineProperty(o1, 'gprop', { get() { getterCalls++; return 42; }, configurable: true });\n"
+        "  const emptyObj = {};\n"
+        "  const protoObj = Object.create({ inherited: 123 });\n"
+        "  let proxyTraps = 0;\n"
+        "  const px = new Proxy({ k: 1 }, { has(t, p) { proxyTraps++; return p in t; } });\n"
+        "  function checkIn(o, k1, k2, k3, k4) {\n"
+        "    let c = 0;\n"
+        "    for (let i = 0; i < 40; i++) {\n"
+        "      if (k1 in o) c += 1;\n"
+        "      if (k2 in o) c += 2;\n"
+        "      if (k3 in o) c += 4;\n"
+        "      if (k4 in o) c += 8;\n"
+        "    }\n"
+        "    return c;\n"
+        "  }\n"
+        "  /* Warm Symbol in istr_cache too */\n"
+        "  let symWarm = 0;\n"
+        "  for (let i = 0; i < 60; i++) symWarm += (o1[symHit] | 0) + (o1[symMiss] | 0);\n"
+        "  let inA = 0, inE = 0, inP = 0, inS = 0, inPx = 0;\n"
+        "  for (let i = 0; i < 120; i++) {\n"
+        "    inA += checkIn(o1, 'alpha', 'missingKey', 'gprop', 'toString');\n"
+        "    inE += checkIn(emptyObj, 'nope1', 'nope2', 'toString', 'nope3');\n"
+        "    inP += checkIn(protoObj, 'inherited', 'nope1', 'toString', 'nope2');\n"
+        "    inS += checkIn(o1, symHit, symMiss, 'beta', 'missingKey');\n"
+        "    if (i < 5) inPx += checkIn(px, 'k', 'z', 'k', 'z');\n"
+        "  }\n"
+        "  /* Epoch invalidation: delete own key & add property on Object.prototype */\n"
+        "  delete o1.alpha;\n"
+        "  const afterDel = checkIn(o1, 'alpha', 'beta', 'missingKey', 'gprop');\n"
+        "  Object.prototype.__u84_proto_key = 1;\n"
+        "  let afterProtoAdd = 0;\n"
+        "  try {\n"
+        "    afterProtoAdd = checkIn(emptyObj, '__u84_proto_key', 'nope1', 'toString', 'nope2');\n"
+        "  } finally {\n"
+        "    delete Object.prototype.__u84_proto_key;\n"
+        "  }\n"
+        "  const afterProtoDel = checkIn(emptyObj, '__u84_proto_key', 'nope1', 'toString', 'nope2');\n"
+        "  out.push([symWarm, inA, inE, inP, inS, inPx, getterCalls, proxyTraps, afterDel,\n"
+        "            afterProtoAdd, afterProtoDel].join(','));\n"
+        "\n"
+        "  /* 4) P2-3a: Large (>4096B bytecode) looped function compiled through Tier-2 */\n"
+        "  const bodyLines = ['let acc = 0; for (let i = 0; i < n; i++) {'];\n"
+        "  for (let j = 0; j < 260; j++) {\n"
+        "    bodyLines.push('acc = (acc + ((i ^ ' + j + ') & 15)) | 0;');\n"
+        "  }\n"
+        "  bodyLines.push('} return acc;');\n"
+        "  const bigFn = new Function('n', bodyLines.join('\\n'));\n"
+        "  let bigSum = 0;\n"
+        "  for (let k = 0; k < 60; k++) bigSum = (bigSum + bigFn(20)) | 0;\n"
+        "  out.push(String(bigSum));\n"
+        "  return out.join('|');\n"
+        "})();\n";
+
+    char ref_buf[512];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u84>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U84 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -8930,6 +9109,9 @@ int main(void)
     if (test_u83_set_class_proto_ta_len_and_audit_parity() != 0)
         return 1;
     printf("U83 JS_SetClassProto TA.len + no-loop args + NEON Latin1 + IMM mul parity: PASS\n");
+    if (test_u84_elide_args_rest_in_and_large_t2_parity() != 0)
+        return 1;
+    printf("U84 elide_args/elide_rest + OP_in fast stub + >4KB T2 parity: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
