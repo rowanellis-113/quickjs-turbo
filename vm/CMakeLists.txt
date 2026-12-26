@@ -238,6 +238,24 @@ if(QJS_USE_PREGEN_ASM
 endif()
 
 include(cmake/common/InterpreterOptions.cmake)
+set(_qjs_darwin_macos_jit_ok FALSE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin"
+   AND NOT IOS
+   AND NOT TVOS
+   AND NOT WATCHOS)
+    string(TOLOWER "${CMAKE_OSX_SYSROOT}" _qjs_osx_sysroot_lc)
+    string(TOLOWER "${CMAKE_C_COMPILER_TARGET}" _qjs_c_target_lc)
+    string(TOLOWER "${CMAKE_C_FLAGS}" _qjs_c_flags_lc)
+    if(NOT _qjs_osx_sysroot_lc MATCHES "(^|[/\\\\])(iphone|appletv|watch|xr)"
+       AND NOT _qjs_c_target_lc MATCHES "(ios|tvos|watchos|xros|macabi)"
+       AND NOT
+           _qjs_c_flags_lc
+           MATCHES
+           "(miphoneos-version-min|mios-simulator-version-min|mtvos-version-min|mwatchos-version-min|mxros-version-min|macabi|apple-ios|apple-tvos|apple-watchos|apple-xros)"
+    )
+        set(_qjs_darwin_macos_jit_ok TRUE)
+    endif()
+endif()
 set(_qjs_jit_supported_backend FALSE)
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
@@ -245,9 +263,8 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
    OR ((QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
-                                                               "MACOS_ARM64") AND CMAKE_SYSTEM_NAME
-                                                                                  STREQUAL "Darwin"
-      ))
+                                                               "MACOS_ARM64")
+       AND _qjs_darwin_macos_jit_ok))
     set(_qjs_jit_supported_backend TRUE)
 endif()
 set(_qjs_jit_tvm_active FALSE)

@@ -28,6 +28,7 @@
 #endif
 #endif
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
 #include <mach/vm_statistics.h>
@@ -37,11 +38,22 @@
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS MAP_ANON
 #endif
+#if defined(TARGET_OS_OSX) && TARGET_OS_OSX &&                                                     \
+    !(defined(TARGET_OS_MACCATALYST) && TARGET_OS_MACCATALYST)
+#define QJS_APPLE_MACOS_JIT_OK 1
+#else
+#define QJS_APPLE_MACOS_JIT_OK 0
+#endif
+#if defined(QJS_BASELINE_JIT) && !QJS_APPLE_MACOS_JIT_OK
+#error                                                                                             \
+    "QJS_BASELINE_JIT is only supported on macOS (TARGET_OS_OSX), not iOS/iPadOS/tvOS/watchOS/visionOS/Mac Catalyst"
+#endif
 #endif
 
 #if defined(QJS_BASELINE_JIT) &&                                                                   \
     (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)) &&                            \
-    (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(_WIN32))
+    (defined(__linux__) || defined(__ANDROID__) ||                                                 \
+     (defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK) || defined(_WIN32))
 #define QJS_TJIT_ARCH_OK 1
 #define QJS_RJIT_ARCH_OK 1
 #endif

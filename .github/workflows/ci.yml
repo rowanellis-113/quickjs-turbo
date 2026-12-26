@@ -850,7 +850,7 @@ jobs:
         run: |
           set -euo pipefail
           check_apple_target() {
-            local slug="$1" sys_name="$2" sysroot="$3" arch="$4" deploy="$5" expected="$6"
+            local slug="$1" sys_name="$2" sysroot="$3" arch="$4" deploy="$5" expected="$6" expected_jit="$7"
             local bdir="build/apple-${slug}"
             local extra=()
             if [[ -n "$sys_name" ]]; then extra+=("-DCMAKE_SYSTEM_NAME=${sys_name}"); fi
@@ -868,11 +868,18 @@ jobs:
               "${bdir}/interpreter-backend.json" "$expected" "$slug"
             cmake --build "$bdir" --parallel 4 --target qjs
             test "$(lipo -archs "${bdir}/libqjs.a")" = "$arch"
+            local nm_out
+            nm_out="$(nm "${bdir}/libqjs.a")"
+            if [[ "$expected_jit" == "ON" ]]; then
+              grep -q 'tjit_compile_function' <<<"$nm_out"
+            else
+              ! grep -Eq 'tjit_compile_function|rjit_compile|pthread_jit_write_protect_np' <<<"$nm_out"
+            fi
           }
-          check_apple_target macos-x86_64 "" "" x86_64 13.0 MACOS_X86_64
-          check_apple_target iphoneos-arm64 iOS iphoneos arm64 14.0 MACOS_ARM64
-          check_apple_target iphonesim-arm64 iOS iphonesimulator arm64 14.0 MACOS_ARM64
-          check_apple_target iphonesim-x86_64 iOS iphonesimulator x86_64 14.0 MACOS_X86_64
+          check_apple_target macos-x86_64 "" "" x86_64 13.0 MACOS_X86_64 ON
+          check_apple_target iphoneos-arm64 iOS iphoneos arm64 14.0 MACOS_ARM64 OFF
+          check_apple_target iphonesim-arm64 iOS iphonesimulator arm64 14.0 MACOS_ARM64 OFF
+          check_apple_target iphonesim-x86_64 iOS iphonesimulator x86_64 14.0 MACOS_X86_64 OFF
           # Verify single-pass multi-arch AUTO cleanly falls back to PORTABLE
           cmake -S vm -B build/macos-multiarch-portable -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
