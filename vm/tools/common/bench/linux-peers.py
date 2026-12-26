@@ -1,8 +1,8 @@
-"""Linux 64-bit multi-engine peer benchmark runner (QuickJS-NG, Node --jitless, PrimJS, Hermes).
+"""Linux 64-bit multi-engine peer benchmark runner (QuickJS-Turbo TJIT/TVM/PORTABLE, Bellard QuickJS, QuickJS-NG, PrimJS, Hermes).
 
 Runs unchanged V8-v7, micro56, and retained JetStream-17 workloads in alternating reversed blocks
-on a single pinned CPU with GNU time peak RSS measurement. Strictly scoped to 64-bit Linux hosts
-(ELF e_machine 62 and 183); other operating systems are rejected explicitly.
+on a single pinned CPU with GNU time peak RSS measurement. Node --jitless is excluded.
+Strictly scoped to 64-bit Linux hosts (ELF e_machine 62 and 183); other operating systems are rejected explicitly.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import tempfile
 import time
 import zlib
 
-SUPPORTED_ENGINES = ("quickjs-ng", "node", "primjs", "hermes")
+SUPPORTED_ENGINES = ("quickjs-ng", "bellard", "primjs", "hermes")
 SUPPORTED_LINUX_MACHINES = {62, 183}
 V8_FILES = (
     "base.js",
@@ -118,13 +118,9 @@ def engine_cmd(record: dict, script: Path) -> list[str]:
     kind = record["engine"]
     binary = record["binary"]
     extra = list(record.get("arguments", []))
-    if kind == "quickjs-ng":
+    if kind in ("quickjs-ng", "bellard"):
         if "--std" not in extra:
             extra.append("--std")
-        return [binary, *extra, str(script)]
-    if kind == "node":
-        if "--jitless" not in extra:
-            extra.append("--jitless")
         return [binary, *extra, str(script)]
     if kind == "primjs":
         return [binary, *extra, str(script)]
@@ -137,23 +133,13 @@ def engine_cmd(record: dict, script: Path) -> list[str]:
 
 def build_v8_script(kind: str, v8_dir: Path, wd: Path) -> Path:
     root = v8_dir.as_posix() + "/"
-    if kind == "quickjs-ng":
+    if kind in ("quickjs-ng", "bellard"):
         p = wd / "host.js"
+        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
         p.write_text(
             f"const root={json.dumps(root)};\n"
+            f"globalThis.performance={{now:()=>{now_expr}}};\n"
             "globalThis.load=p=>std.loadScript(root+p);\n"
-            'globalThis.scriptArgs=["bench.js"];\n'
-            'load("run.js");\n',
-            encoding="utf-8",
-        )
-        return p
-    if kind == "node":
-        p = wd / "host.cjs"
-        p.write_text(
-            f"const root={json.dumps(root)};\n"
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "globalThis.print=(...a)=>fs.writeSync(1,a.join(' ')+'\\n');\n"
-            "globalThis.load=p=>vm.runInThisContext(fs.readFileSync(root+p,'utf8'),{filename:p});\n"
             'globalThis.scriptArgs=["bench.js"];\n'
             'load("run.js");\n',
             encoding="utf-8",
@@ -193,23 +179,13 @@ def build_v8_script(kind: str, v8_dir: Path, wd: Path) -> Path:
 def build_micro_script(kind: str, v8_dir: Path, wd: Path) -> Path:
     root = v8_dir.as_posix() + "/"
     micro_name = "micro.js" if (v8_dir / "micro.js").is_file() else "microbench.js"
-    if kind == "quickjs-ng":
+    if kind in ("quickjs-ng", "bellard"):
         p = wd / "host.js"
+        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
         p.write_text(
             f"const root={json.dumps(root)};\n"
+            f"globalThis.performance={{now:()=>{now_expr}}};\n"
             "globalThis.load=p=>std.loadScript(root+p);\n"
-            'globalThis.scriptArgs=["bench.js"];\n'
-            f"load({json.dumps(micro_name)});\n",
-            encoding="utf-8",
-        )
-        return p
-    if kind == "node":
-        p = wd / "host.cjs"
-        p.write_text(
-            f"const root={json.dumps(root)};\n"
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "globalThis.print=(...a)=>fs.writeSync(1,a.join(' ')+'\\n');\n"
-            "globalThis.load=p=>vm.runInThisContext(fs.readFileSync(root+p,'utf8'),{filename:p});\n"
             'globalThis.scriptArgs=["bench.js"];\n'
             f"load({json.dumps(micro_name)});\n",
             encoding="utf-8",
@@ -267,29 +243,15 @@ def build_jet_script(
     common = "config:" + json.dumps(cfg, separators=(",", ":"))
     runner_posix = runner.as_posix()
 
-    if kind == "quickjs-ng":
+    if kind in ("quickjs-ng", "bellard"):
         p = wd / "host.js"
+        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
         p.write_text(
             "let __step=0;globalThis.__jetExtra={"
             + common
-            + ",now:()=>os.now()/1000,read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
+            + f",now:()=>{now_expr},read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
             "flush:()=>std.out.flush(),readline:()=>(__step++===0?'GO':'CHECK'),"
             "exit:n=>std.exit(n)};\n"
-            f"__jetExtra.load({json.dumps(runner_posix)});\n",
-            encoding="utf-8",
-        )
-        return p
-    if kind == "node":
-        p = wd / "host.cjs"
-        p.write_text(
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "const nativePerformance=require('node:perf_hooks').performance;\n"
-            "globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');\n"
-            "let __step=0;globalThis.__jetExtra={"
-            + common
-            + ",now:()=>nativePerformance.now(),read:p=>fs.readFileSync(p,'utf8'),"
-            "load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),"
-            "flush:()=>{},readline:()=>(__step++===0?'GO':'CHECK'),exit:n=>process.exit(n)};\n"
             f"__jetExtra.load({json.dumps(runner_posix)});\n",
             encoding="utf-8",
         )

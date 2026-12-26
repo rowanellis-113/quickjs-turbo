@@ -633,10 +633,16 @@ def main() -> int:
         "--node", default=shutil.which("node"), help="Path to Node.js binary (node:wasi)"
     )
     ap.add_argument("--build-dir", type=Path, help="Build root when compiling turbo/portable")
-    ap.add_argument("--turbo", type=Path, help="Prebuilt WASM32_TURBO qjs.wasm")
-    ap.add_argument("--portable", type=Path, help="Prebuilt PORTABLE qjs.wasm")
-    ap.add_argument("--ng", type=Path, help="Optional stock QuickJS-NG qjs.wasm")
-    ap.add_argument("--bellard", type=Path, help="Optional Bellard QuickJS qjs.wasm")
+    ap.add_argument(
+        "--turbo-tjit",
+        "--turbo",
+        dest="turbo_tjit",
+        type=Path,
+        help="Prebuilt WASM32_TURBO (TVM+WJIT) qjs.wasm",
+    )
+    ap.add_argument("--portable", type=Path, help="Prebuilt PORTABLE+WJIT qjs.wasm")
+    ap.add_argument("--ng", type=Path, help="Optional QuickJS-NG latest qjs.wasm")
+    ap.add_argument("--bellard", type=Path, help="Optional Bellard QuickJS latest qjs.wasm")
     ap.add_argument("--v8-dir", type=Path, help="Path to V8-v7 benchmark directory")
     ap.add_argument("--jetstream-dir", type=Path, help="Path to prepared JetStream directory")
     ap.add_argument("--only", default="perf,size,memory", help="Comma subset of: perf,size,memory")
@@ -659,10 +665,12 @@ def main() -> int:
     mem_workloads = [w.strip() for w in args.memory_workloads.split(",") if w.strip()]
 
     engines: dict[str, Path] = {}
-    if args.turbo:
-        engines["turbo"] = args.turbo.resolve()
+    if args.turbo_tjit:
+        engines["turbo-tjit"] = args.turbo_tjit.resolve()
     elif args.wasi_sdk and args.build_dir:
-        engines["turbo"] = build_wasi_cli(args.wasi_sdk, args.build_dir / "turbo", portable=False)
+        engines["turbo-tjit"] = build_wasi_cli(
+            args.wasi_sdk, args.build_dir / "turbo-tjit", portable=False
+        )
     if args.portable:
         engines["portable"] = args.portable.resolve()
     elif args.wasi_sdk and args.build_dir:
@@ -674,7 +682,7 @@ def main() -> int:
     if args.bellard:
         engines["bellard"] = args.bellard.resolve()
     if not engines:
-        ap.error("Provide --turbo/--portable or (--wasi-sdk + --build-dir)")
+        ap.error("Provide --turbo-tjit/--portable or (--wasi-sdk + --build-dir)")
 
     result: dict = {"schema": 1, "engines": {k: str(v) for k, v in engines.items()}}
 
@@ -690,7 +698,7 @@ def main() -> int:
                     path,
                     wasi_sdk=args.wasi_sdk,
                     binaryen_bin=args.binaryen,
-                    inspect_hot_loop=(eng == "turbo"),
+                    inspect_hot_loop=(eng == "turbo-tjit"),
                 )
                 result["binary_size"][eng] = sz
                 if hot is not None:
