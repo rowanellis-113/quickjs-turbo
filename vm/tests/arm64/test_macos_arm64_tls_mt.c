@@ -7,26 +7,25 @@
 
 #include "quickjs.h"
 
-static const char kWorkload[] =
-    "(() => {\n"
-    "  const arr = [1, 2, 3, 4, 5, 6, 7, 8];\n"
-    "  const reTest = /^[a-z0-9_]+$/i;\n"
-    "  const reRep = /foo/g;\n"
-    "  const obj = { a: 1, b: 2, c: 3, d: 4 };\n"
-    "  const dt = new Date(1700000000000);\n"
-    "  let acc = 0;\n"
-    "  for (let i = 0; i < 64; i++) {\n"
-    "    acc += arr.slice(1, 5).length;\n"
-    "    for (const x of arr) acc += x;\n"
-    "    if (reTest.test('abc_123')) acc += 1;\n"
-    "    acc += 'foo bar foo'.replace(reRep, 'baz').length;\n"
-    "    for (const k in obj) acc += obj[k];\n"
-    "    if ('c' in obj) acc += 1;\n"
-    "    acc += dt.getUTCFullYear() + dt.getUTCMonth();\n"
-    "    acc += JSON.stringify({ id: i, ok: true }).length;\n"
-    "  }\n"
-    "  return acc;\n"
-    "})()";
+static const char kWorkload[] = "(() => {\n"
+                                "  const arr = [1, 2, 3, 4, 5, 6, 7, 8];\n"
+                                "  const reTest = /^[a-z0-9_]+$/i;\n"
+                                "  const reRep = /foo/g;\n"
+                                "  const obj = { a: 1, b: 2, c: 3, d: 4 };\n"
+                                "  const dt = new Date(1700000000000);\n"
+                                "  let acc = 0;\n"
+                                "  for (let i = 0; i < 64; i++) {\n"
+                                "    acc += arr.slice(1, 5).length;\n"
+                                "    for (const x of arr) acc += x;\n"
+                                "    if (reTest.test('abc_123')) acc += 1;\n"
+                                "    acc += 'foo bar foo'.replace(reRep, 'baz').length;\n"
+                                "    for (const k in obj) acc += obj[k];\n"
+                                "    if ('c' in obj) acc += 1;\n"
+                                "    acc += dt.getUTCFullYear() + dt.getUTCMonth();\n"
+                                "    acc += JSON.stringify({ id: i, ok: true }).length;\n"
+                                "  }\n"
+                                "  return acc;\n"
+                                "})()";
 
 typedef struct WorkerArg {
     int id;

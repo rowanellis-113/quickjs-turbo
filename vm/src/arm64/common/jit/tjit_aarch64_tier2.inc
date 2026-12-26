@@ -1369,12 +1369,11 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 if (ps->kind == A64_PIN_OBJ) {
                     if (dom_arr_use[best_s]) {
                         int ta_len_ok = (cu->jrt && tjit_ta_proto_intact(cu->ctx, cu->jrt));
-                        ps->hoist_fast_arr =
-                            lp.pure_i32_arr
-                                ? 0u
-                                : ((dom_get_len_use[best_s] && !ta_len_ok)
-                                       ? 1u
-                                       : (has_put_arr_use[best_s] ? 3u : 2u));
+                        ps->hoist_fast_arr = lp.pure_i32_arr
+                                                 ? 0u
+                                                 : ((dom_get_len_use[best_s] && !ta_len_ok)
+                                                        ? 1u
+                                                        : (has_put_arr_use[best_s] ? 3u : 2u));
                         ps->hoist_chk_ta_len =
                             (uint8_t)(dom_get_len_use[best_s] && ps->hoist_fast_arr >= 2u);
                         if (ps->hoist_chk_ta_len) {
@@ -7763,8 +7762,8 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     if ((cu->used_fpr_mask & 0x3Fu) != 0x3Fu) {
                         A64T2VSlot idxv = cu->vs[cu->vs_depth - 1u];
                         int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
-                        int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14,
-                                                         deopt_lbl);
+                        int ir =
+                            a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
                         a64_ldr32(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
                         a64_cmp_rr(c, 0, ir, A64_X11);
                         a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
@@ -8110,8 +8109,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     A64T2VSlot recv = cu->vs[cu->vs_depth - 2u];
                     A64T2VSlot idxv = cu->vs[cu->vs_depth - 1u];
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
-                    int ir =
-                        a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
+                    int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
                     int breg = recv.is_arg ? A64_TJIT_ARG : A64_TJIT_LOC;
                     a64_ldp_jsval(c, A64_X12, A64_X13, breg, (int32_t)(recv.idx * 16u));
                     a64_cmn_ri(c, 0, A64_X13, 1);
@@ -8394,8 +8392,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     A64T2VSlot valv = cu->vs[cu->vs_depth - 1u];
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int32_t el_ok = tb_new_label(c);
-                    int ir =
-                        a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
+                    int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
                     a64_ldr32(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
                     a64_cmp_rr(c, 0, ir, A64_X11);
                     a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
@@ -8438,8 +8435,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     int32_t pe_ta = tb_new_label(c), pe_i32 = tb_new_label(c);
                     int32_t pe_u8 = tb_new_label(c), pe_u8c = tb_new_label(c);
                     int32_t pe_el_ok = tb_new_label(c), pe_done = tb_new_label(c);
-                    int ir =
-                        a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
+                    int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
                     a64_ldr32(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
                     a64_cmp_rr(c, 0, ir, A64_X11);
                     a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
@@ -9408,8 +9404,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int32_t vr_f64 = tb_new_label(c), vr_done = tb_new_label(c);
                     A64T2VSlot lhs = cu->vs[0];
-                    int lr =
-                        a64_t2_load_vs_i32_spec(cu, pos, c, &lhs, A64_X10, A64_X11, deopt_lbl);
+                    int lr = a64_t2_load_vs_i32_spec(cu, pos, c, &lhs, A64_X10, A64_X11, deopt_lbl);
                     a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, var_refs));
                     a64_ldr64(c, A64_X9, A64_X9, (int64_t)(vri * 8u));
                     a64_ldr64(c, A64_X9, A64_X9, (int64_t)offsetof(JSVarRef, pvalue));
