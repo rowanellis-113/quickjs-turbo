@@ -446,8 +446,9 @@ class AndroidNdkHelperTests(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     build_android_ndk.find_ndk(None)
 
-    def test_linux_build_peers_android_cohort_excludes_node_jitless(self) -> None:
-        script = Path(__file__).resolve().parents[1] / "tools/common/bench/linux-build-peers.py"
+    def test_linux_build_peers_5way_cohort_excludes_node_jitless(self) -> None:
+        bench_dir = Path(__file__).resolve().parents[1] / "tools/common/bench"
+        script = bench_dir / "linux-build-peers.py"
         spec = importlib.util.spec_from_file_location("linux_build_peers_mod", script)
         assert spec is not None and spec.loader is not None
         mod = importlib.util.module_from_spec(spec)
@@ -456,21 +457,24 @@ class AndroidNdkHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             out_dir = root / "peers-out"
-            qjs_linux = root / "qjs-linux"
+            qjs_tjit = root / "qjs-turbo-tjit"
+            qjs_tvm = root / "qjs-turbo-tvm"
+            qjs_port = root / "qjs-portable"
+            qjs_bel = root / "qjs-bellard"
+            qjs_ng = root / "qjs-ng"
             qjs_android = root / "qjs-android"
-            fake_node = root / "node"
-            for bin_path in (qjs_linux, qjs_android, fake_node):
+            for bin_path in (qjs_tjit, qjs_tvm, qjs_port, qjs_bel, qjs_ng, qjs_android):
                 bin_path.write_bytes(b"\x7fELF-mock-" + bin_path.name.encode("ascii"))
 
             with patch.object(mod, "host_elf_machine", return_value=183):
+                # Node --jitless flags (--fetch-node / --node) are removed and rejected
                 with self.assertRaises(SystemExit):
                     mod.main(
                         [
                             "--output",
                             str(out_dir),
-                            "--android-cohort",
-                            "--qjs-android",
-                            str(qjs_android),
+                            "--qjs-tjit",
+                            str(qjs_tjit),
                             "--fetch-node",
                             "--skip-primjs",
                             "--skip-hermes",
@@ -481,11 +485,10 @@ class AndroidNdkHelperTests(unittest.TestCase):
                         [
                             "--output",
                             str(out_dir),
-                            "--android-cohort",
-                            "--qjs-android",
-                            str(qjs_android),
+                            "--qjs-tjit",
+                            str(qjs_tjit),
                             "--node",
-                            str(fake_node),
+                            str(qjs_tjit),
                             "--skip-primjs",
                             "--skip-hermes",
                         ]
@@ -495,8 +498,16 @@ class AndroidNdkHelperTests(unittest.TestCase):
                         "--output",
                         str(out_dir),
                         "--android-cohort",
-                        "--qjs",
-                        str(qjs_linux),
+                        "--qjs-tjit",
+                        str(qjs_tjit),
+                        "--qjs-tvm",
+                        str(qjs_tvm),
+                        "--qjs-portable",
+                        str(qjs_port),
+                        "--qjs-bellard",
+                        str(qjs_bel),
+                        "--qjs-ng",
+                        str(qjs_ng),
                         "--qjs-android",
                         str(qjs_android),
                         "--skip-primjs",
@@ -507,9 +518,18 @@ class AndroidNdkHelperTests(unittest.TestCase):
             engines = json.loads((out_dir / "engines.json").read_text(encoding="utf-8"))
             names = [e["name"] for e in engines]
             kinds = {e["engine"] for e in engines}
-            self.assertEqual(names, ["cand", "android"])
+            self.assertEqual(
+                names, ["turbo-tjit", "turbo-tvm", "portable", "bellard", "ng", "android"]
+            )
+            self.assertIn("bellard", kinds)
             self.assertNotIn("node", kinds)
             self.assertNotIn("node", names)
+
+            # Verify linux-peers.py and linux-selected.py exclude node and support bellard
+            for fname in ("linux-peers.py", "linux-selected.py"):
+                p_src = (bench_dir / fname).read_text(encoding="utf-8")
+                self.assertNotIn('"--jitless"', p_src)
+                self.assertIn('"bellard"', p_src)
 
             # Reject missing explicit engine paths and empty manifests
             with patch.object(mod, "host_elf_machine", return_value=183):
@@ -1962,13 +1982,16 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
 
     def test_primary_timed_block_failures_return_nonzero_and_unverified(self) -> None:
         mod = self._load_mod()
+        self.assertNotIn("node", mod.ENGINE_LABELS)
+        for key in ("turbo_tjit", "turbo_tvm", "portable", "bellard", "ng"):
+            self.assertIn(key, mod.ENGINE_LABELS)
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
             dist = work / "dist"
             dist.mkdir()
             (dist / "acorn.mjs").write_text("// mock bundle\n", encoding="utf-8")
 
-            # Case 1: Precheck passes, both timed blocks fail on primary turbo -> rc=1, verified=0
+            # Case 1: Precheck passes, both timed blocks fail on primary turbo-tjit -> rc=1, verified=0
             seq_both_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
@@ -1981,11 +2004,10 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -1999,8 +2021,9 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             self.assertEqual(data1["verified_count"], 0)
             self.assertFalse(data1["packages"][0]["digest_match"])
             self.assertTrue(data1["primary_failures"])
+            self.assertNotIn("node", data1["engine_order"])
 
-            # Case 2: Precheck passes, only 1/2 timed blocks succeed on primary turbo -> rc=1, verified=0
+            # Case 2: Precheck passes, only 1/2 timed blocks succeed on primary turbo-tjit -> rc=1, verified=0
             seq_one_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
@@ -2013,11 +2036,10 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -2031,15 +2053,18 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             self.assertEqual(data2["verified_count"], 0)
             self.assertFalse(data2["packages"][0]["digest_match"])
 
-            # Case 3: Primary turbo completes 2/2 blocks, optional bellard fails -> rc=0, verified=1, peer_failures listed
+            # Case 3: Primary turbo-tjit + turbo-tvm complete 2/2 blocks, optional bellard fails -> rc=0, verified=1
             seq_peer_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
-                # Block 1: turbo, bellard
                 {"ok": True, "digest": "d1", "body_ms": 1.1, "load_ms": 0.1, "wall_ms": 2.1},
+                # Block 1: turbo_tjit, turbo_tvm, bellard
+                {"ok": True, "digest": "d1", "body_ms": 1.1, "load_ms": 0.1, "wall_ms": 2.1},
+                {"ok": True, "digest": "d1", "body_ms": 1.5, "load_ms": 0.1, "wall_ms": 2.5},
                 {"ok": False, "err": "DOMException not defined"},
-                # Block 2 (reversed): bellard, turbo
+                # Block 2 (reversed): bellard, turbo_tvm, turbo_tjit
                 {"ok": False, "err": "DOMException not defined"},
+                {"ok": True, "digest": "d1", "body_ms": 1.6, "load_ms": 0.1, "wall_ms": 2.6},
                 {"ok": True, "digest": "d1", "body_ms": 1.2, "load_ms": 0.1, "wall_ms": 2.2},
             ]
             out3 = work / "peer_fail.json"
@@ -2048,13 +2073,14 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
+                        "--turbo-tvm",
+                        "/mock/qjs-turbo-tvm",
                         "--bellard",
                         "/mock/qjs-bellard",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -2067,10 +2093,11 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             data3 = json.loads(out3.read_text(encoding="utf-8"))
             self.assertEqual(data3["verified_count"], 1)
             self.assertTrue(data3["packages"][0]["digest_match"])
+            self.assertEqual(data3["engine_order"], ["turbo_tjit", "turbo_tvm", "bellard"])
             self.assertEqual(len(data3["primary_failures"]), 0)
             self.assertEqual(len(data3["peer_failures"]), 2)
 
-            # Case 4: Precheck fails on primary turbo, both timed blocks succeed -> rc=1, verified=0
+            # Case 4: Precheck fails on primary turbo-tjit, both timed blocks succeed -> rc=1, verified=0
             seq_precheck_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "WRONG", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
@@ -2083,11 +2110,10 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -2116,6 +2142,9 @@ class DockerBenchEnvTests(unittest.TestCase):
 
         self.assertIn("safe.directory '*'", dockerfile)
         self.assertIn("sha256sum -c -", dockerfile)
+        self.assertIn("NG_VERSION=0.19.0", dockerfile)
+        self.assertIn("NG_SRC=/opt/quickjs-ng", dockerfile)
+        self.assertIn("NG_BIN=/opt/quickjs-ng/qjs", dockerfile)
         self.assertIn("PREINSTALL_V8", dockerfile)
         self.assertIn("PREINSTALL_JETSTREAM", dockerfile)
         self.assertIn("PREINSTALL_NPM100", dockerfile)
@@ -2126,8 +2155,10 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("--network=none", wf)
         self.assertIn("v8-native.json", wf)
         self.assertIn("jetstream10-native.json", wf)
+        self.assertIn("BENCH_IMAGE_5WAY_PEERS_OK", wf)
         self.assertIn("ghcr.io/rowanellis-113/quickjs-turbo-bench", readme)
         self.assertIn("vm/tools/common/bench/bootstrap.py", readme)
+        self.assertNotIn("--with-node-jitless", readme)
         self.assertIn("PRODUCTION.md", readme)
 
         release_wf = (repo_root / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -2245,13 +2276,35 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertEqual(parsed_nsh["cases"]["mount_component"], 628.6)
         self.assertGreater(parsed_nsh["reactive_geomean_ns"], 300.0)
         self.assertEqual(len(mod.V8_V7_FILES), 10)
+        self.assertEqual(len(mod.NG_SHA256), 64)
         self.assertEqual(len(mod.BELLARD_SHA256), 64)
+        self.assertEqual(mod.ALL_PEERS, ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng"))
         self.assertEqual(
-            mod.parse_csv_choices("turbo,ng,turbo", mod.ALL_PEERS, "--peers"),
-            ["turbo", "ng"],
+            mod.parse_csv_choices(
+                "turbo,ng,turbo-tjit", mod.ALL_PEERS, "--peers", mod.PEER_ALIASES
+            ),
+            ["turbo-tjit", "ng"],
         )
         with self.assertRaises(SystemExit):
-            mod.parse_csv_choices("bogus", mod.ALL_PEERS, "--peers")
+            mod.parse_csv_choices("bogus", mod.ALL_PEERS, "--peers", mod.PEER_ALIASES)
+
+        # Verify Node --jitless is removed and --ng-ref / --bellard-ref are exposed
+        bs_parser = mod.build_parser()
+        bs_opts = {opt for act in bs_parser._actions for opt in act.option_strings}
+        self.assertNotIn("--with-node-jitless", bs_opts)
+        self.assertIn("--ng-ref", bs_opts)
+        self.assertIn("--bellard-ref", bs_opts)
+        self.assertIn("--ng-src", bs_opts)
+        self.assertIn("--ng-bin", bs_opts)
+
+        # Verify bench_macos.py uses 5-way cohort and excludes Node --jitless
+        macos_bench_src = (repo_root / "vm/tools/x86/macos/bench_macos.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('"--jitless"', macos_bench_src)
+        self.assertIn('"turbo-tjit"', macos_bench_src)
+        self.assertIn('"turbo-tvm"', macos_bench_src)
+        self.assertIn('"portable"', macos_bench_src)
 
         for os_name, arch in (
             ("linux", "x86_64"),
@@ -2307,12 +2360,14 @@ class DockerBenchEnvTests(unittest.TestCase):
                         "runtimes": {
                             "wasmtime": {
                                 "v8": {
-                                    "turbo": {"median_score": 1052.0},
+                                    "turbo-tjit": {"median_score": 1180.0},
+                                    "portable": {"median_score": 980.0},
                                     "bellard": {"median_score": 780.0},
                                     "ng": {"median_score": 745.0},
                                 },
                                 "jetstream11": {
-                                    "turbo": {"geomean_ms": 112.5, "cases": {"Air": 95.0}},
+                                    "turbo-tjit": {"geomean_ms": 98.5, "cases": {"Air": 82.0}},
+                                    "portable": {"geomean_ms": 120.0, "cases": {"Air": 105.0}},
                                     "bellard": {"geomean_ms": 160.0, "cases": {"Air": 140.0}},
                                     "ng": {"geomean_ms": 150.0, "cases": {"Air": 135.0}},
                                 },
@@ -2330,8 +2385,15 @@ class DockerBenchEnvTests(unittest.TestCase):
         )
         for sym in ("--std", "js_std_load_script", "js_std_load_file", "js_os_now", "loadScript"):
             self.assertIn(sym, wasi_peers_src)
-        self.assertIn("bellard", mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")])
-        self.assertIn("bellard", mod.SUITE_SUPPORTED_PEERS[("jetstream", "wasm")])
+        self.assertEqual(
+            mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")],
+            ("turbo-tjit", "portable", "bellard", "ng"),
+        )
+        self.assertEqual(
+            mod.SUITE_SUPPORTED_PEERS[("jetstream", "wasm")],
+            ("turbo-tjit", "portable", "bellard", "ng"),
+        )
+        self.assertNotIn("turbo-tvm", mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")])
         self.assertNotIn("bellard", mod.SUITE_SUPPORTED_PEERS[("micro56", "wasm")])
 
         # P1-3: Windows npm100 bundler must use win32-safe npm-cli.js / cmd.exe npm.cmd invocation

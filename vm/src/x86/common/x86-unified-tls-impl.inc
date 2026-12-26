@@ -66,16 +66,6 @@ static __attribute__((constructor)) void QJS_X86_TLS_SYM(_tls_lib_init)(void)
     pthread_once(&QJS_X86_TLS_SYM(_tls_key_once), QJS_X86_TLS_SYM(_tls_create_key));
 }
 
-static __attribute__((destructor)) void QJS_X86_TLS_SYM(_tls_lib_fini)(void)
-{
-    if (atomic_exchange_explicit(&QJS_X86_TLS_SYM(_tls_key_ready), 0, memory_order_acq_rel)) {
-        for (unsigned i = 0; i < QJS_X86_TLS_CACHE_SLOTS; i++) {
-            atomic_store_explicit(&QJS_X86_TLS_SYM(_tls_slots)[i].tsd, 2u, memory_order_release);
-        }
-        pthread_key_delete(QJS_X86_TLS_SYM(_tls_dtor_key));
-    }
-}
-
 __attribute__((visibility("hidden"), noinline)) void *QJS_X86_TLS_SYM(_get_tls_slow)(uintptr_t tsd)
 {
     pthread_once(&QJS_X86_TLS_SYM(_tls_key_once), QJS_X86_TLS_SYM(_tls_create_key));
@@ -88,7 +78,7 @@ __attribute__((visibility("hidden"), noinline)) void *QJS_X86_TLS_SYM(_get_tls_s
         uintptr_t cur =
             atomic_load_explicit(&QJS_X86_TLS_SYM(_tls_slots)[i].tsd, memory_order_acquire);
         if (cur == tsd)
-            return QJS_X86_TLS_SYM(_tls_slots)[i].ptr;
+            return atomic_load_explicit(&QJS_X86_TLS_SYM(_tls_slots)[i].ptr, memory_order_relaxed);
         if (cur == 0u || cur == 2u) {
             uintptr_t expected = cur;
             if (atomic_compare_exchange_strong_explicit(&QJS_X86_TLS_SYM(_tls_slots)[i].tsd,
@@ -96,7 +86,8 @@ __attribute__((visibility("hidden"), noinline)) void *QJS_X86_TLS_SYM(_get_tls_s
                                                         memory_order_relaxed)) {
                 if (pthread_setspecific(QJS_X86_TLS_SYM(_tls_dtor_key),
                                         (void *)(uintptr_t)(i + 1u)) == 0) {
-                    QJS_X86_TLS_SYM(_tls_slots)[i].ptr = p;
+                    atomic_store_explicit(&QJS_X86_TLS_SYM(_tls_slots)[i].ptr, p,
+                                          memory_order_relaxed);
                     atomic_store_explicit(&QJS_X86_TLS_SYM(_tls_slots)[i].tsd, tsd,
                                           memory_order_release);
                 } else {

@@ -267,7 +267,6 @@ def main():
         *vm.get("extra_vm_functions", []),
         *vm.get("returning_forward_functions", []),
         *fast_opt_leaves,
-        "JS_FastNullProto",
         "JS_Call",
         "JS_FrameCallEntryDispatch",
         "JS_LinuxVirtualArgumentsStep",
@@ -298,7 +297,7 @@ def main():
     require_in_section(
         defined_symbols, "JS_LinuxVirtualArgumentsStep", varg_section, "__TEXT,__qjs_varg"
     )
-    for leaf_sym in (*fast_opt_leaves, "JS_FastNullProto"):
+    for leaf_sym in fast_opt_leaves:
         require_in_section(defined_symbols, leaf_sym, opt_section, "__TEXT,__qjs_opt")
     for opt_asm_sym in opt_asm_syms:
         if vm.get("native_c_invoke") or ("_" + opt_asm_sym) in defined_symbols:

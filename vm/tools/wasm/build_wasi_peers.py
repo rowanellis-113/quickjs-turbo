@@ -2,11 +2,12 @@
 """Build matched WASI (wasm32-wasip1) peer binaries for reproducible WASM benchmarking.
 
 Builds all requested engines with the identical WASI SDK toolchain, ``-O3 -DNDEBUG``,
-and 2 MiB WASI linear stack (``-Wl,-z,stack-size=2097152``, matching upstream CMakeLists.txt):
-  - ``qjs-wasm-turbo.wasm``    (QuickJS-Turbo ``WASM32_TURBO``)
-  - ``qjs-wasm-portable.wasm`` (QuickJS-Turbo ``PORTABLE``)
-  - ``qjs-wasm-ng.wasm``       (Unmodified pinned QuickJS-NG 0.17.0 from repo root or ``--ng-src``)
-  - ``qjs-wasm-bellard.wasm``  (Optional Bellard QuickJS from ``--bellard-src`` with minimal WASI host)
+and 2 MiB WASI linear stack (``-Wl,-z,stack-size=2097152``, matching upstream CMakeLists.txt).
+Wasm32 enables adaptive WJIT by default on both TVM and PORTABLE builds:
+  - ``qjs-wasm-turbo-tjit.wasm`` (QuickJS-Turbo ``WASM32_TURBO`` TVM + WJIT)
+  - ``qjs-wasm-portable.wasm``   (QuickJS-Turbo ``PORTABLE`` + WJIT)
+  - ``qjs-wasm-ng.wasm``         (QuickJS-NG latest from ``--ng-src`` or repo root fallback)
+  - ``qjs-wasm-bellard.wasm``    (Bellard QuickJS latest from ``--bellard-src`` with minimal WASI host)
 """
 
 from __future__ import annotations
@@ -364,8 +365,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--only",
-        default="turbo,portable,ng,bellard",
-        help="Comma subset of peers to build: turbo,portable,ng,bellard",
+        default="turbo-tjit,portable,ng,bellard",
+        help="Comma subset of peers to build: turbo-tjit,portable,ng,bellard (alias: turbo=turbo-tjit)",
     )
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 4))
     args = ap.parse_args(argv)
@@ -373,21 +374,22 @@ def main(argv: list[str] | None = None) -> int:
     wasi_sdk = args.wasi_sdk.resolve()
     build_root = args.build_root.resolve()
     out_dir = args.out_dir.resolve()
-    selected = {s.strip() for s in args.only.split(",") if s.strip()}
+    alias_map = {"turbo": "turbo-tjit", "tjit": "turbo-tjit"}
+    selected = {alias_map.get(s.strip(), s.strip()) for s in args.only.split(",") if s.strip()}
 
     built: dict[str, dict[str, object]] = {}
 
-    if "turbo" in selected:
+    if "turbo-tjit" in selected:
         p = build_cmake_wasi(
             REPO_ROOT,
-            build_root / "turbo",
+            build_root / "turbo-tjit",
             wasi_sdk,
             ["-DQJS_FRAME_BACKEND=WASM32_TURBO", "-DQJS_FRAME_BUILD_TESTS=OFF"],
             args.jobs,
-            out_dir / "qjs-wasm-turbo.wasm",
+            out_dir / "qjs-wasm-turbo-tjit.wasm",
             "vm/qjs",
         )
-        built["turbo"] = {"path": str(p), "bytes": p.stat().st_size, "sha256": _sha256(p)}
+        built["turbo-tjit"] = {"path": str(p), "bytes": p.stat().st_size, "sha256": _sha256(p)}
 
     if "portable" in selected:
         p = build_cmake_wasi(

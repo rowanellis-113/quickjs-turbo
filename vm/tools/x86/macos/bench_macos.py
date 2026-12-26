@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Intel macOS x86-64 6-engine release cohort benchmark runner.
+"""Intel macOS x86-64 5-engine release cohort benchmark runner.
 
-Measures unchanged V8-v7 (4 alternating blocks), micro56 (6 alternating blocks),
-and JetStream-17 (102 compatibility fingerprint runs + 2 alternating blocks)
-under Darwin THREAD_AFFINITY_POLICY (tag 1) with /usr/bin/time -l peak RSS,
-emitting both the release JSON receipt and Markdown report compatible with
-vm/ci/check_release_peers.py.
+Compares QuickJS-Turbo TJIT, QuickJS-Turbo TVM (no JIT), QuickJS-Turbo PORTABLE,
+Bellard QuickJS latest, and QuickJS-NG latest across unchanged V8-v7 (4 alternating blocks),
+micro56 (6 alternating blocks), and JetStream-17 (compatibility fingerprint runs + 2 alternating
+blocks) under Darwin THREAD_AFFINITY_POLICY (tag 1) with /usr/bin/time -l peak RSS.
+Node --jitless is excluded.
 """
 
 from __future__ import annotations
@@ -28,8 +28,11 @@ import tempfile
 import time
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-FORWARD_ORDER = ("turbo", "density", "previous", "ng", "bellard", "node")
-REPORT_ROW_ORDER = ("turbo", "node", "bellard", "ng", "density", "previous")
+FORWARD_ORDER = ("turbo-tjit", "turbo-tvm", "portable", "ng", "bellard")
+REPORT_ROW_ORDER = ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng")
+LATEST_NG_VERSION = "0.19.0"
+LATEST_NG_COMMIT = "1be9d97be830a174ac53ff64fa3d819d264c62df"
+LATEST_BELLARD_VERSION = "2026-06-04"
 
 
 def _read_upstream_pin() -> tuple[str, str]:
@@ -67,7 +70,7 @@ NSH_JSCALL_CASES = (
     ("3.", "mount_component", "3. mount_component (5x fclosure)"),
 )
 NSH_JSCALL_REACTIVE_CASES = ("reactive_thunk", "prop_getter_thunk", "mount_component")
-NSH_JSCALL_ORDER = ("turbo", "density", "portable", "previous", "ng")
+NSH_JSCALL_ORDER = ("turbo-tjit", "turbo-tvm", "portable", "ng")
 
 
 def pin_darwin_core(tag_id: int = 1) -> int:
@@ -285,28 +288,17 @@ def load_jet_cases(repo: Path, work: Path):
 
 def build_v8_host(kind: str, v8_run_dir: Path, wd: Path) -> Path:
     root = v8_run_dir.as_posix() + "/"
-    if kind in ("qjs", "bellard"):
-        p = wd / "v8_host.js"
-        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
-        txt = (
-            f"const root={json.dumps(root)};\n"
-            f"globalThis.performance={{now:()=>{now_expr}}};\n"
-            "globalThis.load=p=>std.loadScript(root+p);\n"
-            'globalThis.scriptArgs=["bench.js"];\n'
-            'load("run.js");\n'
-        )
-    else:
-        p = wd / "v8_host.cjs"
-        txt = (
-            f"const root={json.dumps(root)};\n"
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "const {performance}=require('node:perf_hooks');\n"
-            "globalThis.performance=performance;\n"
-            "globalThis.print=(...a)=>fs.writeSync(1,a.join(' ')+'\\n');\n"
-            "globalThis.load=p=>vm.runInThisContext(fs.readFileSync(root+p,'utf8'),{filename:p});\n"
-            'globalThis.scriptArgs=["bench.js"];\n'
-            'load("run.js");\n'
-        )
+    if kind not in ("qjs", "bellard"):
+        raise ValueError(f"Unsupported engine kind: {kind}")
+    p = wd / "v8_host.js"
+    now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
+    txt = (
+        f"const root={json.dumps(root)};\n"
+        f"globalThis.performance={{now:()=>{now_expr}}};\n"
+        "globalThis.load=p=>std.loadScript(root+p);\n"
+        'globalThis.scriptArgs=["bench.js"];\n'
+        'load("run.js");\n'
+    )
     with p.open("w", encoding="utf-8", newline="\n") as f:
         f.write(txt)
     return p
@@ -314,24 +306,15 @@ def build_v8_host(kind: str, v8_run_dir: Path, wd: Path) -> Path:
 
 def build_micro_host(kind: str, micro_path: Path, wd: Path) -> Path:
     mp = micro_path.as_posix()
-    if kind in ("qjs", "bellard"):
-        p = wd / "micro_host.js"
-        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
-        txt = (
-            f"globalThis.performance={{now:()=>{now_expr}}};\n"
-            'globalThis.scriptArgs=["bench.js"];\n'
-            f"std.loadScript({json.dumps(mp)});\n"
-        )
-    else:
-        p = wd / "micro_host.cjs"
-        txt = (
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "const {performance}=require('node:perf_hooks');\n"
-            "globalThis.performance=performance;\n"
-            "globalThis.print=(...a)=>fs.writeSync(1,a.join(' ')+'\\n');\n"
-            'globalThis.scriptArgs=["bench.js"];\n'
-            f"vm.runInThisContext(fs.readFileSync({json.dumps(mp)},'utf8'),{{filename:'microbench.js'}});\n"
-        )
+    if kind not in ("qjs", "bellard"):
+        raise ValueError(f"Unsupported engine kind: {kind}")
+    p = wd / "micro_host.js"
+    now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
+    txt = (
+        f"globalThis.performance={{now:()=>{now_expr}}};\n"
+        'globalThis.scriptArgs=["bench.js"];\n'
+        f"std.loadScript({json.dumps(mp)});\n"
+    )
     with p.open("w", encoding="utf-8", newline="\n") as f:
         f.write(txt)
     return p
@@ -347,6 +330,8 @@ def build_jet_host(
     runner: Path,
     wd: Path,
 ) -> Path:
+    if kind not in ("qjs", "bellard"):
+        raise ValueError(f"Unsupported engine kind: {kind}")
     cfg = dict(
         case,
         phase=phase,
@@ -363,30 +348,16 @@ def build_jet_host(
             cfg["binaryPreloads"][fp] = list(Path(fp).read_bytes())
     common = "config:" + json.dumps(cfg, separators=(",", ":"))
     runner_posix = runner.as_posix()
-    if kind in ("qjs", "bellard"):
-        p = wd / "jet_host.js"
-        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
-        txt = (
-            "let __step=0;globalThis.__jetExtra={"
-            + common
-            + f",now:()=>{now_expr},read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
-            "flush:()=>std.out.flush(),readline:()=>(__step++===0?'GO':'CHECK'),"
-            "exit:n=>std.exit(n)};\n"
-            f"__jetExtra.load({json.dumps(runner_posix)});\n"
-        )
-    else:
-        p = wd / "jet_host.cjs"
-        txt = (
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "const nativePerformance=require('node:perf_hooks').performance;\n"
-            "globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');\n"
-            "let __step=0;globalThis.__jetExtra={"
-            + common
-            + ",now:()=>nativePerformance.now(),read:p=>fs.readFileSync(p,'utf8'),"
-            "load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),"
-            "flush:()=>{},readline:()=>(__step++===0?'GO':'CHECK'),exit:n=>process.exit(n)};\n"
-            f"__jetExtra.load({json.dumps(runner_posix)});\n"
-        )
+    p = wd / "jet_host.js"
+    now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
+    txt = (
+        "let __step=0;globalThis.__jetExtra={"
+        + common
+        + f",now:()=>{now_expr},read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
+        "flush:()=>std.out.flush(),readline:()=>(__step++===0?'GO':'CHECK'),"
+        "exit:n=>std.exit(n)};\n"
+        f"__jetExtra.load({json.dumps(runner_posix)});\n"
+    )
     with p.open("w", encoding="utf-8", newline="\n") as f:
         f.write(txt)
     return p
@@ -500,9 +471,7 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
     totals = summarize_receipt(receipt)
     engines = receipt["engines"]
     tag = receipt["tag"]
-    prev_tag = engines["previous"]["version"]
-    cur_col = short_turbo_col(tag)
-    prev_col = short_turbo_col(prev_tag)
+    row_order = [r for r in REPORT_ROW_ORDER if r in engines] or list(engines)
     main_commit = receipt["source_commits"]["main"]
 
     lines = [
@@ -516,7 +485,7 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
         "| Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-17 body ms ↓ | V8-v7 peak MiB ↓ |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
-    for role in REPORT_ROW_ORDER:
+    for role in row_order:
         t = totals[role]
         lbl = engines[role]["label"]
         lines.append(
@@ -535,7 +504,7 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
             "| --- | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
-    for role in REPORT_ROW_ORDER:
+    for role in row_order:
         t = totals[role]
         lbl = engines[role]["label"]
         lines.append(
@@ -543,35 +512,31 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
             f"{t['jet_rss']:.3f} | {t['ts_octane_rss']:.2f} |"
         )
 
-    tb = totals["turbo"]
-    pv = totals["previous"]
+    tb = totals["turbo-tjit"]
+    tvm = totals["turbo-tvm"]
+    pt = totals["portable"]
     ng = totals["ng"]
     bl = totals["bellard"]
-    nd = totals["node"]
-    v8_pct = (tb["v8v7"] / pv["v8v7"] - 1.0) * 100.0
-    v8_wins = sum(1 for c in V8_CASES if tb["v8_cases"][c] >= pv["v8_cases"][c])
-    micro_pct = (tb["micro56"] / pv["micro56"] - 1.0) * 100.0
-    micro_wins = sum(1 for c in tb["micro_order"] if tb["micro_cases"][c] <= pv["micro_cases"][c])
-    js_pct = (tb["js17"] / pv["js17"] - 1.0) * 100.0
-    js_wins = sum(1 for c in tb["jet_cases"] if tb["jet_cases"][c] <= pv["jet_cases"][c])
     js_wins_ng = sum(1 for c in tb["jet_cases"] if tb["jet_cases"][c] <= ng["jet_cases"][c])
     js_wins_bl = sum(1 for c in tb["jet_cases"] if tb["jet_cases"][c] <= bl["jet_cases"][c])
-    node_rss_ratio = nd["jet_rss"] / tb["jet_rss"]
 
     lines.extend(
         [
             "",
             (
-                f"> **Same-session `{tag}` vs `{prev_tag}`**: "
-                f"V8-v7 `{v8_pct:+.2f}%` (`{tb['v8v7']:,.1f}` vs `{pv['v8v7']:,.1f}`, "
-                f"`{v8_wins}/8` subtests; `{100.0 * tb['v8v7'] / nd['v8v7']:.1f}%` of Node `--jitless`, "
-                f"`{tb['v8v7'] / ng['v8v7']:.2f}×` stock NG, `{tb['v8v7'] / bl['v8v7']:.2f}×` Bellard), "
-                f"micro56 `{micro_pct:+.2f}%` (`{tb['micro56']:.2f}` vs `{pv['micro56']:.2f} ns/op`, "
-                f"`{micro_wins}/56` cases), and JetStream-17 body time `{js_pct:+.2f}%` "
-                f"(`{tb['js17']:.2f}` vs `{pv['js17']:.2f} ms`, `{js_wins}/17` vs `{prev_col}`, "
-                f"`{js_wins_ng}/17` vs stock NG `{ng['js17'] / tb['js17']:.2f}×`, "
+                f"> **Same-session 5-way comparison (`{tag}`)**: "
+                f"Turbo TJIT V8-v7 `{tb['v8v7']:,.1f}` "
+                f"(`{tb['v8v7'] / tvm['v8v7']:.2f}×` Turbo TVM, "
+                f"`{tb['v8v7'] / pt['v8v7']:.2f}×` Turbo PORTABLE, "
+                f"`{tb['v8v7'] / ng['v8v7']:.2f}×` QuickJS-NG, "
+                f"`{tb['v8v7'] / bl['v8v7']:.2f}×` Bellard), "
+                f"micro56 `{tb['micro56']:.2f} ns/op` "
+                f"(`{ng['micro56'] / tb['micro56']:.2f}×` NG, `{bl['micro56'] / tb['micro56']:.2f}×` Bellard), "
+                f"and JetStream-17 `{tb['js17']:.2f} ms` "
+                f"(`{tvm['js17'] / tb['js17']:.2f}×` TVM, `{pt['js17'] / tb['js17']:.2f}×` PORTABLE, "
+                f"`{js_wins_ng}/17` vs NG `{ng['js17'] / tb['js17']:.2f}×`, "
                 f"`{js_wins_bl}/17` vs Bellard `{bl['js17'] / tb['js17']:.2f}×`) at "
-                f"`{tb['jet_rss']:.2f} MiB` median JetStream peak RSS (`{node_rss_ratio:.2f}×` lower than Node)."
+                f"`{tb['jet_rss']:.2f} MiB` median JetStream peak RSS."
             ),
             "",
             "## Block stability",
@@ -580,29 +545,36 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
             "| --- | ---: | ---: |",
         ]
     )
-    for role in REPORT_ROW_ORDER:
+    for role in row_order:
         t = totals[role]
         lbl = engines[role]["label"]
         v8_seq = ", ".join(f"{s:,.1f}" for s in t["v8_scores"])
         lo, hi = min(t["micro_scores"]), max(t["micro_scores"])
         lines.append(f"| {lbl} | {v8_seq} | {lo:.2f}–{hi:.2f} |")
 
-    peer_hdr = f"| Workload | {cur_col} | Node --jitless | Bellard | NG | Density | {prev_col} |"
-    peer_sep = "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"
+    col_names = {
+        "turbo-tjit": "Turbo TJIT",
+        "turbo-tvm": "Turbo TVM",
+        "portable": "Turbo PORTABLE",
+        "bellard": "Bellard",
+        "ng": "QuickJS-NG",
+    }
+    peer_hdr = "| Workload | " + " | ".join(col_names.get(r, r) for r in row_order) + " |"
+    peer_sep = "| --- | " + " | ".join("---:" for _ in row_order) + " |"
 
     lines.extend(["", "## V8-v7 scores ↑", "", peer_hdr, peer_sep])
     for c in V8_CASES:
-        vals = " | ".join(f"{totals[r]['v8_cases'][c]:.3f}" for r in REPORT_ROW_ORDER)
+        vals = " | ".join(f"{totals[r]['v8_cases'][c]:.3f}" for r in row_order)
         lines.append(f"| {c} | {vals} |")
 
     lines.extend(["", "## micro56 latency (ns/op) ↓", "", peer_hdr, peer_sep])
-    for c in totals["turbo"]["micro_order"]:
-        vals = " | ".join(f"{totals[r]['micro_cases'][c]:.3f}" for r in REPORT_ROW_ORDER)
+    for c in totals["turbo-tjit"]["micro_order"]:
+        vals = " | ".join(f"{totals[r]['micro_cases'][c]:.3f}" for r in row_order)
         lines.append(f"| {c} | {vals} |")
 
     lines.extend(["", "## JetStream-17 body time (ms) ↓", "", peer_hdr, peer_sep])
-    for c in sorted(totals["turbo"]["jet_cases"]):
-        vals = " | ".join(f"{totals[r]['jet_cases'][c]:.3f}" for r in REPORT_ROW_ORDER)
+    for c in sorted(totals["turbo-tjit"]["jet_cases"]):
+        vals = " | ".join(f"{totals[r]['jet_cases'][c]:.3f}" for r in row_order)
         lines.append(f"| {c} | {vals} |")
 
     nsh_runs = receipt.get("nsh_jscall") or []
@@ -625,14 +597,7 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
             )
         active_roles = [r for r in nsh_roles if r in nsh_summary]
         if active_roles:
-            col_labels = {
-                "turbo": cur_col,
-                "density": "Density",
-                "portable": "Portable",
-                "previous": prev_col,
-                "ng": "NG",
-            }
-            nsh_hdr = "| Workload | " + " | ".join(col_labels[r] for r in active_roles) + " |"
+            nsh_hdr = "| Workload | " + " | ".join(col_names.get(r, r) for r in active_roles) + " |"
             nsh_sep = "| --- | " + " | ".join("---:" for _ in active_roles) + " |"
             lines.extend(
                 [
@@ -664,7 +629,7 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
             "| --- | ---: | ---: |",
         ]
     )
-    for role in REPORT_ROW_ORDER:
+    for role in row_order:
         e = engines[role]
         src = e.get("source") or e.get("commit") or e["version"]
         lines.append(f"| {e['label']} | {src} | {e['sha256']} |")
@@ -682,51 +647,55 @@ def render_markdown(receipt: dict, json_filename: str = "macos-x86_64.json") -> 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--tag", default="v0.18.0-turbo.1", help="Release cohort tag (e.g. v0.18.0-turbo.1)"
+        "--tag", default="v0.18.0-turbo.4", help="Release cohort tag (e.g. v0.18.0-turbo.4)"
     )
-    ap.add_argument("--prev-tag", default="v0.17.0-turbo.13", help="Previous release tag")
     ap.add_argument(
+        "--turbo-tjit",
         "--turbo",
+        dest="turbo_tjit",
         type=Path,
-        default=REPO_ROOT / "build/macos-x86_64-v018/qjs",
-        help="Candidate MACOS_X86_64 qjs binary",
+        default=REPO_ROOT / "build/macos-x86_64-tjit/qjs",
+        help="Candidate MACOS_X86_64 Turbo TJIT qjs binary",
+    )
+    ap.add_argument(
+        "--turbo-tvm",
+        type=Path,
+        default=None,
+        help="Optional MACOS_X86_64 Turbo TVM (no JIT) qjs binary (defaults to --turbo-tjit with QJS_BASELINE_JIT=0)",
+    )
+    ap.add_argument(
+        "--portable",
+        type=Path,
+        default=REPO_ROOT / "build/macos-x86_64-portable/qjs",
+        help="Turbo PORTABLE qjs binary",
     )
     ap.add_argument("--turbo-commit", default="", help="Commit SHA for candidate qjs")
     ap.add_argument(
-        "--previous",
-        type=Path,
-        default=REPO_ROOT / "build/macos-x86_64-t13-tag/qjs",
-        help="Previous release MACOS_X86_64 qjs binary",
-    )
-    ap.add_argument(
-        "--previous-commit",
-        default="a5fc8c6d",
-        help="Commit SHA for previous release qjs",
-    )
-    ap.add_argument(
         "--ng",
         type=Path,
-        default=REPO_ROOT / "build/stock-ng-018/qjs",
-        help=f"Stock QuickJS-NG {UPSTREAM_NG_VERSION} qjs binary",
+        default=REPO_ROOT / "build/stock-ng-latest/qjs",
+        help=f"QuickJS-NG latest ({LATEST_NG_VERSION}) qjs binary",
     )
     ap.add_argument(
         "--ng-version",
-        default=UPSTREAM_NG_VERSION,
-        help=f"Stock QuickJS-NG version label (default: {UPSTREAM_NG_VERSION})",
+        default=LATEST_NG_VERSION,
+        help=f"QuickJS-NG version label (default: {LATEST_NG_VERSION})",
     )
     ap.add_argument(
         "--ng-commit",
-        default=UPSTREAM_NG_COMMIT,
-        help="Stock QuickJS-NG upstream commit SHA",
+        default=LATEST_NG_COMMIT,
+        help="QuickJS-NG upstream commit SHA",
     )
     ap.add_argument(
         "--bellard",
         type=Path,
         default=REPO_ROOT / "build/macos-bench-corpora/bellard/qjs",
-        help="Bellard QuickJS 2026-06-04 qjs binary",
+        help=f"Bellard QuickJS latest ({LATEST_BELLARD_VERSION}) qjs binary",
     )
     ap.add_argument(
-        "--node", type=Path, default=None, help="Node.js binary (defaults to PATH node)"
+        "--bellard-version",
+        default=LATEST_BELLARD_VERSION,
+        help=f"Bellard QuickJS version label (default: {LATEST_BELLARD_VERSION})",
     )
     ap.add_argument(
         "--corpora-dir",
@@ -740,25 +709,28 @@ def main(argv: list[str] | None = None) -> int:
         default=REPO_ROOT / "vm/docs/benchmarks/turbo.13/macos-x86_64.json",
         help="Reference release receipt for pinned workload & JetStream check fingerprints",
     )
-    ap.add_argument("--nsh-turbo", type=Path, default=None, help="Candidate nsh_jscall binary")
-    ap.add_argument("--nsh-portable", type=Path, default=None, help="Portable nsh_jscall binary")
     ap.add_argument(
-        "--nsh-previous", type=Path, default=None, help="Previous release nsh_jscall binary"
+        "--nsh-turbo-tjit",
+        "--nsh-turbo",
+        dest="nsh_turbo_tjit",
+        type=Path,
+        default=None,
+        help="Candidate Turbo TJIT nsh_jscall binary",
     )
-    ap.add_argument("--nsh-ng", type=Path, default=None, help="Stock NG nsh_jscall binary")
+    ap.add_argument("--nsh-turbo-tvm", type=Path, default=None, help="Turbo TVM nsh_jscall binary")
+    ap.add_argument("--nsh-portable", type=Path, default=None, help="Portable nsh_jscall binary")
+    ap.add_argument("--nsh-ng", type=Path, default=None, help="QuickJS-NG nsh_jscall binary")
     ap.add_argument(
         "--nsh-blocks", type=int, default=5, help="Alternating timed blocks for nsh_jscall"
     )
     ap.add_argument("--host-label", default="", help="Override host hardware/compiler label")
     ap.add_argument("--out-json", type=Path, default=None, help="Output JSON receipt path")
     ap.add_argument("--out-md", type=Path, default=None, help="Output Markdown report path")
-    ap.add_argument(
-        "--probe", action="store_true", help="Run single V8-v7 probe on node/turbo/previous"
-    )
+    ap.add_argument("--probe", action="store_true", help="Run single V8-v7 probe on all 5 engines")
     ap.add_argument(
         "--refresh-jet-bench",
         action="store_true",
-        help="Re-run Phase 4 JetStream-17 bench (all 204 runs) in an existing receipt",
+        help="Re-run Phase 4 JetStream-17 bench in an existing receipt",
     )
     ap.add_argument("--render-only", action="store_true", help="Re-render Markdown from --out-json")
     args = ap.parse_args(argv)
@@ -779,12 +751,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"RENDER_DONE wrote {out_md}", flush=True)
         return 0
 
-    node_found = str(args.node) if args.node else shutil.which("node")
-    if not node_found:
-        raise SystemExit("Node.js binary not found on PATH; pass --node")
-    node_bin = Path(node_found).resolve()
-    node_ver = subprocess.check_output([str(node_bin), "-v"], text=True).strip()
-
     if pin_darwin_core(1) != 0:
         raise RuntimeError("Darwin THREAD_AFFINITY_POLICY failed")
 
@@ -794,47 +760,49 @@ def main(argv: list[str] | None = None) -> int:
             ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], text=True
         ).strip()
     )
-    prev_commit = args.previous_commit.strip()
     ng_version = args.ng_version.strip()
     ng_commit = args.ng_commit.strip()
+    bellard_version = args.bellard_version.strip()
     cur_short = args.tag.lstrip("v")
-    prev_short = args.prev_tag.lstrip("v")
+    tvm_path = args.turbo_tvm if args.turbo_tvm is not None else args.turbo_tjit
+    tvm_env = {} if args.turbo_tvm is not None else {"QJS_BASELINE_JIT": "0"}
 
     runtime_engines = {
-        "turbo": dict(
+        "turbo-tjit": dict(
             kind="qjs",
-            exec_path=args.turbo.resolve(),
-            binary=sanitize_binary_path(args.turbo, REPO_ROOT),
+            exec_path=args.turbo_tjit.resolve(),
+            binary=sanitize_binary_path(args.turbo_tjit, REPO_ROOT),
             args=["--std"],
             env={},
             commit=head_commit,
             backend="MACOS_X86_64",
             version=args.tag,
-            label=f"QuickJS-Turbo ({cur_short})",
+            label=f"QuickJS-Turbo TJIT ({cur_short})",
             source=head_commit,
         ),
-        "density": dict(
+        "turbo-tvm": dict(
             kind="qjs",
-            exec_path=args.turbo.resolve(),
-            binary=sanitize_binary_path(args.turbo, REPO_ROOT),
+            exec_path=tvm_path.resolve(),
+            binary=sanitize_binary_path(tvm_path, REPO_ROOT),
             args=["--std"],
-            env={"QJS_DISABLE_OWN_BYTECODE_TAIL": "1", "QJS_PROPERTY_IC_WARMUP": "16"},
+            env=tvm_env,
             commit=head_commit,
+            backend="MACOS_X86_64",
             version=args.tag,
-            label=f"QuickJS-Turbo ({cur_short} density)",
+            label=f"QuickJS-Turbo TVM ({cur_short})",
             source=head_commit,
         ),
-        "previous": dict(
+        "portable": dict(
             kind="qjs",
-            exec_path=args.previous.resolve(),
-            binary=sanitize_binary_path(args.previous, REPO_ROOT),
+            exec_path=args.portable.resolve(),
+            binary=sanitize_binary_path(args.portable, REPO_ROOT),
             args=["--std"],
             env={},
-            commit=prev_commit,
-            backend="MACOS_X86_64",
-            version=args.prev_tag,
-            label=f"QuickJS-Turbo ({prev_short})",
-            source=prev_commit,
+            commit=head_commit,
+            backend="PORTABLE",
+            version=args.tag,
+            label=f"QuickJS-Turbo PORTABLE ({cur_short})",
+            source=head_commit,
         ),
         "ng": dict(
             kind="qjs",
@@ -854,20 +822,9 @@ def main(argv: list[str] | None = None) -> int:
             args=["--std"],
             env={},
             commit=None,
-            version="2026-06-04",
-            label="Bellard QuickJS 2026-06-04",
-            source="2026-06-04",
-        ),
-        "node": dict(
-            kind="node",
-            exec_path=node_bin,
-            binary=sanitize_binary_path(node_bin, REPO_ROOT),
-            args=["--jitless"],
-            env={},
-            commit=None,
-            version=node_ver,
-            label=f"Node {node_ver} --jitless",
-            source=node_ver,
+            version=bellard_version,
+            label=f"Bellard QuickJS {bellard_version}",
+            source=bellard_version,
         ),
     }
     for role, rec in runtime_engines.items():
@@ -877,23 +834,23 @@ def main(argv: list[str] | None = None) -> int:
         rec["sha256"] = sha256_file(p)
 
     nsh_runtime_engines: dict[str, dict] = {}
-    if args.nsh_turbo is not None:
+    if args.nsh_turbo_tjit is not None:
         nsh_specs = [
             (
-                "turbo",
-                args.nsh_turbo,
+                "turbo-tjit",
+                args.nsh_turbo_tjit,
                 {},
                 head_commit,
                 args.tag,
-                f"QuickJS-Turbo ({cur_short})",
+                f"QuickJS-Turbo TJIT ({cur_short})",
             ),
             (
-                "density",
-                args.nsh_turbo,
-                {"QJS_DISABLE_OWN_BYTECODE_TAIL": "1", "QJS_PROPERTY_IC_WARMUP": "16"},
+                "turbo-tvm",
+                args.nsh_turbo_tvm or args.nsh_turbo_tjit,
+                {} if args.nsh_turbo_tvm is not None else {"QJS_BASELINE_JIT": "0"},
                 head_commit,
                 args.tag,
-                f"QuickJS-Turbo ({cur_short} density)",
+                f"QuickJS-Turbo TVM ({cur_short})",
             ),
             (
                 "portable",
@@ -901,15 +858,7 @@ def main(argv: list[str] | None = None) -> int:
                 {},
                 head_commit,
                 args.tag,
-                f"QuickJS-Turbo ({cur_short} portable)",
-            ),
-            (
-                "previous",
-                args.nsh_previous,
-                {},
-                prev_commit,
-                args.prev_tag,
-                f"QuickJS-Turbo ({prev_short})",
+                f"QuickJS-Turbo PORTABLE ({cur_short})",
             ),
             (
                 "ng",
@@ -945,7 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.probe:
         with tempfile.TemporaryDirectory(dir=work) as td:
             wd = Path(td)
-            for name in ("node", "turbo", "previous"):
+            for name in FORWARD_ORDER:
                 rec = runtime_engines[name]
                 h = build_v8_host(rec["kind"], v8_run_dir, wd)
                 out, _, el, rss = run_timed(
@@ -953,7 +902,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 sc, _ = parse_v8(out)
                 print(
-                    f"PROBE V8 {name:8s}: score={sc:7.1f} rss={rss / 1024.0:5.1f}MiB ({el:.1f}s)",
+                    f"PROBE V8 {name:11s}: score={sc:7.1f} rss={rss / 1024.0:5.1f}MiB ({el:.1f}s)",
                     flush=True,
                 )
         return 0
@@ -985,7 +934,6 @@ def main(argv: list[str] | None = None) -> int:
             source_commits=dict(
                 main=head_commit,
                 base=head_commit,
-                previous=prev_commit,
                 ng=ng_commit,
             ),
             workloads=dict(
@@ -1036,7 +984,10 @@ def main(argv: list[str] | None = None) -> int:
         wd = Path(td)
 
         if not args.refresh_jet_bench:
-            print("=== PHASE 1: V8-v7 (4 blocks x 6 engines = 24 runs) ===", flush=True)
+            print(
+                f"=== PHASE 1: V8-v7 (4 blocks x {len(FORWARD_ORDER)} engines = {4 * len(FORWARD_ORDER)} runs) ===",
+                flush=True,
+            )
             for block in range(1, 5):
                 order = FORWARD_ORDER if block % 2 == 1 else tuple(reversed(FORWARD_ORDER))
                 for name in order:
@@ -1065,7 +1016,10 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 checkpoint()
 
-            print("=== PHASE 2: micro56 (6 blocks x 6 engines = 36 runs) ===", flush=True)
+            print(
+                f"=== PHASE 2: micro56 (6 blocks x {len(FORWARD_ORDER)} engines = {6 * len(FORWARD_ORDER)} runs) ===",
+                flush=True,
+            )
             for block in range(1, 7):
                 order = FORWARD_ORDER if block % 2 == 1 else tuple(reversed(FORWARD_ORDER))
                 for name in order:
@@ -1096,7 +1050,10 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 checkpoint()
 
-            print("=== PHASE 3: JetStream-17 compatibility (6 x 17 = 102 runs) ===", flush=True)
+            print(
+                f"=== PHASE 3: JetStream-17 compatibility ({len(FORWARD_ORDER)} x {len(cases)} = {len(FORWARD_ORDER) * len(cases)} runs) ===",
+                flush=True,
+            )
             for c in cases:
                 cname = c["name"]
                 for name in FORWARD_ORDER:
@@ -1130,10 +1087,16 @@ def main(argv: list[str] | None = None) -> int:
                             payload=payload,
                         )
                     )
-                print(f"JET-COMPAT {cname:26s}: 6/6 OK", flush=True)
+                print(
+                    f"JET-COMPAT {cname:26s}: {len(FORWARD_ORDER)}/{len(FORWARD_ORDER)} OK",
+                    flush=True,
+                )
             checkpoint()
 
-        print("=== PHASE 4: JetStream-17 bench (2 blocks x 6 x 17 = 204 runs) ===", flush=True)
+        print(
+            f"=== PHASE 4: JetStream-17 bench (2 blocks x {len(FORWARD_ORDER)} x {len(cases)} = {2 * len(FORWARD_ORDER) * len(cases)} runs) ===",
+            flush=True,
+        )
         for block in (1, 2):
             order = FORWARD_ORDER if block == 1 else tuple(reversed(FORWARD_ORDER))
             case_order = cases if block == 1 else list(reversed(cases))

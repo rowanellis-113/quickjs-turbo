@@ -4391,16 +4391,18 @@ static uint8_t *tjit_ensure_get_el_tail_stub(TJitRuntime *jrt, int is_el2)
         if (icache) {
             int32_t el2_have_at = tb_new_label(c), el2_unset = tb_new_label(c);
             int32_t el2_have_ksh = tb_new_label(c);
-            const int32_t el2_oproto_off = (int32_t)(offsetof(JSContext, class_proto) +
-                                                     (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+            const int32_t el2_oproto_off = (int32_t)((size_t)JS_CLASS_OBJECT * sizeof(JSValue));
             x_test8_mi(c, X_R8, (int32_t)exo_o, exo_m);
             x_jcc(c, X_CC_NE, el2_ic_miss);
             x_mov_rr(c, X_R11, X_R10);
             x_cmp32_mi(c, X_R10, offsetof(JSShape, prop_count), 0);
             x_jcc(c, X_CC_NE, el2_have_ksh);
-            x_cmp32_mi(c, X_R12, el2_oproto_off + 8, JS_TAG_OBJECT);
+            x_mov_rm(c, X_RCX, X_R12, offsetof(JSContext, class_proto));
+            x_test64_rr(c, X_RCX, X_RCX);
+            x_jcc(c, X_CC_E, el2_have_ksh);
+            x_cmp32_mi(c, X_RCX, el2_oproto_off + 8, JS_TAG_OBJECT);
             x_jcc(c, X_CC_NE, el2_have_ksh);
-            x_mov_rm(c, X_RCX, X_R12, el2_oproto_off);
+            x_mov_rm(c, X_RCX, X_RCX, el2_oproto_off);
             x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_RCX);
             x_jcc(c, X_CC_NE, el2_have_ksh);
             x_mov_rr(c, X_R11, X_RCX);

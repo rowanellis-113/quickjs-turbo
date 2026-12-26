@@ -324,21 +324,12 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
             scores = []
             rss_vals = []
             sub_samples: dict[str, list[float]] = {k: [] for k in V8_SUBTESTS}
-            is_node = Path(cmd[0]).stem.lower() == "node"
-            if is_node:
-                script = (
-                    f"const root={json.dumps(v8_root)},fs=require('fs'),vm=require('vm');"
-                    "globalThis.load=f=>vm.runInThisContext(fs.readFileSync(root+f,'utf8'),{filename:f});"
-                    "globalThis.print=console.log; load('run.js');"
-                )
-                run_cmd = [*cmd, "-e", script]
-            else:
-                run_cmd = [
-                    *cmd,
-                    "--std",
-                    "-e",
-                    f"const root={json.dumps(v8_root)}; globalThis.load=p=>std.loadScript(root+p); load('run.js');",
-                ]
+            run_cmd = [
+                *cmd,
+                "--std",
+                "-e",
+                f"const root={json.dumps(v8_root)}; globalThis.load=p=>std.loadScript(root+p); load('run.js');",
+            ]
             for _ in range(args.runs):
                 out, _, rss = run_measured(run_cmd, args.v8_dir, args.cpu)
                 sc, cases = parse_v8_output(out)
@@ -360,32 +351,12 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
         micro_res: dict = {}
         with tempfile.TemporaryDirectory(prefix="qjs-micro56-") as tmp:
             scratch = Path(tmp)
-            node_micro = scratch / "microbench_node.cjs"
             for name, cmd in engines.items():
                 geomeans = []
                 totals = []
                 rss_vals = []
                 last_cases = {}
-                is_node = Path(cmd[0]).stem.lower() == "node"
-                if is_node:
-                    if not node_micro.is_file():
-                        body = "\n".join(
-                            line
-                            for line in micro_src.read_text(encoding="utf-8").splitlines()
-                            if not line.startswith("import * as ")
-                        )
-                        with node_micro.open("w", encoding="utf-8", newline="\n") as fh:
-                            fh.write(
-                                "const fs = require('node:fs'), vm = require('node:vm');\n"
-                                "const { performance } = require('node:perf_hooks');\n"
-                                "globalThis.os = { now: () => Math.round(performance.now() * 1000) };\n"
-                                "globalThis.print = console.log;\n"
-                                "globalThis.scriptArgs = ['microbench.js'];\n"
-                                f"vm.runInThisContext({json.dumps(body)}, {{ filename: 'microbench.js' }});\n"
-                            )
-                    run_cmd = [*cmd, str(node_micro)]
-                else:
-                    run_cmd = [*cmd, str(micro_src)]
+                run_cmd = [*cmd, str(micro_src)]
                 for _ in range(args.runs):
                     out, _, rss = run_measured(run_cmd, scratch, args.cpu)
                     parsed = parse_micro56_output(out)
@@ -445,8 +416,6 @@ def run_native_suites(args: argparse.Namespace, target: str) -> dict:
                 "const fn=new Function(s); std.gc(); print('OK', s.length);"
             )
             for name, cmd in engines.items():
-                if Path(cmd[0]).stem.lower() == "node":
-                    continue
                 out, err, rss = run_measured(
                     [*cmd, "-d", "--std", "-e", js_code], REPO_ROOT, args.cpu
                 )
@@ -485,7 +454,9 @@ def delegate_wasm(args: argparse.Namespace) -> int:
     for spec in args.engine or []:
         if "=" in spec:
             name, path = spec.split("=", 1)
-            if name in {"turbo", "portable", "ng", "bellard"}:
+            if name == "turbo":
+                name = "turbo-tjit"
+            if name in {"turbo-tjit", "portable", "ng", "bellard"}:
                 cmd += [f"--{name}", path]
     return subprocess.run(cmd, check=False).returncode
 
@@ -507,17 +478,20 @@ def delegate_realworld(args: argparse.Namespace) -> int:
             cmd += [flag, str(val)]
     if args.verify_only:
         cmd.append("--verify-only")
-    if args.no_node_jitless:
-        cmd.append("--no-node-jitless")
     for spec in args.engine or []:
         if "=" in spec:
             name, path = spec.split("=", 1)
+            if name == "turbo":
+                name = "turbo-tjit"
+            elif name == "wasm-turbo":
+                name = "wasm-turbo-tjit"
             if name in {
-                "turbo",
+                "turbo-tjit",
+                "turbo-tvm",
                 "portable",
                 "bellard",
                 "ng",
-                "wasm-turbo",
+                "wasm-turbo-tjit",
                 "wasm-portable",
                 "wasm-bellard",
                 "wasm-ng",
@@ -539,7 +513,7 @@ def main() -> int:
     ap.add_argument(
         "--engine",
         action="append",
-        help="Engine spec 'name=/path/to/qjs [flags]' (repeatable; for wasm/realworld-npm100 use turbo=..., portable=..., bellard=..., ng=..., wasm-turbo=..., etc.)",
+        help="Engine spec 'name=/path/to/qjs [flags]' (repeatable; for wasm/realworld-npm100 use turbo-tjit=..., turbo-tvm=..., portable=..., bellard=..., ng=..., wasm-turbo-tjit=..., etc.)",
     )
     ap.add_argument("--v8-dir", type=Path, help="Path to V8-v7 benchmark directory")
     ap.add_argument("--jetstream-dir", type=Path, help="Path to JetStream / prepared-jet directory")
@@ -558,11 +532,6 @@ def main() -> int:
         "--verify-only",
         action="store_true",
         help="Only run differential correctness check (realworld-npm100)",
-    )
-    ap.add_argument(
-        "--no-node-jitless",
-        action="store_true",
-        help="Omit Node --jitless from timed runs in realworld-npm100",
     )
     # Linux / Android peer cohort passthrough flags
     ap.add_argument(

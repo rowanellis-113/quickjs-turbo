@@ -952,13 +952,13 @@ static inline JSPropertyICSite *tc_compile_ic_site(JSContext *ctx, JSFunctionByt
     if (!js_property_ic_is_ptr(b->property_ic) && ctx->rt->property_ic_warmup != 0)
         return NULL;
     JSPropertyICSite *s = js_ic_site(ctx, b, pc);
-    if (tjit_ic_is_site_ptr(s)) {
-        tjit_record_compile_pic_dep(ctx->rt, b);
-        if (*pc == OP_get_field || *pc == OP_get_field2)
-            tjit_ic_sync_site_ways_to_homo_hint(s, JS_IC_OWN);
-        else if (*pc == OP_put_field)
-            tjit_ic_sync_site_ways_to_homo_hint(s, JS_IC_REPLACE);
-    }
+    if (!tjit_ic_is_site_ptr(s))
+        return NULL;
+    tjit_record_compile_pic_dep(ctx->rt, b);
+    if (*pc == OP_get_field || *pc == OP_get_field2)
+        tjit_ic_sync_site_ways_to_homo_hint(s, JS_IC_OWN);
+    else if (*pc == OP_put_field)
+        tjit_ic_sync_site_ways_to_homo_hint(s, JS_IC_REPLACE);
     return s;
 }
 #endif

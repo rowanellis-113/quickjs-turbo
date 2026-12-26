@@ -195,7 +195,7 @@ All 100 digests matched Node.js on Linux x86-64 and both WASI hosts. Times are g
 Run from the repository root. The Python runner caches dependencies locally.
 
 ```sh
-python3 vm/tools/common/bench/bootstrap.py --suite v8,micro56,jetstream --mode native --with-node-jitless
+python3 vm/tools/common/bench/bootstrap.py --suite v8,micro56,jetstream --mode native
 ```
 
 For a quick Micro 56 run with Docker, choose an available CPU on your host.

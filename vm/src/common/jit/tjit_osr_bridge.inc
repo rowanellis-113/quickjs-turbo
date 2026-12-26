@@ -1303,6 +1303,9 @@ static inline __maybe_unused int tjit_linux_should_tier_up(JSFunctionBytecode *b
         TJitCode *jc = b->tjit_code;
         if (unlikely(jc->disabled))
             return 0;
+        if (!(jc->flags & TJIT_FLAG_FAST_CALL) ||
+            ((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP)))
+            return 0;
         if (!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)
             return 0;
         return 1;
@@ -1328,6 +1331,9 @@ static inline __maybe_unused int tjit_linux_bump_and_should_tier_up(JSFunctionBy
     if (b->tjit_code) {
         TJitCode *jc = b->tjit_code;
         if (unlikely(jc->disabled))
+            return 0;
+        if (!(jc->flags & TJIT_FLAG_FAST_CALL) ||
+            ((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP)))
             return 0;
         if (!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)
             return 0;

@@ -28,8 +28,8 @@ from target_runner import (
 )
 
 
-SUPPORTED_ENGINES = ("quickjs-ng", "node", "primjs", "hermes")
-INTERACTIVE_ENGINES = {"quickjs-ng", "node"}
+SUPPORTED_ENGINES = ("quickjs-ng", "bellard", "primjs", "hermes")
+INTERACTIVE_ENGINES = {"quickjs-ng", "bellard"}
 
 
 def sha(path):
@@ -42,29 +42,14 @@ def load(path):
 
 def write_jetstream_host(kind, config, runner, output, case_name):
     common = "config:" + json.dumps(config)
-    if kind == "quickjs-ng":
-        host = output / (case_name + "-host.js")
+    if kind in ("quickjs-ng", "bellard"):
+        host = output / (case_name + f"-{kind}-host.js")
+        now_expr = "os.now()" if kind == "bellard" else "os.now()/1000"
         host.write_text(
             "globalThis.__jetExtra={"
             + common
-            + ",now:()=>os.now()/1000,read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
+            + f",now:()=>{now_expr},read:p=>std.loadFile(p),load:p=>std.loadScript(p),"
             "flush:()=>std.out.flush(),readline:()=>std.in.getline(),exit:n=>std.exit(n)};\n"
-            "__jetExtra.load(" + json.dumps(str(runner)) + ");\n"
-        )
-        return host
-    if kind == "node":
-        host = output / (case_name + "-node-host.cjs")
-        host.write_text(
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "const nativePerformance=require('node:perf_hooks').performance;\n"
-            "globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');\n"
-            "globalThis.__jetExtra={"
-            + common
-            + ",now:()=>nativePerformance.now(),read:p=>fs.readFileSync(p,'utf8'),"
-            "load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),flush:()=>{},"
-            "readline:()=>{let s='',b=Buffer.alloc(1);while(fs.readSync(0,b,0,1,null))"
-            "{if(b[0]===10)break;s+=b.toString('utf8');}return s.replace(/\\r$/,'');},"
-            "exit:n=>process.exit(n)};\n"
             "__jetExtra.load(" + json.dumps(str(runner)) + ");\n"
         )
         return host
@@ -123,17 +108,11 @@ def write_v8_host(kind, harness, output):
         host = output / "bench-v8-host.js"
         host.write_text(text)
         return host, original_host
-    if kind == "node":
-        host = output / "bench-v8-node-host.cjs"
+    if kind == "bellard":
+        host = output / "bench-v8-bellard-host.js"
         host.write_text(
-            "const fs=require('node:fs'),vm=require('node:vm');\n"
-            "const nativePerformance=require('node:perf_hooks').performance;\n"
-            "globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');\n"
-            "globalThis.performance={now:()=>nativePerformance.now()};\n"
-            "globalThis.__v8Host={load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),"
-            "flush:()=>{},readline:()=>{let s='',b=Buffer.alloc(1);"
-            "while(fs.readSync(0,b,0,1,null)){if(b[0]===10)break;s+=b.toString('utf8');}"
-            "return s.replace(/\\r$/,'');}};\n"
+            "globalThis.performance={now:()=>os.now()};\n"
+            "globalThis.__v8Host={load:p=>std.loadScript(p),flush:()=>std.out.flush(),readline:()=>std.in.getline()};\n"
             'print("READY bench-v8");if(__v8Host.readline()!=="GO")throw Error("GO");\n'
             f"__v8Host.load({json.dumps(str(combined))});\n"
         )
@@ -163,12 +142,9 @@ def write_v8_host(kind, harness, output):
 def engine_argv(engine, host):
     kind = engine.get("engine", "quickjs-ng")
     args = list(engine.get("arguments", []))
-    if kind == "quickjs-ng":
+    if kind in ("quickjs-ng", "bellard"):
         if "--std" not in args:
             args.append("--std")
-    elif kind == "node":
-        if "--jitless" not in args:
-            args.append("--jitless")
     elif kind == "hermes":
         if not any(a.startswith("-O") for a in args):
             args.append("-O")

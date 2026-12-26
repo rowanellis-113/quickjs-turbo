@@ -1641,6 +1641,8 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_mov_rm(c, X_R11, X_R12, offsetof(JSContext, class_proto));
                 x_shl64_ri(c, X_R9, 4);
                 x_mov_rm_idx(c, X_R11, X_R11, X_R9, 0, 0);
+                x_test64_rr(c, X_R11, X_R11);
+                x_jcc(c, X_CC_E, gl_miss);
                 x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_R11);
                 x_jcc(c, X_CC_NE, gl_miss);
                 x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, u.typed_array));
