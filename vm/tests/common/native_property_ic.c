@@ -260,6 +260,74 @@ static int define_field_purge_rebuild(JSContext *ctx, JSRuntime *rt)
     return 0;
 }
 
+static int proto_index_overflow_and_eviction(JSContext *ctx, JSRuntime *rt, JSClassID probe_class)
+{
+    /* Exercise JSPropertyICProtoIndex both within its inline 4-slab list and across
+     * overflow (>4 live IC slabs referencing one ephemeral prototype) plus slab free/reuse. */
+    enum { N_SLABS = 12 };
+    JSValue fns[N_SLABS];
+    unsigned before_fin = probe_finalized;
+    uint32_t counts[7];
+    int i;
+
+    for (i = 0; i < N_SLABS; i++) {
+        char code[96];
+        snprintf(code, sizeof(code), "(function(o){try{return o.value + %d}catch(e){throw e}})", i);
+        fns[i] = JS_Eval(ctx, code, strlen(code), "proto-idx-slab", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(fns[i]))
+            return 35;
+    }
+
+    /* 1. Shared ephemeral prototype cached by all 12 slabs -> forces overflow flag */
+    JSValue shared_proto = JS_NewObjectProtoClass(ctx, JS_NULL, probe_class);
+    JS_SetPropertyStr(ctx, shared_proto, "value", JS_NewInt32(ctx, 100));
+    JSValue shared_obj = JS_NewObjectProto(ctx, shared_proto);
+    for (i = 0; i < N_SLABS; i++) {
+        JSValue r = JS_Call(ctx, fns[i], JS_UNDEFINED, 1, &shared_obj);
+        int64_t n = 0;
+        if (JS_IsException(r) || JS_ToInt64(ctx, &n, r) || n != 100 + i) {
+            JS_FreeValue(ctx, r);
+            return 36;
+        }
+        JS_FreeValue(ctx, r);
+    }
+    JS_FreeValue(ctx, shared_obj);
+    JS_FreeValue(ctx, shared_proto);
+    if (!getenv("QJS_DISABLE_PROPERTY_IC_WEAK_PROTO") && probe_finalized != before_fin + 1)
+        return 37;
+
+    /* 2. Ephemeral prototypes cached by 1..3 slabs (inline O(1) proto_index eviction) */
+    for (int k = 0; k < 24; k++) {
+        JSValue ep = JS_NewObjectProtoClass(ctx, JS_NULL, probe_class);
+        JS_SetPropertyStr(ctx, ep, "value", JS_NewInt32(ctx, 200 + k));
+        JSValue eo = JS_NewObjectProto(ctx, ep);
+        for (int j = 0; j < 3; j++) {
+            int idx = (k + j) % N_SLABS;
+            JSValue r = JS_Call(ctx, fns[idx], JS_UNDEFINED, 1, &eo);
+            int64_t n = 0;
+            if (JS_IsException(r) || JS_ToInt64(ctx, &n, r) || n != 200 + k + idx) {
+                JS_FreeValue(ctx, r);
+                return 38;
+            }
+            JS_FreeValue(ctx, r);
+        }
+        JS_FreeValue(ctx, eo);
+        JS_FreeValue(ctx, ep);
+    }
+    JS_RunGC(rt);
+    if (probe_finalized != before_fin + 1 + 24)
+        return 39;
+
+    /* All live slabs must have zero dangling prototype refs after eviction + GC. */
+    for (i = 0; i < N_SLABS; i++) {
+        if (js_property_ic_inspect(fns[i], counts) < 0 || counts[2] != 0)
+            return 40;
+        JS_FreeValue(ctx, fns[i]);
+    }
+    printf("PROTO_INDEX_O1_EVICTION finalizers=%u PASS\n", probe_finalized - before_fin);
+    return 0;
+}
+
 int main(void)
 {
     JSRuntime *rt = JS_NewRuntime();
@@ -458,6 +526,8 @@ int main(void)
         return 33;
     if (define_field_purge_rebuild(ctx, rt))
         return 34;
+    if (proto_index_overflow_and_eviction(ctx, rt, probe_class))
+        return 41;
     JS_FreeContext(ctx);
     JS_RunGC(rt);
     /* Repeated cycles must return to the same live allocation count after GC.

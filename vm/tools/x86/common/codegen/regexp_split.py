@@ -63,7 +63,7 @@ JSValue JS_RegExpSplitDispatch(JSContext *ctx, JSValueConst receiver, int argc, 
         body += (
             "\n#define QJS_REGEXP_EMPTY_NATIVE 1\n"
             + (src / "src/common/regexp/replace-empty.inc").read_text(encoding="utf-8")
-            + "\n#undef QJS_REGEXP_EMPTY_NATIVE\nJSValue JS_RegExpReplaceDispatch(JSContext *ctx, JSValueConst receiver, int argc, JSValueConst *argv)\n{\n    int flags;\n    JSProperty *last_index;\n    if (js_regexp_empty_guard(ctx, receiver, argv[0], argv[1], &flags, &last_index))\n        return js_regexp_empty_search(ctx, receiver, argv[0], flags, last_index);\n    return JS_RegExpOwnedReplace(ctx, receiver, argc, argv);\n}\n"
+            + "\n#undef QJS_REGEXP_EMPTY_NATIVE\nJSValue JS_RegExpReplaceDispatch(JSContext *ctx, JSValueConst receiver, int argc, JSValueConst *argv)\n{\n    int flags;\n    JSProperty *last_index;\n    if (js_regexp_empty_guard(ctx, receiver, argv[0], argv[1], &flags, &last_index))\n        return js_regexp_empty_search(ctx, receiver, argv[0], flags, last_index);\n    { JSValue _lr = js_regexp_empty_literal_replace(ctx, receiver, argv[0], argv[1]); if (!JS_IsUninitialized(_lr)) return _lr; }\n    return JS_RegExpOwnedReplace(ctx, receiver, argc, argv);\n}\n"
         )
         match = re.search(r"typedef struct StringBuffer\s*\{.*?\}\s*StringBuffer;", text, re.S)
         assert match, "Pinned StringBuffer type changed"

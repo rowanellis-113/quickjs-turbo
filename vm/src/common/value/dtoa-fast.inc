@@ -1139,6 +1139,13 @@ static QJS_BIGINT_COLD_CODE void qjs_bigint_pool_put_slow(JSRuntime *rt, JSBigIn
 {
 #ifndef FORCE_GC_AT_MALLOC
     uint32_t l = (uint32_t)p->len;
+#ifdef QJS_DEBUGGER
+    if (unlikely(rt->debugger != NULL &&
+                 ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids != 0)) {
+        js_free_rt(rt, p);
+        return;
+    }
+#endif
     if ((l - 1u) < 18u && rt->fast_pool_ok && !rt->in_free && !rt->malloc_state.malloc_limit) {
         QJSFastValuePools *fp = rt->fast_pools;
         if (!fp)
@@ -1157,8 +1164,14 @@ static inline void qjs_bigint_pool_put(JSRuntime *rt, JSBigInt *p)
 #ifndef FORCE_GC_AT_MALLOC
     uint32_t l = (uint32_t)p->len;
     QJSFastValuePools *fp = rt->fast_pools;
+#ifdef QJS_DEBUGGER
+    int dbg_ok =
+        (rt->debugger == NULL || ((const QJSDebugHostHead *)rt->debugger)->has_heap_ids == 0);
+#else
+    int dbg_ok = 1;
+#endif
     if (likely((l - 1u) < 18u && fp != NULL && rt->fast_pool_ok && !rt->in_free &&
-               !rt->malloc_state.malloc_limit && fp->bigint_count[l] < 8u)) {
+               !rt->malloc_state.malloc_limit && fp->bigint_count[l] < 8u && dbg_ok)) {
         fp->bigint_pool[l][fp->bigint_count[l]++] = p;
         return;
     }
@@ -1390,11 +1403,44 @@ static QJS_BIGINT_COLD_CODE int qjs_bigint_mul_u256(JSContext *ctx, const JSBigI
         }
     }
 #else
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    return 0;
+    {
+        uint32_t bext = b_neg ? UINT32_MAX : 0u;
+        uint64_t b0 = (uint64_t)b->tab[0] | ((uint64_t)(nb > 1u ? b->tab[1] : bext) << 32);
+        uint64_t b1 =
+            (uint64_t)(nb > 2u ? b->tab[2] : bext) | ((uint64_t)(nb > 3u ? b->tab[3] : bext) << 32);
+        uint64_t b2 =
+            (uint64_t)(nb > 4u ? b->tab[4] : bext) | ((uint64_t)(nb > 5u ? b->tab[5] : bext) << 32);
+        uint64_t b3 =
+            (uint64_t)(nb > 6u ? b->tab[6] : bext) | ((uint64_t)(nb > 7u ? b->tab[7] : bext) << 32);
+        if (b_neg) {
+            b0 = ~b0 + 1u;
+            uint64_t c = (b0 == 0u);
+            b1 = ~b1 + c;
+            c &= (b1 == 0u);
+            b2 = ~b2 + c;
+            c &= (b2 == 0u);
+            b3 = ~b3 + c;
+            if (unlikely(c && b3 == 0u))
+                return 0;
+        }
+        uint64_t ua[4] = {a0, a1, a2, a3};
+        uint64_t ub[4] = {b0, b1, b2, b3};
+        r[0] = r[1] = r[2] = r[3] = r[4] = r[5] = r[6] = r[7] = 0;
+        for (uint32_t i = 0; i < 4u; i++) {
+            uint64_t ai = ua[i], carry = 0;
+            for (uint32_t j = 0; j < 4u; j++) {
+                uint64_t lo = 0;
+                uint64_t hi = qjs_umul128(ai, ub[j], &lo);
+                uint64_t s1 = lo + r[i + j];
+                uint64_t c1 = (s1 < lo) ? 1u : 0u;
+                uint64_t s2 = s1 + carry;
+                uint64_t c2 = (s2 < s1) ? 1u : 0u;
+                r[i + j] = s2;
+                carry = hi + c1 + c2;
+            }
+            r[i + 4u] = carry;
+        }
+    }
 #endif
     if (unlikely(a_neg ^ b_neg)) {
         uint64_t borrow = 0;

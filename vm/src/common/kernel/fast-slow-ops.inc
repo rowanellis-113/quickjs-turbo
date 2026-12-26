@@ -53,11 +53,26 @@ typedef struct QjsFastInProtoCacheEntry {
     uint8_t ret;
 } QjsFastInProtoCacheEntry;
 
+#ifdef QJS_UNIFIED_TLS_HEADER
+#include QJS_UNIFIED_TLS_HEADER
+typedef struct QJS_UNIFIED_TLS_MAY_ALIAS QjsFastInProtoCacheTable {
+    QjsFastInProtoCacheEntry entries[64];
+} QjsFastInProtoCacheTable;
+
+QJS_UNIFIED_TLS_ASSERT_SLOT(QjsFastInProtoCacheTable, 1, FAST_IN_PROTO_CACHE,
+                            "Unified TLS fast_in_proto_cache layout");
+static inline __attribute__((always_inline)) QjsFastInProtoCacheTable *
+qjs_fast_in_proto_cache_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(FAST_IN_PROTO_CACHE, QjsFastInProtoCacheTable);
+}
+#else
 typedef struct QjsFastInProtoCacheTable {
     QjsFastInProtoCacheEntry entries[64];
 } QjsFastInProtoCacheTable;
 
 QJS_CORE_FAST_TLS_VAR(QjsFastInProtoCacheTable, qjs_fast_in_proto_cache, 2048)
+#endif
 #endif
 
 static inline int qjs_fast_op_has_own_or_proto(JSObject *obj, JSAtom prop)

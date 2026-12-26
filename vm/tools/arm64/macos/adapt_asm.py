@@ -771,6 +771,13 @@ def _adapt_one_asm(name, text, prefixed_global):
     ):
         if forbidden in rendered:
             raise ValueError(f"ELF directive/token {forbidden!r} leaked into Mach-O ARM64 {name}")
+    reserved_x18_re = re.compile(r"\b[xw]18\b", re.I)
+    for lineno, check_line in enumerate(out_lines, 1):
+        code = check_line.split("//", 1)[0].split(";", 1)[0]
+        if reserved_x18_re.search(code):
+            raise ValueError(
+                f"Reserved Darwin ARM64 platform register x18/w18 in {name}:{lineno}: {check_line}"
+            )
     return rendered
 
 

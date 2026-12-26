@@ -73,6 +73,32 @@ def generate(source, output, core, layout, *, construct=False):
         "    }\n"
         "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)",
     )
+    if "JSRuntime.tjit_rt" in layout["offsets"]:
+        loop = one(
+            loop,
+            "    return FRAME_SUPPORTED(b) ? b : NULL;",
+            "    if (FRAME_SUPPORTED(b) && unlikely(b->realm->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(b))\n"
+            "        return NULL;\n"
+            "    return FRAME_SUPPORTED(b) ? b : NULL;",
+        )
+        loop = one(
+            loop,
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {",
+            "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {",
+        )
+        loop = one(
+            loop,
+            "        if (object->class_id != JS_CLASS_BYTECODE_FUNCTION) {",
+            "        if (object->class_id == JS_CLASS_BYTECODE_FUNCTION) {\n"
+            "            JSFunctionBytecode *_tb = object->u.func.function_bytecode;\n"
+            "            if (_tb->func_kind == JS_FUNC_NORMAL && _tb->byte_code_buf != NULL &&\n"
+            "                (FRAME_KIND(_tb) == 128 || (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(_tb)))) {\n"
+            "                JSValue _tjr;\n"
+            "                if (likely(tjit_linux_try_call_direct(ctx, func, this_value, JS_UNDEFINED, argc, argv, 0, &_tjr)))\n"
+            "                    return _tjr;\n"
+            "            }\n"
+            "        } else {",
+        )
     (output / "quickjs-linux-loop.h").write_text(loop)
 
     def clone(name, large):

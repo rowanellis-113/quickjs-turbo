@@ -218,6 +218,27 @@ jobs:
             ctest --test-dir build/arm64-instrumented --no-tests=error --output-on-failure -R "^interpreter-${name}$"
           done
 
+      - name: Verify Python-free pregen bundle on LINUX_AARCH64
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm \
+            --build build/arm64-native \
+            --output out/pregen-linux-aarch64
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/arm64-pregen -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=LINUX_AARCH64 \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-linux-aarch64" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/arm64-pregen --parallel 4 \
+            --target tjit-test-unit tjit-test-aarch64-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff
+          ctest --test-dir build/arm64-pregen --no-tests=error --output-on-failure --parallel 4 \
+            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-aarch64-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff)$'
+
       - name: Build, CTest & verify PORTABLE + ABI checks
         shell: bash
         run: |
@@ -650,10 +671,11 @@ jobs:
             --target interpreter-test-arena_asan_poison interpreter-test-turbo_api \
                      interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
                      interpreter-test-no_core_overlay \
+                     tjit-test-unit tjit-test-jit-gcstress tjit-test-fuzz-diff \
                      stability-oom-sweep stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
 
   macos-x86_64:
     name: macOS x86-64 (MACOS_X86_64 + SDK)
@@ -671,7 +693,7 @@ jobs:
               build/macos-x86_64-native \
               out/sdk-macos-x86_64
           python3 -B vm/ci/check_sdk_probes.py --build build/macos-x86_64-native --sdk out/sdk-macos-x86_64
-          python3 -c 'import json; d = json.load(open("build/macos-x86_64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_X86_64" and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_X86_64 BUILD.json")'
+          python3 -c 'import json; d = json.load(open("build/macos-x86_64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_X86_64" and d["baseline_jit"] is True and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_X86_64 BUILD.json")'
           cmake -S vm/tests/common/consumer -B build/consumer-macos-x86_64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-macos-x86_64"
@@ -711,6 +733,50 @@ jobs:
             --pregen out/pregen-macos-x86_64 \
             --run-consumer
 
+      - name: Verify Python-free pregen bundle JIT CTest on MACOS_X86_64
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S vm -B build/macos-x86_64-pregen -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
+            -DQJS_FRAME_BACKEND=MACOS_X86_64 \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-x86_64" \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          cmake --build build/macos-x86_64-pregen --parallel 4 \
+            --target tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff
+          ctest --test-dir build/macos-x86_64-pregen --no-tests=error --output-on-failure \
+            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff)$' \
+            --parallel 4
+
+      - name: Native MACOS_X86_64 Turbo VM ASan+UBSan+ArenaPoison PR smoke
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          cmake -S vm -B build/asan-native-macos-x86_64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=MACOS_X86_64 \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON \
+            -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON \
+            -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/asan-native-macos-x86_64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_X86_64", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/asan-native-macos-x86_64 --parallel 4 \
+            --target interpreter-test-arena_asan_poison \
+                     interpreter-test-turbo_api interpreter-test-compiler_memory \
+                     tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     macos-x86-cvm-unwind
+          ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error --output-on-failure --parallel 4 \
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-cvm-unwind)$'
+
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
     runs-on: macos-15
@@ -727,7 +793,7 @@ jobs:
               build/macos-arm64-native \
               out/sdk-macos-arm64
           python3 -B vm/ci/check_sdk_probes.py --build build/macos-arm64-native --sdk out/sdk-macos-arm64
-          python3 -c 'import json; d = json.load(open("build/macos-arm64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_ARM64" and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_ARM64 BUILD.json")'
+          python3 -c 'import json; d = json.load(open("build/macos-arm64-native/BUILD.json", encoding="utf-8")); assert d["backend"] == "MACOS_ARM64" and d["baseline_jit"] is True and d["wx_clean"] and d["PIE"] and d["nonexec_stack"], d; print("Verified MACOS_ARM64 BUILD.json")'
           cmake -S vm/tests/common/consumer -B build/consumer-macos-arm64 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PWD/out/sdk-macos-arm64"
@@ -744,6 +810,7 @@ jobs:
             --output out/pregen-macos-arm64
           cmake -S vm -B build/macos-arm64-pregen -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
             -DQJS_FRAME_BACKEND=MACOS_ARM64 \
             -DQJS_USE_PREGEN_ASM=ON \
             -DQJS_PREGEN_DIR="$PWD/out/pregen-macos-arm64" \
@@ -752,12 +819,38 @@ jobs:
           cmake --build build/macos-arm64-pregen --parallel 4
           ctest --test-dir build/macos-arm64-pregen --no-tests=error --output-on-failure --parallel 4
 
+      - name: Native MACOS_ARM64 Turbo VM ASan+UBSan+ArenaPoison PR smoke
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_stack_use_after_return=0:detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          cmake -S vm -B build/asan-native-macos-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DQJS_FRAME_BACKEND=MACOS_ARM64 \
+            -DQJS_SANITIZE_NATIVE_VM=ON \
+            -DQJS_ENABLE_ASAN=ON \
+            -DQJS_ENABLE_UBSAN=ON \
+            -DQJS_HYBRID_GC=ON \
+            -DQJS_ASAN_POISON_ARENA=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON
+          python3 -c 'import json; d = json.load(open("build/asan-native-macos-arm64/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64", d; print("Verified effective backend:", d["effective"])'
+          cmake --build build/asan-native-macos-arm64 --parallel 4 \
+            --target interpreter-test-arena_asan_poison \
+                     interpreter-test-turbo_api interpreter-test-compiler_memory \
+                     tjit-test-unit tjit-test-aarch64-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     macos-arm64-tls-mt macos-arm64-cvm-unwind
+          ctest --test-dir build/asan-native-macos-arm64 --no-tests=error --output-on-failure --parallel 4 \
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-aarch64-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-arm64-tls-mt|macos-arm64-cvm-unwind)$'
+
       - name: Verify cross-arch macOS x86_64 & iOS/iPadOS native AUTO targets
         shell: bash
         run: |
           set -euo pipefail
           check_apple_target() {
-            local slug="$1" sys_name="$2" sysroot="$3" arch="$4" deploy="$5" expected="$6"
+            local slug="$1" sys_name="$2" sysroot="$3" arch="$4" deploy="$5" expected="$6" expected_jit="$7"
             local bdir="build/apple-${slug}"
             local extra=()
             if [[ -n "$sys_name" ]]; then extra+=("-DCMAKE_SYSTEM_NAME=${sys_name}"); fi
@@ -775,11 +868,18 @@ jobs:
               "${bdir}/interpreter-backend.json" "$expected" "$slug"
             cmake --build "$bdir" --parallel 4 --target qjs
             test "$(lipo -archs "${bdir}/libqjs.a")" = "$arch"
+            local nm_out
+            nm_out="$(nm "${bdir}/libqjs.a")"
+            if [[ "$expected_jit" == "ON" ]]; then
+              grep -q 'tjit_compile_function' <<<"$nm_out"
+            else
+              ! grep -Eq 'tjit_compile_function|rjit_compile|pthread_jit_write_protect_np' <<<"$nm_out"
+            fi
           }
-          check_apple_target macos-x86_64 "" "" x86_64 13.0 MACOS_X86_64
-          check_apple_target iphoneos-arm64 iOS iphoneos arm64 14.0 MACOS_ARM64
-          check_apple_target iphonesim-arm64 iOS iphonesimulator arm64 14.0 MACOS_ARM64
-          check_apple_target iphonesim-x86_64 iOS iphonesimulator x86_64 14.0 MACOS_X86_64
+          check_apple_target macos-x86_64 "" "" x86_64 13.0 MACOS_X86_64 ON
+          check_apple_target iphoneos-arm64 iOS iphoneos arm64 14.0 MACOS_ARM64 OFF
+          check_apple_target iphonesim-arm64 iOS iphonesimulator arm64 14.0 MACOS_ARM64 OFF
+          check_apple_target iphonesim-x86_64 iOS iphonesimulator x86_64 14.0 MACOS_X86_64 OFF
           # Verify single-pass multi-arch AUTO cleanly falls back to PORTABLE
           cmake -S vm -B build/macos-multiarch-portable -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -947,7 +1047,7 @@ jobs:
             --pregen out/pregen-macos-x86_64
 
   android-ndk:
-    name: Android NDK (ANDROID_ARM64 + Multi-ABI PORTABLE)
+    name: Android NDK (ANDROID_ARM64 + ANDROID_X86_64 + 32-bit PORTABLE)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -983,7 +1083,7 @@ jobs:
             --verify-qemu \
             --jobs 4
 
-      - name: Verify API 21 emutls (ANDROID_ARM64) & BUILD_SHARED_LIBS=ON fallback
+      - name: Verify API 21 emutls (ANDROID_ARM64 + ANDROID_X86_64) & BUILD_SHARED_LIBS=ON fallback
         shell: bash
         run: |
           set -euo pipefail
@@ -992,7 +1092,7 @@ jobs:
             --ndk "${NDK_DIR}" \
             --build build/android-api21-off \
             --out out/sdk-android-api21-off \
-            --abis arm64-v8a \
+            --abis arm64-v8a,x86_64 \
             --api 21 \
             --debugger OFF \
             --verify-consumer \
@@ -1117,7 +1217,9 @@ jobs:
           python3 -c 'import json; d = json.load(open("build/wasi-tests/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d; print("Verified effective backend:", d["effective"])'
           cmake --build build/wasi-tests --parallel 4 --target \
             qjs_exe lre-test function_source \
-            interpreter-test-wasm32_turbo interpreter-test-compiler_memory \
+            interpreter-test-wasm32_turbo interpreter-test-wasm_jit \
+            wjit-test-fuzz-diff wjit-test-jit-gcstress \
+            interpreter-test-compiler_memory \
             interpreter-test-fastpaths_oom interpreter-test-turbo_api \
             interpreter-test-hybrid_gc_wave1 interpreter-test-gc_frame_scheduler \
             interpreter-test-no_core_overlay \
@@ -1126,13 +1228,19 @@ jobs:
             stability-fuzz-bytecode-read stability-fuzz-regexp-json \
             stability-fuzz-gc-graph
 
-          FILTER='^(interpreter-wasm32-turbo|interpreter-p0-p2-opt|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
+          FILTER='^(interpreter-wasm32-turbo|interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l2-fuzz-diff|wjit-l1-jit-gcstress|wjit-l2-jit-gcstress|interpreter-p0-p2-opt|interpreter-bigint-boundaries|interpreter-keyed-async-fastpaths|interpreter-platform-fastpaths|interpreter-platform-fastpaths-script|interpreter-platform-fastpaths-c|interpreter-fastpaths-oom|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|interpreter-compiler-memory-contracts|interpreter-compiler-memory|upstream-lre|upstream-function-source|upstream-wasi-stack-limit|upstream-wasi-language|upstream-wasi-closure|upstream-wasi-loop|upstream-wasi-bigint|upstream-wasi-base64|upstream-wasi-domexception|upstream-wasi-queue-microtask|stability-oom-sweep|stability-soak-memory|stability-fault-recovery|stability-mt-runtime|stability-bytecode-roundtrip|stability-fuzz-bytecode-read|stability-fuzz-regexp-json|stability-fuzz-gc-graph)$'
           ctest --test-dir build/wasi-tests/vm -N -R "$FILTER" | python3 -c '
           import re, sys
           names = set(re.findall(r"Test\s+#\d+:\s+(\S+)", sys.stdin.read()))
           expected = {
               "interpreter-wasm32-turbo",
+              "interpreter-wasm-jit-l1",
+              "wjit-l1-fuzz-diff",
+              "wjit-l2-fuzz-diff",
+              "wjit-l1-jit-gcstress",
+              "wjit-l2-jit-gcstress",
               "interpreter-p0-p2-opt",
+              "interpreter-bigint-boundaries",
               "interpreter-keyed-async-fastpaths",
               "interpreter-platform-fastpaths",
               "interpreter-platform-fastpaths-script",
@@ -1254,3 +1362,34 @@ jobs:
             -DQJS_BUILD_CLI=OFF \
             -DCMAKE_C_FLAGS="-matomics -mbulk-memory -DQJS_WASM_PROFILE_COLD=1"
           cmake --build build/wasi-atomics --parallel 4 --target qjs
+
+      - name: Verify WASM32 PORTABLE + WJIT (L1 + L2) & unsupported TJIT warning
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/wasi-portable-wjit -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_BASELINE_JIT=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/" \
+            2>&1 | tee "$RUNNER_TEMP/wasi-portable-wjit-cfg.log"
+          grep -q "QJS_BASELINE_JIT=ON requested" "$RUNNER_TEMP/wasi-portable-wjit-cfg.log"
+          grep -q "QuickJS WASM-JIT (WJIT): ON (adaptive L1+L2 on PORTABLE" "$RUNNER_TEMP/wasi-portable-wjit-cfg.log"
+          python3 -c 'import json; d = json.load(open("build/wasi-portable-wjit/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d'
+          cmake --build build/wasi-portable-wjit --parallel 4 --target \
+            qjs_exe interpreter-test-wasm_jit wjit-test-fuzz-diff \
+            wjit-test-jit-gcstress interpreter-test-turbo_api
+          ctest --test-dir build/wasi-portable-wjit/vm --no-tests=error --output-on-failure \
+            -R '^(interpreter-wasm-jit-l1|wjit-l1-fuzz-diff|wjit-l1-jit-gcstress|interpreter-turbo-api)$'
+          if command -v node >/dev/null 2>&1; then
+            ctest --test-dir build/wasi-portable-wjit/vm --no-tests=error --output-on-failure \
+              -R '^(wjit-l2-fuzz-diff|wjit-l2-jit-gcstress)$'
+            node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
+              build/wasi-tests/vm/interpreter-test-wasm_jit build/wasi-tests/vm/qjs
+            node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
+              build/wasi-portable-wjit/vm/interpreter-test-wasm_jit build/wasi-portable-wjit/vm/qjs
+          fi

@@ -52,6 +52,16 @@ def main():
     if "drc_ok" in prelude:
         keys.append(("offsets", "JSRuntime.drc_ok"))
         expressions.append("offsetof(JSRuntime, drc_ok)")
+    if "tjit_rt" in prelude:
+        for _tn, _te in (
+            ("JSRuntime.tjit_rt", "offsetof(JSRuntime, tjit_rt)"),
+            ("JSFunctionBytecode.tjit_code", "offsetof(JSFunctionBytecode, tjit_code)"),
+            ("JSFunctionBytecode.tjit_hotness", "offsetof(JSFunctionBytecode, tjit_hotness)"),
+            ("TJitRuntime.threshold", "offsetof(TJitRuntime, threshold)"),
+            ("TJitRuntime.threshold_custom", "offsetof(TJitRuntime, threshold_custom)"),
+        ):
+            keys.append(("offsets", _tn))
+            expressions.append(_te)
     lines = [
         prelude,
         "#include <stdint.h>\n#include <stddef.h>",
@@ -76,10 +86,15 @@ def main():
         ]
     probe, obj = output / "layout-probe.c", output / "layout-probe.o"
     probe.write_text("\n".join(lines) + "\n")
+    probe_flags = [
+        f
+        for f in flags
+        if not f.startswith(("-fsanitize=", "-fno-sanitize=", "-fno-sanitize-recover"))
+    ]
     actual = [
         compiler,
         "-I" + str(core.parent),
-        *flags,
+        *probe_flags,
         "-Wno-unused-function",
         "-Wno-unused-const-variable",
         "-c",

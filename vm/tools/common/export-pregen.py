@@ -17,7 +17,7 @@ import shutil
 import sys
 
 INCLUDED_SUFFIXES = frozenset({".S", ".asm", ".c", ".h", ".inc", ".json"})
-EXCLUDED_NAMES = frozenset({"layout-probe.c", "compile.stdout", "compile.stderr"})
+EXCLUDED_NAMES = frozenset({"layout-probe.c", "compile.stdout", "compile.stderr", "COMMANDS.json"})
 
 
 def sha256_file(path: Path) -> str:
@@ -105,12 +105,19 @@ def _load_macos_adapt_filter(
     effective: str, generated_dir: Path
 ) -> tuple[str, set[str], dict[str, str], set[str]] | None:
     """Return allowed (subdir, root_files, adapted_include_hashes, foreign_subdirs) for effective."""
-    if not effective.startswith("MACOS_"):
+    if effective.startswith("MACOS_"):
+        expected_target = effective.lower().replace("_", "-", 1) + "-macho"
+        receipt_glob = "*/MACOS-ADAPT.json"
+        inc_prefix = "macos-inc/"
+    elif effective == "ANDROID_X86_64" and any(generated_dir.glob("*/ANDROID-ADAPT.json")):
+        expected_target = effective.lower().replace("_", "-", 1) + "-elf"
+        receipt_glob = "*/ANDROID-ADAPT.json"
+        inc_prefix = "android-inc/"
+    else:
         return None
-    expected_target = effective.lower().replace("_", "-", 1) + "-macho"
     matches = []
     foreign_subdirs: set[str] = set()
-    for candidate in sorted(generated_dir.glob("*/MACOS-ADAPT.json")):
+    for candidate in sorted(generated_dir.glob(receipt_glob)):
         data = json.loads(candidate.read_text(encoding="utf-8"))
         if data.get("target") == expected_target:
             matches.append((candidate, data))
@@ -118,12 +125,12 @@ def _load_macos_adapt_filter(
             foreign_subdirs.add(candidate.parent.name)
     if len(matches) != 1:
         raise FileNotFoundError(
-            f"Expected unique generated/*/MACOS-ADAPT.json with target={expected_target!r} "
+            f"Expected unique generated/{receipt_glob} with target={expected_target!r} "
             f"for {effective}, found {len(matches)}"
         )
     adapt_path, adapt = matches[0]
     subdir = adapt_path.parent.name
-    if subdir != "macos-native":
+    if effective.startswith("MACOS_") and subdir != "macos-native":
         foreign_subdirs.add("macos-abi")
     for field, expected_type in (
         ("c_files", dict),
@@ -133,7 +140,7 @@ def _load_macos_adapt_filter(
     ):
         if field not in adapt or not isinstance(adapt[field], expected_type):
             raise ValueError(f"Missing or invalid {field} in {adapt_path}")
-    expected_inc = {"macos-inc/" + rel for rel in adapt["adapted_includes"]}
+    expected_inc = {inc_prefix + rel for rel in adapt["adapted_includes"]}
     actual_inc = set(adapt["adapted_include_files"].keys())
     if actual_inc != expected_inc:
         raise ValueError(
@@ -189,7 +196,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
     for src in sorted(generated_dir.rglob("*")):
         if not src.is_file():
             continue
-        if src.name in EXCLUDED_NAMES:
+        if src.name in EXCLUDED_NAMES or src.name.endswith("-probe.c"):
             continue
         if src.suffix not in INCLUDED_SUFFIXES:
             continue
@@ -201,7 +208,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
                 continue
             if rel.startswith(f"generated/{subdir}/"):
                 sub_rel = rel[len(f"generated/{subdir}/") :]
-                if sub_rel.startswith("macos-inc/"):
+                if sub_rel.startswith(("macos-inc/", "android-inc/")):
                     if sub_rel not in expected_hashes:
                         continue
                 elif "/" not in sub_rel and src.suffix != ".json":
@@ -238,6 +245,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         "property_ic": detect_core_option(build_dir, "property_ic"),
         "debugger": detect_core_option(build_dir, "debugger"),
         "realm_isolation": detect_core_option(build_dir, "realm_isolation"),
+        "baseline_jit": detect_core_option(build_dir, "baseline_jit"),
         "debug_build": detect_debug_build(build_dir),
         "file_count": len(files_manifest),
         "files": files_manifest,

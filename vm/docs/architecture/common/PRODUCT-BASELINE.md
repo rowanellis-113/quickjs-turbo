@@ -156,7 +156,7 @@ The Linux x86-64, Windows and ARM64 results in this section used `turbo.4`. The 
 
 - Pinned upstream: QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`; all 19 source pins verified).
 - Host runtime alignment: verified drop-in on unmodified `txiki.js v26.11.0` (`5133e8a`, `BC_VERSION 29`).
-- ABI & proposed Baseline JIT design: see [ABI-AND-BASELINE-JIT.md](ABI-AND-BASELINE-JIT.md).
+- ABI & strict-W^X Baseline JIT architecture: see [ABI-AND-BASELINE-JIT.md](ABI-AND-BASELINE-JIT.md).
 
 ### Key `v0.17.0-turbo.4` / `turbo.5` Capabilities & Audit Hardening
 

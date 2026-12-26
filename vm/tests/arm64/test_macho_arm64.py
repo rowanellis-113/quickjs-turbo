@@ -98,6 +98,16 @@ assert "b L_inner_lbl\n" in rendered, rendered
 assert ".note.GNU-stack" not in rendered, rendered
 assert rendered.endswith(".subsections_via_symbols\n"), rendered
 
+# Reserved Darwin ARM64 platform register x18/w18 must be rejected.
+rejects(
+    lambda: _adapt_one_asm("bad_x18.S", ".text\n    mov x18, x0\n    ret\n", set()),
+    match="x18/w18",
+)
+rejects(
+    lambda: _adapt_one_asm("bad_w18.S", ".text\n    add w18, w0, #1\n    ret\n", set()),
+    match="x18/w18",
+)
+
 # Pure-instruction section guard rejects embedded jump tables or 64-bit literal pools.
 _verify_pure_instruction_sections(
     "clean.S",

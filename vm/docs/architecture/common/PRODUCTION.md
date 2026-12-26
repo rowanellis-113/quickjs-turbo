@@ -31,9 +31,9 @@ JS_SetInterruptHandler(rt, my_timeout_cb, &deadline);
 
 | Setting | Production Recommendation | Notes |
 |---|---|---|
-| **Backend** | `-DQJS_FRAME_BACKEND=AUTO` (with `-S vm`) | Automatically selects native zero-JIT AOT assembly (`LINUX_X86_64`, `LINUX_AARCH64`, `WIN_X86_64`, `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, `WASM32_TURBO`) or safe `PORTABLE` fallback. |
+| **Backend** | `-DQJS_FRAME_BACKEND=AUTO` (with `-S vm`) | Automatically selects native AOT assembly (`LINUX_X86_64`, `LINUX_AARCH64`, `WIN_X86_64`, `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, `ANDROID_X86_64`, `WASM32_TURBO`) or safe `PORTABLE` fallback. |
 | **Debugger / CDP** | `-DQJS_DEBUGGER=OFF` (default) | Mandatory for untrusted production workloads: zero debugger overhead, byte-identical core (`OFF_CORE_SHA256`), no TCP/CDP surface. Enable `-DQJS_DEBUGGER=ON` only in staging/dev builds or host-bridged debug sessions. |
-| **Memory Protection** | Zero JIT, `0 RWX`, NX stack, PIE/PIC | Native backends ship with full DWARF CFI / Win64 SEH unwind tables and Linux CET-IBT (`endbr64`). |
+| **Memory Protection** | Strict `W^X` (`QJS_BASELINE_JIT=AUTO`), or `0 RWX` zero-JIT (`-DQJS_BASELINE_JIT=OFF`) | Default native TVM builds enable the strict-W^X three-tier Baseline JIT (`TJIT+RJIT`, Darwin `MAP_JIT` APRR) with full DWARF CFI / Win64 SEH unwind tables and Linux CET-IBT (`endbr64`). Pass `-DQJS_BASELINE_JIT=OFF` (or set `QJS_BASELINE_JIT=0` at runtime) for strict zero-JIT / `0 RWX` deployments. |
 | **Linux Distro & `.so` Portability** | `manylinux_2_28` (`glibc <= 2.28`), `-fPIC`, standalone `musl` SDKs | Linux static SDKs are built with `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` and CI-verified via `dlopen()` `.so` linking (`0 TEXTREL`, `0 STATIC_TLS`) and `vm/ci/verify_elf_sdk.py`. |
 | **Windows Static CRT** | `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` | Links cleanly against `KERNEL32.dll` only (CI-enforced PE import gate). |
 | **Offline / Python-Free Builds** | `-DQJS_USE_PREGEN_ASM=ON` with `-DQJS_PREGEN_DIR=<root>` | Set `<root>` to `<sdk>/share/quickjs-turbo/pregen` on desktop or `<sdk>/pregen` for Android ARM64. Linux x86-64 SDKs cover CET 0 and 3. For WASI, [export a matching bundle](BUILDING.md#offline-python-free-builds-qjs_use_pregen_asm) from a `WASM32_TURBO` build. |
@@ -47,6 +47,8 @@ If an unforeseen edge case appears in production, you can disable individual Tur
 
 | Environment Variable | Effect |
 |---|---|
+| `QJS_BASELINE_JIT=0` | Disables native three-tier Baseline JIT (`TJIT+RJIT`) at runtime and stays on Tier-0 native ASM VM (`0 RWX` allocation). |
+| `QJS_WASM_JIT=0` | Disables adaptive WebAssembly JIT (`WJIT` L1/L2) at runtime on `WASM32_TURBO` and `PORTABLE` Wasm32 builds. |
 | `QJS_DISABLE_PROPERTY_IC=1` | Disables Property Inline Caches (falls back to upstream QuickJS property lookup). |
 | `QJS_DISABLE_INTERP_FRAME=1` | Disables native ASM / `WASM32_TURBO` frame interpreter (falls back to portable C interpreter). |
 | `QJS_DISABLE_INTERNAL_INTERP=1` | Disables internal register/bytecode dispatch shortcuts. |

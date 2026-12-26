@@ -33,6 +33,11 @@ static inline bool js_ic_is_truthy_object(JSValueConst val)
     return JS_VALUE_GET_TAG(val) == JS_TAG_OBJECT && !JS_VALUE_GET_OBJ(val)->is_HTMLDDA;
 }
 
+static inline bool js_ic_is_get_exotic(const JSObject *p)
+{
+    return p->is_exotic && p->class_id != JS_CLASS_ARRAY;
+}
+
 static JSValue js_ic_invoke_c_getter(JSContext *ctx, JSObject *getter, JSValueConst this_obj)
 {
     int cproto = getter->u.cfunc.cproto;

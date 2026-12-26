@@ -118,6 +118,14 @@ def generate(source, output, layout, ids):
         f"mov r10, QWORD PTR [rsi+{bc}]",
         f"test BYTE PTR [r10+{code - 1}], 1",
         "jz JS_LinuxCallPublicFallback",
+        *(
+            [
+                f"cmp QWORD PTR [rax+{f['JSRuntime.tjit_rt']}], 0",
+                "jne JS_LinuxCallPublicFallback",
+            ]
+            if "JSRuntime.tjit_rt" in f
+            else []
+        ),
         f"test BYTE PTR [r10+{code - 1}], 4",
         "jnz JS_LinuxCallPublicFallback",
         f"cmp DWORD PTR [r10+{f['JSFunctionBytecode.byte_code_len']}], 4",

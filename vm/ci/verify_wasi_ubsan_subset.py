@@ -298,6 +298,40 @@ def main(argv: list[str] | None = None) -> int:
             if proc.stderr:
                 sys.stderr.write(proc.stderr[-1000:] + "\n")
             return 1
+        if build_info["backend"] == "WASM32_TURBO":
+            jit_cmd = [
+                args.wasmtime,
+                "run",
+                f"--dir={repo}",
+                "--env",
+                "QJS_WASM_JIT=1",
+                "--env",
+                "QJS_WASM_JIT_HOT=1",
+                "--env",
+                "QJS_WASM_JIT_ALL=1",
+                str(qjs_wasm),
+                *qjs_flags,
+                str(script),
+            ]
+            jproc = subprocess.run(
+                jit_cmd,
+                cwd=str(repo),
+                capture_output=True,
+                text=True,
+                timeout=args.timeout,
+                check=False,
+            )
+            jok = jproc.returncode == 0 and (not expected_marker or expected_marker in jproc.stdout)
+            if not jok:
+                print(
+                    f"WASI_UBSAN_WJIT_FAIL script={rel_path} rc={jproc.returncode}",
+                    file=sys.stderr,
+                )
+                if jproc.stdout:
+                    sys.stderr.write(jproc.stdout[-1000:] + "\n")
+                if jproc.stderr:
+                    sys.stderr.write(jproc.stderr[-1000:] + "\n")
+                return 1
         print(f"  PASS {rel_path} ({elapsed_ms} ms)")
 
     total_ms = round((time.monotonic() - t_all) * 1000.0, 1)

@@ -263,6 +263,9 @@ with tempfile.TemporaryDirectory() as tmp:
         + "static inline bool qjs_arguments_default_iter_ok(void *c, void *a) { return 0; }\n"
         + "static inline bool qjs_fast_spread_source_ok(void *c, int s, void *o, void *n) { return 0; }\n"
         + "static inline void qjs_retain_dyn_trans_shape(void *c, void *s) {}\n"
+        + "static inline void *strv(void *p) { return 0; }\n"
+        + "static inline uint8_t *str8(void *p) { return 0; }\n"
+        + "static inline uint16_t *str16(void *p) { return 0; }\n"
     )
     inline_hits = {}
     adapted_l2 = adapt_c_text(
@@ -284,6 +287,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert inline_hits.get("qjs_arguments_default_iter_ok") == 1, inline_hits
     assert inline_hits.get("qjs_fast_spread_source_ok") == 1, inline_hits
     assert inline_hits.get("qjs_retain_dyn_trans_shape") == 1, inline_hits
+    assert inline_hits.get("strv") == 1, inline_hits
+    assert inline_hits.get("str8") == 1, inline_hits
+    assert inline_hits.get("str16") == 1, inline_hits
     verify_alias_identity(
         {
             "_qjs_linux_core_js_reflect_apply": {"value": 0x100053BF0},
