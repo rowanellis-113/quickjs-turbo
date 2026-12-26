@@ -558,24 +558,40 @@ jobs:
 
   verify-native-sdks:
     name: Verify packaged receipts and Ubuntu GCC 13 offline builds
-    needs: [meta, linux-x86_64, linux-x86_64-musl, macos-arm64, macos-x86_64]
+    needs:
+      [
+        meta,
+        linux-x86_64,
+        linux-x86_64-musl,
+        linux-aarch64,
+        linux-aarch64-musl,
+        windows-x86_64,
+        macos-arm64,
+        macos-x86_64,
+        android-ndk,
+      ]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: "sdk-{linux-x86_64*,macos-*}"
+          pattern: "sdk-{linux-*,macos-*,windows-*,android-ndk}"
           merge-multiple: true
           path: packages
 
-      - name: Check installed hashes, source revisions and CET profiles
+      - name: Check installed hashes, source revisions and pregen manifests
         env:
           TAG: ${{ needs.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          for platform in linux-x86_64 linux-x86_64-musl macos-arm64 macos-x86_64; do
+          for platform in linux-x86_64 linux-x86_64-musl linux-aarch64 linux-aarch64-musl macos-arm64 macos-x86_64 android-ndk; do
             sdk="quickjs-turbo-${TAG}-${platform}-sdk"
             tar -C packages -xzf "packages/$sdk.tar.gz"
+            python3 -B vm/ci/verify_sdk_receipt.py "packages/$sdk" "$platform" "$GITHUB_SHA"
+          done
+          for platform in windows-x86_64-msvc-md windows-x86_64-msvc-mt windows-x86_64-mingw; do
+            sdk="quickjs-turbo-${TAG}-${platform}-sdk"
+            python3 -m zipfile -e "packages/$sdk.zip" packages
             python3 -B vm/ci/verify_sdk_receipt.py "packages/$sdk" "$platform" "$GITHUB_SHA"
           done
 

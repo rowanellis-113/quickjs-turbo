@@ -167,25 +167,25 @@
 
           <details class="compact-details" id="abi-jit" style="margin-top: 16px">
             <summary>
-              <span>ABI details and baseline JIT proposal</span>
+              <span>ABI details and Baseline JIT (TJIT / RJIT / WJIT)</span>
               <span class="mono details-hint">Expand ▾</span>
             </summary>
             <div class="details-body">
               <div class="two-col">
                 <div>
-                  <h4 class="details-heading">turbo.4 interpreter</h4>
+                  <h4 class="details-heading">Native VM &amp; ABI</h4>
                   <ul class="inspector-list">
                     <li>The <span class="mono">quickjs.h</span> ABI matches QuickJS-NG 0.18.0. RegExp literals with 255–65,535 captures need an updated v29 reader.</li>
                     <li>Before calls, finalizers and GC safepoints, the VM writes the register state back to the frame.</li>
-                    <li>The turbo.4 native interpreter uses no writable executable pages. CET-enabled Linux x86-64 builds use <span class="mono">endbr64</span> at indirect targets.</li>
+                    <li>Interpreter-only builds (<span class="mono">-DQJS_BASELINE_JIT=OFF</span> / <span class="mono">QJS_BASELINE_JIT=0</span>) allocate no executable pages; CET-enabled Linux x86-64 builds emit <span class="mono">endbr64</span> at indirect targets.</li>
                   </ul>
                 </div>
                 <div>
-                  <h4 class="details-heading">Proposed baseline JIT</h4>
+                  <h4 class="details-heading">Strict-W^X Baseline JIT</h4>
                   <ul class="inspector-list">
-                    <li>Generate code from <span class="mono">JSFunctionBytecode</span> with copy-and-patch templates.</li>
-                    <li>Reuse native frames and property caches. Switch tiers at loop boundaries.</li>
-                    <li>Require opt-in. Change page permissions (<span class="mono">RW → RX</span>) to preserve <span class="mono">0 RWX</span>.</li>
+                    <li>Default-ON (<span class="mono">QJS_BASELINE_JIT=AUTO</span>) three-tier <span class="mono">TJIT</span> + SIMD <span class="mono">RJIT</span> across Linux/Windows/macOS/Android 64-bit native targets, plus adaptive <span class="mono">WJIT</span> L1+L2 on Wasm32.</li>
+                    <li>Reuses native frames and property caches, switching tiers at call and loop-backedge OSR boundaries.</li>
+                    <li>Flips page permissions (<span class="mono">RW → RX</span>) to preserve strict <span class="mono">0 RWX</span>; opt out via <span class="mono">-DQJS_BASELINE_JIT=OFF</span> or <span class="mono">QJS_BASELINE_JIT=0</span>.</li>
                   </ul>
                   <a
                     id="abi-doc-link"

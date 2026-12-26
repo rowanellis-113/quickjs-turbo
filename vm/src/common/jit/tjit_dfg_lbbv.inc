@@ -577,7 +577,14 @@ static void tc_sc_emit_reload_live_xmm(TJitBuf *c, const TJitCompiler *tc)
                 int breg = tc->sc[i].is_arg ? X_R15 : X_R14;
                 int32_t disp = (int32_t)(tc->sc[i].idx * 16);
                 if (tc->sc[i].ktag == TJIT_KTAG_F64) {
+                    int32_t sl_f = tb_new_label(c), sl_d = tb_new_label(c);
+                    x_cmp32_mi(c, breg, disp + 8, JS_TAG_FLOAT64);
+                    x_jcc(c, X_CC_E, sl_f);
+                    x_cvtsi2sd_rm(c, tc->sc[i].xmm, breg, disp);
+                    x_jmp(c, sl_d);
+                    tb_bind(c, sl_f);
                     x_movsd_rm(c, tc->sc[i].xmm, breg, disp);
+                    tb_bind(c, sl_d);
                 } else {
                     x_mov32_rm(c, X_R11, breg, disp);
                     x_movd_xr(c, tc->sc[i].xmm, X_R11);
@@ -2261,14 +2268,15 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                         if (!tc_dfg_is_nonref(stk[cur_sp - 2]) ||
                             !tc_dfg_is_nonref(stk[cur_sp - 1]))
                             memset(cur_sh, 0, sizeof(cur_sh));
-                        stk[cur_sp - 2] =
-                            (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) &&
-                             tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
-                                ? ((op == OP_sub && (stk[cur_sp - 2] == TJIT_KTAG_F64 ||
-                                                     stk[cur_sp - 1] == TJIT_KTAG_F64))
-                                       ? TJIT_KTAG_F64
-                                       : TJIT_KTAG_NONREF)
-                                : TJIT_DFG_BOT;
+                        uint8_t lkt = stk[cur_sp - 2], rkt = stk[cur_sp - 1];
+                        int both_num = ((lkt == TJIT_KTAG_INT || lkt == TJIT_KTAG_F64) &&
+                                        (rkt == TJIT_KTAG_INT || rkt == TJIT_KTAG_F64));
+                        stk[cur_sp - 2] = (tc_dfg_is_num_or_bool(lkt) && tc_dfg_is_num_or_bool(rkt))
+                                              ? ((op == OP_sub && both_num &&
+                                                  (lkt == TJIT_KTAG_F64 || rkt == TJIT_KTAG_F64))
+                                                     ? TJIT_KTAG_F64
+                                                     : TJIT_KTAG_NONREF)
+                                              : TJIT_DFG_BOT;
                     }
                     stk_sh[cur_sp - 2] = 0u;
                     stk_src[cur_sp - 2] = -1;
@@ -2278,16 +2286,19 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                 case OP_mul:
                 case OP_div:
                 case OP_mod:
-                case OP_pow:
-                    if (!tc_dfg_is_nonref(stk[cur_sp - 2]) || !tc_dfg_is_nonref(stk[cur_sp - 1]))
+                case OP_pow: {
+                    uint8_t lkt = stk[cur_sp - 2], rkt = stk[cur_sp - 1];
+                    int both_num = ((lkt == TJIT_KTAG_INT || lkt == TJIT_KTAG_F64) &&
+                                    (rkt == TJIT_KTAG_INT || rkt == TJIT_KTAG_F64));
+                    if (!tc_dfg_is_nonref(lkt) || !tc_dfg_is_nonref(rkt))
                         memset(cur_sh, 0, sizeof(cur_sh));
                     if (op == OP_pow)
                         cur_xm = 0u;
                     stk[cur_sp - 2] =
-                        (tc_dfg_is_num_or_bool(stk[cur_sp - 2]) &&
-                         tc_dfg_is_num_or_bool(stk[cur_sp - 1]))
-                            ? ((op != OP_shr && (op == OP_div || stk[cur_sp - 2] == TJIT_KTAG_F64 ||
-                                                 stk[cur_sp - 1] == TJIT_KTAG_F64))
+                        (tc_dfg_is_num_or_bool(lkt) && tc_dfg_is_num_or_bool(rkt))
+                            ? ((both_num &&
+                                (op == OP_div ||
+                                 (op == OP_mul && (lkt == TJIT_KTAG_F64 || rkt == TJIT_KTAG_F64))))
                                    ? TJIT_KTAG_F64
                                    : TJIT_KTAG_NONREF)
                             : TJIT_DFG_BOT;
@@ -2295,6 +2306,7 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                     stk_src[cur_sp - 2] = -1;
                     stk_has_cint[cur_sp - 2] = 0u;
                     break;
+                }
                 case OP_plus:
                     if (!tc_dfg_is_nonref(stk[cur_sp - 1]))
                         memset(cur_sh, 0, sizeof(cur_sh));

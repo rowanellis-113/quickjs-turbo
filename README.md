@@ -41,7 +41,7 @@ Peak RSS covers the whole process during V8-v7. V8-v7 scores and peak RSS are me
 
 - **Many runtimes.** Set a budget with `JS_SetMemoryLimit`. With a custom allocator (`JS_NewRuntime2`), opt in to fast pools with `QJS_TURBO_OPT_FAST_POOLS_ON`. A nonzero limit stops pool growth. Call `JS_PurgePropertyIC` to release idle pools between requests.
 - **Short-lived workers.** QBC v2 loads functions on demand. In a [turbo.3 cold-start test](vm/docs/releases/v0.18.0-turbo.3.md), the workload touched 5% of a 1,000-module bundle. Boot heap fell from 3.76 to 1.45 MiB and load time from 2.88 to 0.57 ms compared with legacy bytecode.
-- **Restricted hosts.** The turbo.4 native interpreter uses no writable executable pages. Linux x86-64 supports CET-IBT. [WASI hosts](#webassembly--wasm32_turbo) can run the same C API.
+- **Restricted hosts.** Default `QJS_BASELINE_JIT=AUTO` allocates strict-W^X (`RW → RX`, `0 RWX`) executable JIT pages; pass `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT (`0` executable allocations, as in the `turbo.4` interpreter). Linux x86-64 supports CET-IBT. [WASI hosts](#webassembly--wasm32_turbo) can run the same C API.
 
 <details>
 <summary>Archive · compiler heap in v0.17.0-turbo.9</summary>
@@ -145,7 +145,7 @@ Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js` and open `chrome:
 
 On x86-64 and ARM64, the interpreter checks stack bounds, argument counts and branch targets before dispatching to assembly. Other functions run in C. The assembly path keeps the program counter and stack pointer in registers until a call, GC safepoint, exception or finalizer needs them.
 
-`quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. Native TVM builds layer the strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`), and Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`). See the [interpreter design](vm/docs/architecture/common/OPTIMIZATIONS.md), [memory management](vm/docs/architecture/common/HYBRID-GC.md) and [ABI and baseline JIT proposal](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md).
+`quickjs.h` defines the upstream API. `quickjs-turbo.h` adds runtime controls. Native TVM builds layer the strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`), and Wasm32 builds enable adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`). See the [interpreter design](vm/docs/architecture/common/OPTIMIZATIONS.md), [memory management](vm/docs/architecture/common/HYBRID-GC.md) and [ABI and Baseline JIT architecture](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md).
 
 ## Platforms
 

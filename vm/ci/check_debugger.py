@@ -193,16 +193,20 @@ def main():
                 "interpreter-test-debugger_core",
                 "interpreter-test-cdp_protocol",
                 "tjit-test-debug-cdp",
+                "tjit-test-unit",
             ],
             check=True,
         )
+        tjit_be = json.loads((tjit_build / "interpreter-backend.json").read_text(encoding="utf-8"))
+        if tjit_be.get("effective") != backend:
+            raise RuntimeError(f"Expected on-tjit backend {backend}, got {tjit_be}")
         if backend in ("LINUX_X86_64", "MACOS_X86_64", "MACOS_ARM64"):
             tjit_receipt = json.loads((tjit_build / "BUILD.json").read_text(encoding="utf-8"))
             if tjit_receipt.get("baseline_jit") is not True:
                 raise RuntimeError(
                     f"Expected BUILD.json baseline_jit=True for on-tjit, got {tjit_receipt}"
                 )
-        tjit_selector = "^(" + "|".join(sorted(CASES | {"tjit-debug-cdp"})) + ")$"
+        tjit_selector = "^(" + "|".join(sorted(CASES | {"tjit-debug-cdp", "tjit-unit-t16"})) + ")$"
         subprocess.run(
             [
                 "ctest",
