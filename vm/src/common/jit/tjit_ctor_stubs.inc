@@ -1267,8 +1267,8 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
         if (!handled && likely(p->class_id == JS_CLASS_BYTECODE_FUNCTION && p->is_constructor &&
                                nt_p->is_constructor)) {
             JSFunctionBytecode *cb = p->u.func.function_bytecode;
-            if (unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
-                (void)qjs_lazy_materialize_func(cb->realm, cb);
+            if (unlikely(!tjit_materialize_lazy_noexcept(cb->realm, cb)))
+                goto ctor_slow_fallback;
             if (cb->is_derived_class_constructor) {
                 int drc = tjit_direct_call_js_nt(ctx, func_obj, JS_UNDEFINED, new_target, argc,
                                                  call_argv, &ret, 1);
@@ -1383,11 +1383,10 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                         if (verified_apply) {
                             JSFunctionBytecode *icb =
                                 JS_VALUE_GET_OBJ(init_fn_val)->u.func.function_bytecode;
-                            if (unlikely(!icb->byte_code_buf && icb->lazy_state && icb->realm))
-                                (void)qjs_lazy_materialize_func(icb->realm, icb);
                             int drc = -1;
                             JSValue init_ret = JS_UNDEFINED;
-                            if (!icb->tjit_code) {
+                            if (likely(tjit_materialize_lazy_noexcept(icb->realm, icb)) &&
+                                !icb->tjit_code) {
                                 TJitCode *ijc = tjit_compile_function_ex(
                                     icb->realm, icb,
                                     JS_VALUE_GET_OBJ(init_fn_val)->u.func.var_refs);
@@ -1456,6 +1455,7 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
         if (ps > cache->init_prop_cap && ps <= 32)
             cache->init_prop_cap = (uint16_t)ps;
     }
+ctor_slow_fallback:
     if (!handled) {
         ret = JS_CallConstructorInternal(ctx, func_obj, new_target, argc, call_argv, 0);
         if (unlikely(JS_IsException(ret)))

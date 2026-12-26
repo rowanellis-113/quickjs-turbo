@@ -896,6 +896,23 @@ static inline int tjit_wx_end_write_rx(TJitRuntime *jrt, TJitChunk *ch, size_t p
 #endif
 }
 
+#if defined(QJS_TJIT_ASAN_ACTIVE) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define TJIT_VM_ZALLOC_USE_HEAP 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define TJIT_VM_ZALLOC_USE_HEAP 1
+#endif
+#endif
+
+static inline int tjit_vm_zalloc_tag_fd(void)
+{
+#if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+    return (int)VM_MAKE_TAG((unsigned)VM_MEMORY_APPLICATION_SPECIFIC_1 + 2u);
+#else
+    return -1;
+#endif
+}
+
 /* Demand-paged zero-initialized virtual pool allocation for large sparse JIT tables.
  * Avoids upfront multi-megabyte heap memset and physical page faults on short-lived runtimes
  * while keeping fixed virtual base addresses for direct pointer/index references in machine code. */
@@ -903,14 +920,17 @@ static inline void *tjit_vm_zalloc(size_t bytes)
 {
     if (bytes == 0)
         return NULL;
-#if defined(QJS_TJIT_ASAN_ACTIVE) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#if defined(TJIT_VM_ZALLOC_USE_HEAP)
     return calloc(1u, bytes);
 #elif defined(_WIN32)
     return VirtualAlloc(NULL, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 #else
     size_t pmask = tjit_os_page_size() - 1u;
     size_t sz = (bytes + pmask) & ~pmask;
-    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    int fd = tjit_vm_zalloc_tag_fd();
+    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, fd, 0);
+    if (p == MAP_FAILED && fd != -1)
+        p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     return (p == MAP_FAILED) ? NULL : p;
 #endif
 }
@@ -919,7 +939,7 @@ static inline void tjit_vm_free(void *ptr, size_t bytes)
 {
     if (!ptr || bytes == 0)
         return;
-#if defined(QJS_TJIT_ASAN_ACTIVE) || defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#if defined(TJIT_VM_ZALLOC_USE_HEAP)
     (void)bytes;
     free(ptr);
 #elif defined(_WIN32)
@@ -929,6 +949,34 @@ static inline void tjit_vm_free(void *ptr, size_t bytes)
     size_t pmask = tjit_os_page_size() - 1u;
     size_t sz = (bytes + pmask) & ~pmask;
     munmap(ptr, sz);
+#endif
+}
+
+/* Zero and reclaim physical pages of a tjit_vm_zalloc() mapping without faulting untouched pages. */
+static inline void tjit_vm_zero_and_discard(void *ptr, size_t bytes)
+{
+    if (!ptr || bytes == 0)
+        return;
+#if defined(TJIT_VM_ZALLOC_USE_HEAP)
+    memset(ptr, 0, bytes);
+#elif defined(_WIN32)
+    memset(ptr, 0, bytes);
+#elif defined(__APPLE__)
+    size_t pmask = tjit_os_page_size() - 1u;
+    size_t sz = (bytes + pmask) & ~pmask;
+    int fd = tjit_vm_zalloc_tag_fd();
+    void *p = mmap(ptr, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, fd, 0);
+    if (p == MAP_FAILED && fd != -1)
+        p = mmap(ptr, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    if (p != MAP_FAILED)
+        return;
+    memset(ptr, 0, bytes);
+#else
+    size_t pmask = tjit_os_page_size() - 1u;
+    size_t sz = (bytes + pmask) & ~pmask;
+    if (madvise(ptr, sz, MADV_DONTNEED) == 0)
+        return;
+    memset(ptr, 0, bytes);
 #endif
 }
 

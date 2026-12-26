@@ -1650,7 +1650,7 @@ static void qbc_aot_pass_const_and_tdz(QBCAotUnit *u, int allow_debug)
                 const QBCAotBinding *bd = (bid >= 0) ? &u->binds[bid] : NULL;
                 int folded = 0;
                 if (bd && bd->val_kind >= QBC_BVAL_INT32 && bd->val_kind <= QBC_BVAL_CPOOL &&
-                    (!is_chk || (idx < 64u && (blk_vref_ok & (UINT64_C(1) << idx))) ||
+                    ((is_chk && idx < 64u && (blk_vref_ok & (UINT64_C(1) << idx))) ||
                      qbc_aot_func_is_post_init(u, f, bd))) {
                     int32_t ln = ins->line_num, cl = ins->col_num;
                     uint8_t tgt_lbl = ins->is_label_tgt;
@@ -1941,7 +1941,7 @@ static int qbc_aot_inst_resolves_callee(const QBCAotUnit *u, int caller_f, const
     const QBCAotBinding *bd = &u->binds[bid];
     if (bd->val_kind != QBC_BVAL_FUNC || bd->target_f < 0 || bd->target_f == caller_f)
         return 0;
-    if (is_chk && !qbc_aot_func_is_post_init(u, caller_f, bd))
+    if (!qbc_aot_func_is_post_init(u, caller_f, bd))
         return 0;
     *out_callee_f = bd->target_f;
     return 1;
@@ -2981,6 +2981,9 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
             u->funcs[f].arg_lattice[a] = 0xffu;
     }
 
+    uint32_t *fclosure_cnt = js_mallocz(ctx, (size_t)(nf > 0 ? nf : 1) * sizeof(uint32_t));
+    int escape_scan_oom = (fclosure_cnt == NULL);
+
     /* 1. Scan final optimized bytecode of each function for loops, ALU, IC, and static call sites */
     for (int f = 0; f < nf; f++) {
         QBCAotFuncOverride *fo = &u->funcs[f];
@@ -3059,7 +3062,9 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
         int cnt = 0;
         if (qbc_aot_disassemble(ctx, fo, &insts, &cnt, 0) == 0) {
             int16_t *sp = NULL;
-            if (qbc_aot_compute_sp_heights(ctx, insts, cnt, fo->stack_size, &sp) == 0) {
+            uint8_t *callee_read = js_mallocz(ctx, (size_t)(cnt > 0 ? cnt : 1));
+            if (callee_read &&
+                qbc_aot_compute_sp_heights(ctx, insts, cnt, fo->stack_size, &sp) == 0) {
                 int32_t stk_prod[256];
                 for (int s = 0; s < 256; s++)
                     stk_prod[s] = -1;
@@ -3069,6 +3074,18 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
                             stk_prod[s] = -1;
                     }
                     int op = insts[i].op;
+                    if (fclosure_cnt && (op == OP_fclosure8 || op == OP_fclosure)) {
+                        uint32_t cidx =
+                            (op == OP_fclosure8) ? insts[i].raw[1] : get_u32(insts[i].raw + 1);
+                        if (cidx < (uint32_t)fo->orig->cpool_count &&
+                            JS_VALUE_GET_TAG(fo->orig->cpool[cidx]) == JS_TAG_FUNCTION_BYTECODE) {
+                            int cf =
+                                qbc_aot_find_func(u, (const JSFunctionBytecode *)JS_VALUE_GET_PTR(
+                                                         fo->orig->cpool[cidx]));
+                            if (cf >= 0 && cf < nf)
+                                fclosure_cnt[cf]++;
+                        }
+                    }
                     int cur_s = sp[i];
                     if (cur_s >= 0 && cur_s < 240 &&
                         ((op >= OP_call0 && op <= OP_call3) || op == OP_call ||
@@ -3081,6 +3098,7 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
                             int p_i = stk_prod[fn_slot];
                             int cf = -1;
                             if (p_i >= 0 && qbc_aot_inst_resolves_callee(u, f, &insts[p_i], &cf)) {
+                                callee_read[p_i] = 1u;
                                 QBCAotFuncOverride *cfo = &u->funcs[cf];
                                 cfo->call_site_cnt++;
                                 uint16_t lim =
@@ -3117,9 +3135,43 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
                             stk_prod[s] = -1;
                     }
                 }
+                const JSFunctionBytecode *fb = fo->orig;
+                for (int i = 0; i < cnt; i++) {
+                    if (callee_read[i])
+                        continue;
+                    uint16_t idx = 0;
+                    int is_chk = 0, is_init = 0;
+                    int32_t bid = -1;
+                    int op = insts[i].op;
+                    if (qbc_aot_decode_get_loc(insts[i].raw, op, &idx) && idx < fb->var_count) {
+                        bid = u->loc_bind_base[f] + idx;
+                    } else if (qbc_aot_decode_get_vref(insts[i].raw, op, &idx, &is_chk) &&
+                               idx < fb->closure_var_count && u->cvar_to_bind[f]) {
+                        bid = u->cvar_to_bind[f][idx];
+                    } else if (qbc_aot_decode_write_loc(insts[i].raw, op, &idx, &is_init) &&
+                               idx < fb->var_count &&
+                               ((op >= OP_set_loc0 && op <= OP_set_loc3) || op == OP_set_loc8 ||
+                                op == OP_set_loc) &&
+                               (i + 1 >= cnt || insts[i + 1].op != OP_drop)) {
+                        bid = u->loc_bind_base[f] + idx;
+                    } else if (qbc_aot_decode_write_vref(insts[i].raw, op, &idx) &&
+                               idx < fb->closure_var_count && u->cvar_to_bind[f] &&
+                               ((op >= OP_set_var_ref0 && op <= OP_set_var_ref3) ||
+                                op == OP_set_var_ref) &&
+                               (i + 1 >= cnt || insts[i + 1].op != OP_drop)) {
+                        bid = u->cvar_to_bind[f][idx];
+                    }
+                    if (bid >= 0 && bid < u->bind_count && u->binds[bid].val_kind == QBC_BVAL_FUNC)
+                        u->binds[bid].escaped_value = 1u;
+                }
                 js_free(ctx, sp);
+            } else {
+                escape_scan_oom = 1;
             }
+            js_free(ctx, callee_read);
             js_free(ctx, insts);
+        } else {
+            escape_scan_oom = 1;
         }
     }
 
@@ -3127,10 +3179,21 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
     uint8_t *is_exported_fn = js_mallocz(ctx, (size_t)(nf > 0 ? nf : 1));
     uint8_t *has_closed_bind = js_mallocz(ctx, (size_t)(nf > 0 ? nf : 1));
     if (is_exported_fn && has_closed_bind) {
+        if (escape_scan_oom) {
+            memset(is_exported_fn, 1, (size_t)(nf > 0 ? nf : 1));
+        }
+        if (fclosure_cnt) {
+            for (int f = 0; f < nf; f++) {
+                if (fclosure_cnt[f] > 1u)
+                    is_exported_fn[f] = 1u;
+            }
+        }
         for (int bi = 0; bi < u->bind_count; bi++) {
             const QBCAotBinding *bd = &u->binds[bi];
             if (bd->val_kind == QBC_BVAL_FUNC && bd->target_f >= 0 && bd->target_f < nf) {
-                if (bd->escaped_value || bd->write_count != 1u)
+                if (bd->escaped_value || bd->write_count != 1u ||
+                    (bd->owner_f >= 0 && bd->owner_f < nf &&
+                     u->funcs[bd->owner_f].has_dynamic_scope))
                     is_exported_fn[bd->target_f] = 1u;
                 else
                     has_closed_bind[bd->target_f] = 1u;
@@ -3193,7 +3256,7 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
         }
 
         if (fo->has_loop && fo->has_alu && !fo->has_loop_ic_or_call && !fo->has_prop_ic &&
-            bc_len <= 4096) {
+            bc_len <= 4608) {
             fo->aot_flags |= QBC_AOT_FLAG_OPT | QBC_AOT_FLAG_TIER2_DIRECT | QBC_AOT_FLAG_OSR_TIER2 |
                              QBC_AOT_FLAG_HOT_FUNC;
             u->st_t2_direct++;
@@ -3220,7 +3283,7 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
             uint16_t lim = b->arg_count < 5u ? b->arg_count : 5u;
             for (uint16_t a = 0; a < lim; a++) {
                 uint8_t tg = fo->arg_lattice[a];
-                if (tg == QBC_AOT_ARG_INT || tg == QBC_AOT_ARG_BOOL)
+                if (tg == QBC_AOT_ARG_INT || tg == QBC_AOT_ARG_F64 || tg == QBC_AOT_ARG_BOOL)
                     packed |= (uint16_t)((uint16_t)(tg & 7u) << (a * 3u));
             }
             if (packed != 0u) {
@@ -3230,6 +3293,7 @@ static void qbc_aot_pass_score_and_hints(QBCAotUnit *u)
         }
     }
 
+    js_free(ctx, fclosure_cnt);
     js_free(ctx, has_closed_bind);
     js_free(ctx, is_exported_fn);
 }

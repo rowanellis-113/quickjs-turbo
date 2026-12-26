@@ -76,10 +76,8 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
     if (unlikely(p->class_id != JS_CLASS_BYTECODE_FUNCTION))
         return -1;
     JSFunctionBytecode *cb = p->u.func.function_bytecode;
-    if (unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm)) {
-        if (unlikely(qjs_lazy_materialize_func(cb->realm, cb) < 0))
-            return -1;
-    }
+    if (unlikely(!tjit_materialize_lazy_noexcept(cb->realm, cb)))
+        return -1;
     TJitCode *jc = cb->tjit_code;
     if (unlikely(!jc)) {
         JSRuntime *rt = ctx->rt;
@@ -1022,8 +1020,8 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
         }
     }
 
-    if (unlikely(!cb->byte_code_buf && cb->lazy_state && cb->realm))
-        (void)qjs_lazy_materialize_func(cb->realm, cb);
+    if (unlikely(!cb->byte_code_buf))
+        return -1;
     if (unlikely(!cb->tjit_code)) {
         TJitRuntime *jrt_h = rt->tjit_rt;
         if (!jrt_h || !jrt_h->enabled || cb->tjit_hotness == UINT32_MAX ||

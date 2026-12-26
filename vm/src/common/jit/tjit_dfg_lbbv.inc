@@ -1426,6 +1426,8 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
             uint32_t at = (b->aot_arg_types >> ((s - TJIT_DFG_LOC_MAX) * 3u)) & 7u;
             if (at == QBC_AOT_ARG_INT)
                 kt0 = TJIT_KTAG_INT;
+            else if (at == QBC_AOT_ARG_F64)
+                kt0 = TJIT_KTAG_F64;
             else if (at == QBC_AOT_ARG_BOOL)
                 kt0 = TJIT_KTAG_BOOL;
         }
@@ -2390,11 +2392,10 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                         int both_num = ((lkt == TJIT_KTAG_INT || lkt == TJIT_KTAG_F64) &&
                                         (rkt == TJIT_KTAG_INT || rkt == TJIT_KTAG_F64));
                         if (tc_dfg_is_num_or_bool(lkt) && tc_dfg_is_num_or_bool(rkt)) {
-                            stk[cur_sp - 2] =
-                                (op == OP_sub && both_num &&
-                                 (lkt == TJIT_KTAG_F64 || rkt == TJIT_KTAG_F64))
-                                    ? TJIT_KTAG_F64
-                                    : TJIT_KTAG_NUM;
+                            stk[cur_sp - 2] = (op == OP_sub && both_num &&
+                                               (lkt == TJIT_KTAG_F64 || rkt == TJIT_KTAG_F64))
+                                                  ? TJIT_KTAG_F64
+                                                  : TJIT_KTAG_NUM;
                         } else if (op == OP_sub &&
                                    (tc_dfg_is_num_or_bool(lkt) || tc_dfg_is_num_or_bool(rkt))) {
                             stk[cur_sp - 2] = TJIT_KTAG_NUM;
@@ -2849,13 +2850,13 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
     const uint32_t spec_max_bc =
         (n_nga > 0u && (has_loop_arith || has_arr_alu ||
                         (b->aot_flags & (QBC_AOT_FLAG_TIER2_DIRECT | QBC_AOT_FLAG_OSR_TIER2))))
-            ? 2500u
+            ? 4608u
             : (has_call_or_ctor ? (any_dense_gf ? 576u : 384u) : 960u);
     if (!tc->is_coro_fn && tier == 1 &&
         (bc_len <= 320u || (any_dense_gf && bc_len <= 576u) ||
          (!has_call_or_ctor && bc_len <= 640u) ||
          (!has_call_or_ctor && has_arr_alu && bc_len <= 4608u) ||
-         (has_loop_arith && bc_len <= 3600u)) &&
+         (has_loop_arith && bc_len <= 4608u)) &&
         (any_multi_gf || has_loop_arith || has_arr_alu)) {
         out->has_t2_cand = 1u;
         out->has_loop_arith = (uint8_t)(has_loop_arith || has_arr_alu);

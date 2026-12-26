@@ -1349,9 +1349,10 @@ if(QJS_BUILD_CLI)
     set(_qjs_talaria_aot_ready FALSE)
     if(QJS_ENABLE_TALARIA_AOT
        AND QJS_ENABLE_TURBO_CORE_OVERLAY
-       AND NOT _qjs_qjsc_gen_target STREQUAL "")
+       AND qjsc_cli_source STREQUAL "${qjsc_cli_gen}")
         set(_qjs_has_qbc_aot TRUE)
         if((NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
+           AND NOT QJS_DISABLE_PARSER
            AND NOT EMSCRIPTEN
            AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI"
            AND NOT IOS
@@ -2045,84 +2046,87 @@ endif()
 if(_qjs_talaria_aot_ready
    AND TARGET qjsc
    AND TARGET qjs_exe)
-    enable_testing()
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(_qjs_talaria_libc_args)
-    if(TARGET qjs-libc)
-        list(APPEND _qjs_talaria_libc_args --libqjs-libc "$<TARGET_LINKER_FILE:qjs-libc>")
-    endif()
-    if(QJS_BUILD_LIBC)
-        list(APPEND _qjs_talaria_libc_args --build-libc)
-    endif()
-    if(QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY")
-        list(
-            APPEND
-            _qjs_talaria_libc_args
-            --shared
-            --libqjs-runtime
-            "$<TARGET_FILE:qjs>"
-            --shlib-dir
-            "$<TARGET_FILE_DIR:qjs>")
-    endif()
-    if(QJS_ENABLE_ASAN)
-        list(APPEND _qjs_talaria_libc_args --asan)
-    endif()
-    if(QJS_ENABLE_UBSAN)
-        list(APPEND _qjs_talaria_libc_args --ubsan)
-    endif()
-    if(QJS_ENABLE_TSAN)
-        list(APPEND _qjs_talaria_libc_args --tsan)
-    endif()
-    list(APPEND _qjs_talaria_libc_args --cc-id "${CMAKE_C_COMPILER_ID}" --system-name
-         "${CMAKE_SYSTEM_NAME}")
-    if(MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY)
-        list(APPEND _qjs_talaria_libc_args "--msvc-rt=${CMAKE_MSVC_RUNTIME_LIBRARY}")
-    endif()
-    if(CMAKE_CROSSCOMPILING_EMULATOR)
-        string(JOIN "|" _qjs_tlr_emu ${CMAKE_CROSSCOMPILING_EMULATOR})
-        list(APPEND _qjs_talaria_libc_args "--emulator=${_qjs_tlr_emu}")
-    endif()
-    foreach(
-        _tlr_case_spec IN
-        ITEMS "self-hosted-cli:QJSC_TALARIA_AOT_SELF_HOSTED_CLI_PASS"
-              "standalone-e:QJSC_TALARIA_AOT_STANDALONE_E_PASS"
-              "esm-multi-module:QJSC_TALARIA_AOT_ESM_MULTI_MODULE_PASS"
-              "library-no-e:QJSC_TALARIA_AOT_LIBRARY_NO_E_PASS.*live=0 bytes=0"
-              "qbc-tbc-comprehensive:QJSC_TALARIA_AOT_QBC_TBC_COMPREHENSIVE_PASS.*live=0 bytes=0")
-        string(REPLACE ":" ";" _tlr_parts "${_tlr_case_spec}")
-        list(GET _tlr_parts 0 _tlr_case)
-        list(GET _tlr_parts 1 _tlr_regex)
-        set(_tlr_test_name "aot-unit-${_tlr_case}")
-        add_test(
-            NAME "${_tlr_test_name}"
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_qjsc_talaria_aot.py" --qjsc
-                "$<TARGET_FILE:qjsc>" --qjs "$<TARGET_FILE:qjs_exe>" --libqjs
-                "$<TARGET_LINKER_FILE:qjs>" ${_qjs_talaria_libc_args} --cc "${CMAKE_C_COMPILER}"
-                --upstream-dir "${QJS_UPSTREAM_DIR}" --vm-dir "${CMAKE_CURRENT_SOURCE_DIR}"
-                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/tests-qjsc-talaria-aot" --case
-                "${_tlr_case}")
-        set(_tlr_timeout 120)
-        if(QJS_ENABLE_ASAN
-           OR QJS_ENABLE_UBSAN
-           OR QJS_ENABLE_TSAN
-           OR QJS_ENABLE_GC_STRESS)
-            set(_tlr_timeout 240)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        enable_testing()
+        set(_qjs_talaria_libc_args)
+        if(TARGET qjs-libc)
+            list(APPEND _qjs_talaria_libc_args --libqjs-libc "$<TARGET_LINKER_FILE:qjs-libc>")
         endif()
-        set_tests_properties(
-            "${_tlr_test_name}" PROPERTIES TIMEOUT ${_tlr_timeout} LABELS "talaria-aot;qjsc"
-                                           PASS_REGULAR_EXPRESSION "${_tlr_regex}")
-        if(QJS_ENABLE_ASAN AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
-            set_property(
-                TEST "${_tlr_test_name}"
+        if(QJS_BUILD_LIBC)
+            list(APPEND _qjs_talaria_libc_args --build-libc)
+        endif()
+        if(QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY")
+            list(
                 APPEND
-                PROPERTY
-                    ENVIRONMENT_MODIFICATION
-                    "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:allocator_may_return_null=1:"
-            )
+                _qjs_talaria_libc_args
+                --shared
+                --libqjs-runtime
+                "$<TARGET_FILE:qjs>"
+                --shlib-dir
+                "$<TARGET_FILE_DIR:qjs>")
         endif()
-    endforeach()
+        if(QJS_ENABLE_ASAN)
+            list(APPEND _qjs_talaria_libc_args --asan)
+        endif()
+        if(QJS_ENABLE_UBSAN)
+            list(APPEND _qjs_talaria_libc_args --ubsan)
+        endif()
+        if(QJS_ENABLE_TSAN)
+            list(APPEND _qjs_talaria_libc_args --tsan)
+        endif()
+        list(APPEND _qjs_talaria_libc_args --cc-id "${CMAKE_C_COMPILER_ID}" --system-name
+             "${CMAKE_SYSTEM_NAME}")
+        if(MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY)
+            list(APPEND _qjs_talaria_libc_args "--msvc-rt=${CMAKE_MSVC_RUNTIME_LIBRARY}")
+        endif()
+        if(CMAKE_CROSSCOMPILING_EMULATOR)
+            string(JOIN "|" _qjs_tlr_emu ${CMAKE_CROSSCOMPILING_EMULATOR})
+            list(APPEND _qjs_talaria_libc_args "--emulator=${_qjs_tlr_emu}")
+        endif()
+        foreach(
+            _tlr_case_spec IN
+            ITEMS
+                "self-hosted-cli:QJSC_TALARIA_AOT_SELF_HOSTED_CLI_PASS"
+                "standalone-e:QJSC_TALARIA_AOT_STANDALONE_E_PASS"
+                "esm-multi-module:QJSC_TALARIA_AOT_ESM_MULTI_MODULE_PASS"
+                "library-no-e:QJSC_TALARIA_AOT_LIBRARY_NO_E_PASS.*live=0 bytes=0"
+                "qbc-tbc-comprehensive:QJSC_TALARIA_AOT_QBC_TBC_COMPREHENSIVE_PASS.*live=0 bytes=0")
+            string(REPLACE ":" ";" _tlr_parts "${_tlr_case_spec}")
+            list(GET _tlr_parts 0 _tlr_case)
+            list(GET _tlr_parts 1 _tlr_regex)
+            set(_tlr_test_name "aot-unit-${_tlr_case}")
+            add_test(
+                NAME "${_tlr_test_name}"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_qjsc_talaria_aot.py" --qjsc
+                    "$<TARGET_FILE:qjsc>" --qjs "$<TARGET_FILE:qjs_exe>" --libqjs
+                    "$<TARGET_LINKER_FILE:qjs>" ${_qjs_talaria_libc_args} --cc
+                    "${CMAKE_C_COMPILER}" --upstream-dir "${QJS_UPSTREAM_DIR}" --vm-dir
+                    "${CMAKE_CURRENT_SOURCE_DIR}" --work-dir
+                    "${CMAKE_CURRENT_BINARY_DIR}/tests-qjsc-talaria-aot" --case "${_tlr_case}")
+            set(_tlr_timeout 120)
+            if(QJS_ENABLE_ASAN
+               OR QJS_ENABLE_UBSAN
+               OR QJS_ENABLE_TSAN
+               OR QJS_ENABLE_GC_STRESS)
+                set(_tlr_timeout 240)
+            endif()
+            set_tests_properties(
+                "${_tlr_test_name}" PROPERTIES TIMEOUT ${_tlr_timeout} LABELS "talaria-aot;qjsc"
+                                               PASS_REGULAR_EXPRESSION "${_tlr_regex}")
+            if(QJS_ENABLE_ASAN AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_tlr_test_name}"
+                    APPEND
+                    PROPERTY
+                        ENVIRONMENT_MODIFICATION
+                        "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:allocator_may_return_null=1:"
+                )
+            endif()
+        endforeach()
+    endif()
 endif()
 
 if(QJS_ENABLE_INSTALL

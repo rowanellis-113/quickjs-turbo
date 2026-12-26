@@ -6,7 +6,7 @@ bindir=@QJS_TURBO_PC_BINDIR@
 qjsc=${bindir}/qjsc@QJS_TURBO_EXE_SUFFIX@
 
 Name: quickjs-turbo
-Description: High-performance zero-JIT QuickJS engine (100% quickjs.h drop-in ABI)
+Description: High-performance embeddable QuickJS engine (native TVM, strict-W^X Baseline JIT, QBC-AOT; 100% quickjs.h drop-in ABI)
 Version: @QJS_TURBO_PC_VERSION@
 URL: https://github.com/rowanellis-113/quickjs-turbo
 Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@

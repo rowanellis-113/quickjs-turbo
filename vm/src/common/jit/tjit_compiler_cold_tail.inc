@@ -1751,7 +1751,8 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
                         continue;
                     int ob_r = (s2 >= (int)TJIT_DFG_LOC_MAX) ? X_R15 : X_R14;
                     int32_t ob_d =
-                        (int32_t)((s2 >= (int)TJIT_DFG_LOC_MAX ? (s2 - (int)TJIT_DFG_LOC_MAX) : s2) *
+                        (int32_t)((s2 >= (int)TJIT_DFG_LOC_MAX ? (s2 - (int)TJIT_DFG_LOC_MAX)
+                                                               : s2) *
                                   16);
                     int32_t f64_ok = tb_new_label(c);
                     x_cmp32_mi(c, ob_r, ob_d + 8, JS_TAG_FLOAT64);

@@ -1,5 +1,3 @@
-import ctypes
-
 #!/usr/bin/env python3
 """Core CLI & embedding unit tests for self-hosted zero-CC TBC `qjsc --aot`.
 
@@ -11,7 +9,10 @@ Cases:
   5. qbc-tbc-comprehensive: Full TBC v1 ISA, register-spill, relocation, multi-thread & binary mutation fuzzing.
 """
 
+from __future__ import annotations
+
 import argparse
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -115,14 +116,21 @@ def make_isolated_env(
             base[k] = os.environ[k]
     if extra:
         base.update(extra)
-    return make_exec_env(base, args.asan, args.ubsan)
+    return make_exec_env(base, args.asan, args.ubsan, getattr(args, "system_name", ""))
 
 
-def make_exec_env(base_env: dict[str, str], asan: bool, ubsan: bool) -> dict[str, str]:
+def make_exec_env(
+    base_env: dict[str, str], asan: bool, ubsan: bool, system_name: str = ""
+) -> dict[str, str]:
     env = dict(base_env)
     if asan:
         prev = env.get("ASAN_OPTIONS", "")
-        opts = "detect_stack_use_after_return=0:detect_leaks=1:halt_on_error=1:allocator_may_return_null=1"
+        leak_opt = (
+            "" if (sys.platform == "darwin" or system_name == "Darwin") else ":detect_leaks=1"
+        )
+        opts = (
+            f"detect_stack_use_after_return=0{leak_opt}:halt_on_error=1:allocator_may_return_null=1"
+        )
         env["ASAN_OPTIONS"] = f"{opts}:{prev}" if prev else opts
     if ubsan:
         prev_u = env.get("UBSAN_OPTIONS", "")
@@ -575,6 +583,56 @@ def run_case_self_hosted_cli(args, case_dir: Path, no_node_path: str, archives: 
     ).strip()
     if tiny_qbc_out != "TINY_OK 42":
         raise AssertionError(f"Unexpected 0-kernel .qbc output: {tiny_qbc_out}")
+
+    # 2b. P0-1 & P1-1 soundness regressions: pre-assignment var closure read/inline & escaped fn arg types
+    sound_js = case_dir / "aot_soundness.js"
+    sound_js.write_text(
+        """
+function outerVarConst() {
+  const r1 = readX();
+  var x = 42;
+  function readX() { return x; }
+  return String(r1) + ":" + String(readX());
+}
+function outerVarInline() {
+  let errName = "none";
+  function callHelper() { return helper(); }
+  try { callHelper(); } catch (e) { errName = e.name; }
+  var helper = () => 123;
+  return errName + ":" + String(callHelper());
+}
+function outerEscaped() {
+  function fn(flag, x, n) {
+    let s = 0;
+    for (let i = 0; i < n; i++) s += flag ? (x + i) : (i * 2);
+    return s;
+  }
+  globalThis.__escapedAotFn = fn;
+  const a = fn(true, 1.5, 4);
+  const b = globalThis.__escapedAotFn(false, "str", 3);
+  const c = globalThis.__escapedAotFn("truthy", 2, 2);
+  delete globalThis.__escapedAotFn;
+  return String(a) + ":" + String(b) + ":" + String(c);
+}
+console.log(outerVarConst(), outerVarInline(), outerEscaped());
+""",
+        encoding="utf-8",
+    )
+    sound_qbc = case_dir / "aot_soundness.qbc"
+    subprocess.run(
+        target_cmd(args, [str(args.qjsc), "--aot", "-b", "-o", str(sound_qbc), str(sound_js)]),
+        env=make_isolated_env(zero_tool_path, case_dir, args),
+        check=True,
+        timeout=30,
+    )
+    sound_out = subprocess.check_output(
+        target_cmd(args, [str(args.qjs), str(sound_qbc)]),
+        env=make_isolated_env(zero_tool_path, case_dir, args),
+        text=True,
+        timeout=30,
+    ).strip()
+    if sound_out != "undefined:42 TypeError:123 12:6:5":
+        raise AssertionError(f"QBC-AOT soundness regression failed: {sound_out!r}")
 
     # 3. 0-kernel script compiles cleanly under `-Werror` and runs identically
     tiny_c = case_dir / "tiny.c"

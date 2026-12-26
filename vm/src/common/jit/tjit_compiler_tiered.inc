@@ -21,10 +21,13 @@ static int tc_emit_pass1_and_lbbv_ranges(TJitCompileCtx *cu)
                  a++) {
                 uint8_t k0 = cu->dfg.ktag[TJIT_DFG_LOC_MAX + a];
                 uint8_t sk0 = cu->dfg.sound_ktag[TJIT_DFG_LOC_MAX + a];
-                if ((k0 == TJIT_KTAG_INT || k0 == TJIT_KTAG_BOOL) && sk0 != k0) {
+                if ((k0 == TJIT_KTAG_INT || k0 == TJIT_KTAG_F64 || k0 == TJIT_KTAG_BOOL) &&
+                    sk0 != k0) {
                     if (arg_deopt_lbl < 0)
                         arg_deopt_lbl = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, 0, -1, -1, 0, 0);
-                    int32_t req_tag = (k0 == TJIT_KTAG_BOOL) ? JS_TAG_BOOL : JS_TAG_INT;
+                    int32_t req_tag = (k0 == TJIT_KTAG_BOOL)
+                                          ? JS_TAG_BOOL
+                                          : ((k0 == TJIT_KTAG_F64) ? JS_TAG_FLOAT64 : JS_TAG_INT);
                     x_cmp32_mi(c, X_R15, (int32_t)(a * 16u + 8u), req_tag);
                     x_jcc(c, X_CC_NE, arg_deopt_lbl);
                 }
@@ -292,37 +295,62 @@ emit_range_start:
                 }
             }
 #endif
-            /* Normalize interpreter js_number() INT-boxed exact doubles to FLOAT64 on OSR entry */
+            /* Normalize sound local INT-boxed exact doubles to FLOAT64 on OSR entry
+             * (arg slots are canonicalized by the borrowed-argv-safe OSR shim in cold tail). */
             if (!cu->tc.lbbv_active && cu->dfg.valid && cu->dfg.reached[pos] &&
                 (cu->force_no_spec || (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7))))) {
-                for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
-                    if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_F64) {
-                        int breg_f = (s >= TJIT_DFG_LOC_MAX) ? X_R15 : X_R14;
-                        int32_t disp_f =
-                            (int32_t)((s >= TJIT_DFG_LOC_MAX ? (s - TJIT_DFG_LOC_MAX) : s) * 16u);
+                for (uint32_t s = 0; s < (uint32_t)TJIT_DFG_LOC_MAX && s < (uint32_t)b->var_count;
+                     s++) {
+                    if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_F64 &&
+                        cu->dfg.sound_ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] ==
+                            TJIT_KTAG_F64) {
+                        int32_t disp_f = (int32_t)(s * 16u);
                         int32_t f64_osr_ok = tb_new_label(c);
-                        x_cmp32_mi(c, breg_f, disp_f + 8, JS_TAG_FLOAT64);
+                        x_cmp32_mi(c, X_R14, disp_f + 8, JS_TAG_FLOAT64);
                         x_jcc(c, X_CC_E, f64_osr_ok);
-                        x_cvtsi2sd_rm(c, 1, breg_f, disp_f);
-                        x_movsd_mr(c, breg_f, disp_f, 1);
-                        x_mov_mi32(c, breg_f, disp_f + 8, JS_TAG_FLOAT64);
+                        x_cvtsi2sd_rm(c, 1, X_R14, disp_f);
+                        x_movsd_mr(c, X_R14, disp_f, 1);
+                        x_mov_mi32(c, X_R14, disp_f + 8, JS_TAG_FLOAT64);
                         tb_bind(c, f64_osr_ok);
                     }
                 }
             }
-            /* DFG-Lite v2 (2a/2d): Speculative OSR/preheader tag guard + XMM4..XMM15 preload outside inner_hdr_lbl! */
+            /* Unified speculative OSR/preheader tag guard for ALL speculative INT/BOOL/F64 slots
+             * (both XMM-pinned and unpinned) outside inner_hdr_lbl so hot backedges pay 0 instrs! */
+            if (!cu->tc.lbbv_active && cu->dfg.valid && cu->dfg.spec_enabled &&
+                cu->dfg.reached[pos] && (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7)))) {
+                int32_t hdr_deopt = -1;
+                for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
+                    if (s < (uint32_t)TJIT_DFG_LOC_MAX
+                            ? (s >= (uint32_t)b->var_count)
+                            : ((s - (uint32_t)TJIT_DFG_LOC_MAX) >= (uint32_t)b->arg_count))
+                        continue;
+                    uint8_t kt_s = cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s];
+                    uint8_t skt_s = cu->dfg.sound_ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s];
+                    if ((kt_s == TJIT_KTAG_INT || kt_s == TJIT_KTAG_BOOL ||
+                         kt_s == TJIT_KTAG_F64) &&
+                        skt_s != kt_s) {
+                        if (hdr_deopt < 0)
+                            hdr_deopt = tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, 0,
+                                                    pos << 4);
+                        int breg_l = (s >= TJIT_DFG_LOC_MAX) ? X_R15 : X_R14;
+                        int32_t disp_l =
+                            (int32_t)((s >= TJIT_DFG_LOC_MAX ? (s - TJIT_DFG_LOC_MAX) : s) * 16u);
+                        int32_t req_tag =
+                            (kt_s == TJIT_KTAG_BOOL)
+                                ? JS_TAG_BOOL
+                                : ((kt_s == TJIT_KTAG_F64) ? JS_TAG_FLOAT64 : JS_TAG_INT);
+                        x_cmp32_mi(c, breg_l, disp_l + 8, req_tag);
+                        x_jcc(c, X_CC_NE, hdr_deopt);
+                    }
+                }
+            }
+            /* DFG-Lite v2 (2a/2d): XMM4..XMM15 loop-header preload outside inner_hdr_lbl! */
             if (dfg_enter_lp >= 0) {
                 const TJitDfgLoopXmm *dlp = &cu->dfg.loops[dfg_enter_lp];
-                int32_t hdr_deopt = dlp->has_spec_guard ? tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT,
-                                                                      pos, -1, -1, 0, pos << 4)
-                                                        : -1;
                 for (uint8_t si = 0; si < dlp->nslots; si++) {
                     int breg_l = dlp->slots[si].is_arg ? X_R15 : X_R14;
                     int32_t disp_l = (int32_t)(dlp->slots[si].idx * 16u);
-                    if (dlp->slots[si].spec_hdr) {
-                        x_cmp32_mi(c, breg_l, disp_l + 8, JS_TAG_INT);
-                        x_jcc(c, X_CC_NE, hdr_deopt);
-                    }
                     if (dlp->slots[si].ktag == TJIT_KTAG_F64) {
                         x_movsd_rm(c, dlp->slots[si].xmm, breg_l, disp_l);
                     } else {
@@ -338,32 +366,6 @@ emit_range_start:
                     }
                 }
                 tb_bind(c, dlp->inner_hdr_lbl);
-            } else if (!cu->tc.lbbv_active && cu->dfg.valid && cu->dfg.spec_enabled &&
-                       cu->dfg.reached[pos] &&
-                       (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7)))) {
-                /* Non-pinned loop header with speculative INT32 slot: guard once on OSR/preheader entry if needed */
-                int need_g = 0;
-                for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
-                    if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_INT &&
-                        cu->dfg.sound_ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] != TJIT_KTAG_INT)
-                        need_g = 1;
-                }
-                if (need_g) {
-                    int32_t hdr_deopt =
-                        tc_add_slow(&cu->tc, TJIT_SLOW_SPEC_DEOPT, pos, -1, -1, 0, pos << 4);
-                    for (uint32_t s = 0; s < (uint32_t)TJIT_SC_MAX; s++) {
-                        if (cu->dfg.ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] == TJIT_KTAG_INT &&
-                            cu->dfg.sound_ktag[(size_t)pos * (size_t)TJIT_SC_MAX + s] !=
-                                TJIT_KTAG_INT) {
-                            int breg_l = (s >= TJIT_DFG_LOC_MAX) ? X_R15 : X_R14;
-                            int32_t disp_l =
-                                (int32_t)((s >= TJIT_DFG_LOC_MAX ? (s - TJIT_DFG_LOC_MAX) : s) *
-                                          16u);
-                            x_cmp32_mi(c, breg_l, disp_l + 8, JS_TAG_INT);
-                            x_jcc(c, X_CC_NE, hdr_deopt);
-                        }
-                    }
-                }
             }
             if ((cu->tc.gosub_ret_tgts[pos >> 3] & (1u << (pos & 7))) ||
                 (cu->tc.backedge_tgts[pos >> 3] & (1u << (pos & 7))))
@@ -1434,8 +1436,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
             uninit_pic_cnt = 0;
     }
 #endif
-    const uint32_t loop_dfg_cap = 3072u;
-    const uint32_t loop_poly_cap = 3072u;
+    const uint32_t loop_dfg_cap = 4608u;
+    const uint32_t loop_poly_cap = 4608u;
     int track_poly_growth =
         (cu->tier == 1 && allow_t2 && cu->has_loop_backedge && bc_len <= loop_poly_cap &&
          ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED);
@@ -1754,9 +1756,9 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
     TJitRuntime *jrt = rt->tjit_rt;
     if (!jrt || !jrt->enabled)
         return NULL;
-    if (unlikely(!b->byte_code_buf && b->lazy_state))
-        (void)qjs_lazy_materialize_func(ctx, b);
-    if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 65536)
+    if (unlikely(!tjit_materialize_lazy_noexcept(ctx, b)))
+        return NULL;
+    if (b->byte_code_len <= 0 || b->byte_code_len > 65536)
         return NULL;
     if (!tjit_ensure_direct_call_stub(jrt) || !tjit_ensure_proto_call_stub(jrt))
         return NULL;

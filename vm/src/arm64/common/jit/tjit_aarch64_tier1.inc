@@ -4500,9 +4500,9 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
     TJitRuntime *jrt = rt->tjit_rt;
     if (!jrt || !jrt->enabled)
         return NULL;
-    if (unlikely(!b->byte_code_buf && b->lazy_state))
-        (void)qjs_lazy_materialize_func(ctx, b);
-    if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 65536)
+    if (unlikely(!tjit_materialize_lazy_noexcept(ctx, b)))
+        return NULL;
+    if (b->byte_code_len <= 0 || b->byte_code_len > 65536)
         return NULL;
 
     uint32_t bc_len = (uint32_t)b->byte_code_len;

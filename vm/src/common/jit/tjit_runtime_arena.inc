@@ -986,6 +986,25 @@ static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
     memset(ptr, 0, bytes);
 }
 
+/* Materialize a lazy QBC function in non-throwing JIT compile/speculative fastpath probes.
+ * Clears rt->current_exception on failure so declining to JS_CallInternal never leaks OOM state. */
+static inline int tjit_materialize_lazy_noexcept(JSContext *ctx, JSFunctionBytecode *b)
+{
+    if (unlikely(!b))
+        return 0;
+    if (likely(b->byte_code_buf != NULL))
+        return 1;
+    if (!b->lazy_state || !ctx)
+        return 0;
+    JSRuntime *rt = ctx->rt;
+    if (unlikely(qjs_lazy_materialize_func(ctx, b) < 0)) {
+        JS_FreeValueRT(rt, rt->current_exception);
+        rt->current_exception = JS_NULL;
+        return 0;
+    }
+    return b->byte_code_buf != NULL;
+}
+
 static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
 {
     if (!jrt || rt->current_stack_frame != NULL || rt->gc_phase != JS_GC_PHASE_NONE)
@@ -1136,24 +1155,31 @@ static void tjit_flush_pools(JSRuntime *rt)
             if (tc[i].old_shape) {
                 JSShape *os = (JSShape *)tc[i].old_shape;
                 JSShape *ns = (JSShape *)tc[i].new_shape;
-                tc[i].old_shape = NULL;
-                tc[i].new_shape = NULL;
+                if (keep_mapped) {
+                    memset(&tc[i], 0, sizeof(tc[i]));
+                } else {
+                    tc[i].old_shape = NULL;
+                    tc[i].new_shape = NULL;
+                }
                 js_free_shape(rt, os);
                 js_free_shape(rt, ns);
             }
         }
-        if (keep_mapped)
-            memset(jrt->mega_trans_cache, 0, TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
-        else
-            tjit_zero_and_discard(jrt->mega_trans_cache,
-                                  TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
+        if (!keep_mapped)
+            tjit_vm_zero_and_discard(jrt->mega_trans_cache,
+                                     TJIT_MEGA_TRANS_SIZE * sizeof(TJitMegaTransEntry));
     }
     if (jrt->istr_cache) {
-        if (keep_mapped)
-            memset(jrt->istr_cache, 0, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
-        else
-            tjit_zero_and_discard(jrt->istr_cache,
-                                  TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+        if (keep_mapped) {
+            TJitIStrPropEntry *ic = (TJitIStrPropEntry *)jrt->istr_cache;
+            for (uint32_t i = 0; i < TJIT_ISTR_CACHE_SIZE; i++) {
+                if (ic[i].shape)
+                    memset(&ic[i], 0, sizeof(ic[i]));
+            }
+        } else {
+            tjit_vm_zero_and_discard(jrt->istr_cache,
+                                     TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
+        }
     }
     jrt->ap_fast_sh = NULL;
     jrt->ap_pop_fn = NULL;
@@ -1169,19 +1195,24 @@ static void tjit_flush_pools(JSRuntime *rt)
                 sk[i].pinned_shape = NULL;
                 js_free_shape(rt, ps);
             }
+            if (!free_table && keep_mapped && sk[i].shape)
+                memset(&sk[i], 0, sizeof(sk[i]));
         }
         if (free_table)
             tjit_vm_free(sk, (size_t)TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
-        else if (keep_mapped)
-            memset(sk, 0, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
-        else
-            tjit_zero_and_discard(sk, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
+        else if (!keep_mapped)
+            tjit_vm_zero_and_discard(sk, TJIT_SK_CACHE_SIZE * sizeof(TJitStrKeyEntry));
     }
     if (jrt->mega_cache) {
-        if (keep_mapped)
-            memset(jrt->mega_cache, 0, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
-        else
-            tjit_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
+        if (keep_mapped) {
+            TJitMegaEntry *mc = (TJitMegaEntry *)jrt->mega_cache;
+            for (uint32_t i = 0; i < TJIT_MEGA_CACHE_SIZE; i++) {
+                if (mc[i].shape)
+                    memset(&mc[i], 0, sizeof(mc[i]));
+            }
+        } else {
+            tjit_vm_zero_and_discard(jrt->mega_cache, TJIT_MEGA_CACHE_SIZE * sizeof(TJitMegaEntry));
+        }
     }
     if (jrt->bric_pool) {
         TJitBracketICSite *bp = (TJitBracketICSite *)jrt->bric_pool;

@@ -1121,10 +1121,10 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
     JSFunctionBytecode *b = callee->u.func.function_bytecode;
     if (b->is_derived_class_constructor || b->func_kind != JS_FUNC_NORMAL || b->realm != ctx)
         return fast_ctor_decline(state);
-    if (unlikely(!b->byte_code_buf && b->lazy_state))
-        (void)qjs_lazy_materialize_func(ctx, b);
-    if (FRAME_KIND(b) == 0 && b->byte_code_buf)
-        (void)js_frame_validate(b);
+    if (unlikely(!b->byte_code_buf))
+        return fast_ctor_decline(state);
+    if (FRAME_KIND(b) == 0)
+        return fast_ctor_decline(state);
     bool is_kind1 = (FRAME_KIND(b) & 1) != 0;
     bool is_va_wrapper = !is_kind1 && FRAME_KIND(b) == 2 && FRAME_ITERATOR_KIND(b) == 128 &&
                          !rt->interrupt_handler && ctx->interrupt_counter > 4 &&
@@ -1340,11 +1340,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                 return fast_ctor_decline(state);
             }
             init_b = init_fn->u.func.function_bytecode;
-            if (unlikely(!init_b->byte_code_buf && init_b->lazy_state && init_b->realm == ctx))
-                (void)qjs_lazy_materialize_func(ctx, init_b);
-            if (FRAME_KIND(init_b) == 0 && init_b->byte_code_buf && !js_frame_validate(init_b))
-                FRAME_KIND(init_b) = 2;
-            if (FRAME_KIND(init_b) == 0) {
+            if (unlikely(!init_b->byte_code_buf) || FRAME_KIND(init_b) == 0) {
                 m->tier = 0;
                 return fast_ctor_decline(state);
             }
