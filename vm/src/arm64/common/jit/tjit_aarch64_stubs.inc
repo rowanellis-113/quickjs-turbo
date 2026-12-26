@@ -8867,6 +8867,7 @@ static uint8_t *tjit_a64_ensure_fclosure_fast_stub(TJitRuntime *jrt)
     a64_cbz_lbl(c, 1, A64_X5, cold_lbl);
 
     a64_ldr64(c, A64_X6, A64_TJIT_CTX, (int64_t)offsetof(JSContext, class_proto));
+    a64_cbz_lbl(c, 1, A64_X6, cold_lbl);
     a64_ldp_jsval(c, A64_X6, A64_X7, A64_X6,
                   (int32_t)(JS_CLASS_BYTECODE_FUNCTION * sizeof(JSValue)));
     a64_cmn_ri(c, 0, A64_X7, 1); /* JS_TAG_OBJECT == -1 */

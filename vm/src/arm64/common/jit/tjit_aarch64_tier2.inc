@@ -5308,8 +5308,9 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                         a64_ldr32(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                         a64_cmp_rr(c, 0, ps->reg, A64_X8);
                         a64_b_cond_lbl(c, A64_CC_HS, slow_push);
+                        a64_uxtw(c, A64_X9, ps->reg);
                         a64_ldr64(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
-                        a64_add_ext64(c, A64_X8, A64_X8, ps->reg, 4);
+                        a64_add_ext64(c, A64_X8, A64_X8, A64_X9, 4);
                         a64_ldp_jsval(c, A64_X0, A64_X1, A64_X8, 0);
                         a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X10);
                         a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
@@ -5340,6 +5341,7 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                         a64_ldr32(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                         a64_cmp_rr(c, 0, A64_X0, A64_X8);
                         a64_b_cond_lbl(c, A64_CC_HS, slow_push);
+                        a64_uxtw(c, A64_X0, A64_X0);
                         a64_ldr64(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
                         a64_add_ext64(c, A64_X8, A64_X8, A64_X0, 4);
                         a64_ldp_jsval(c, A64_X0, A64_X1, A64_X8, 0);
@@ -10014,7 +10016,9 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     a64_cmp_rr(c, 1, A64_X12, A64_X10);
                     a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
                     a64_ldrb(c, A64_X12, A64_X11, (int64_t)offsetof(TJitGlobalCell, writable));
-                    a64_tbz_lbl(c, A64_X12, 0, slow_lbl);
+                    a64_movz(c, 0, A64_X13, 1, 0);
+                    a64_tst_rr(c, 0, A64_X12, A64_X13);
+                    a64_b_cond_lbl(c, A64_CC_EQ, slow_lbl);
                     a64_ldr64(c, A64_X9, A64_X11, (int64_t)offsetof(TJitGlobalCell, slot));
                     a64_ldp_jsval(c, A64_X0, A64_X1, A64_X9, 0);
                     a64_cmp_ri(c, 0, A64_X1, JS_TAG_UNINITIALIZED);
@@ -11231,10 +11235,13 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
     jc->tier2_countdown = 0;
     jc->code_size = c->len;
     jc->bytecode_len = bc_len;
-    jc->flags = (cu->has_loop_backedge ? TJIT_FLAG_HAS_LOOP : 0u) |
-                (cu->has_fclosure ? TJIT_FLAG_HAS_FCLOSURE : 0u) |
-                (!cu->has_arg_mut ? TJIT_FLAG_NO_PUT_ARG : 0u) |
-                (cu->uses_this ? TJIT_FLAG_USES_THIS : 0u);
+    jc->flags =
+        (cu->has_loop_backedge ? TJIT_FLAG_HAS_LOOP : 0u) |
+        (cu->has_fclosure ? TJIT_FLAG_HAS_FCLOSURE : 0u) |
+        ((!cu->has_arg_mut && !(cu->elide.elide_rest_loc >= 0 && cu->elide.elide_rest_kind == 1))
+             ? TJIT_FLAG_NO_PUT_ARG
+             : 0u) |
+        (cu->uses_this ? TJIT_FLAG_USES_THIS : 0u);
     if (cu->prev_jc && cu->jc->call_ic_cnt == 0 && cu->prev_jc->call_ic_cnt > 0) {
         jc->call_ic_base = cu->prev_jc->call_ic_base;
         jc->call_ic_cnt = cu->prev_jc->call_ic_cnt;

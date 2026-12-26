@@ -745,7 +745,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                 }
                 if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
                     sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
-                    sop == OP_close_loc || sop == OP_special_object || sop == OP_with_get_var ||
+                    sop == OP_close_loc || sop == OP_special_object || sop == OP_using_dispose ||
+                    sop == OP_using_dispose_async || sop == OP_with_get_var ||
                     sop == OP_with_put_var || sop == OP_with_delete_var ||
                     sop == OP_with_make_ref || sop == OP_with_get_ref
 #ifdef QJS_DEBUGGER
@@ -939,9 +940,11 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                     }
                     if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
                         sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
-                        sop == OP_close_loc || sop == OP_special_object || sop == OP_with_get_var ||
-                        sop == OP_with_put_var || sop == OP_with_delete_var ||
-                        sop == OP_with_make_ref || sop == OP_with_get_ref
+                        sop == OP_close_loc || sop == OP_special_object ||
+                        sop == OP_using_dispose || sop == OP_using_dispose_async ||
+                        sop == OP_with_get_var || sop == OP_with_put_var ||
+                        sop == OP_with_delete_var || sop == OP_with_make_ref ||
+                        sop == OP_with_get_ref
 #ifdef QJS_DEBUGGER
                         || sop == OP_nop
 #endif

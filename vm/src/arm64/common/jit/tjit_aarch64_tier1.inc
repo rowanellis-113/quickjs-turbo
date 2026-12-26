@@ -177,6 +177,7 @@ static void a64_detect_elide_rest_and_args(const JSFunctionBytecode *b, const ui
                 if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
                     sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
                     sop == OP_close_loc || sop == OP_special_object || sop == OP_init_ctor ||
+                    sop == OP_using_dispose || sop == OP_using_dispose_async ||
                     sop == OP_with_get_var || sop == OP_with_put_var || sop == OP_with_delete_var ||
                     sop == OP_with_make_ref || sop == OP_with_get_ref
 #ifdef QJS_DEBUGGER
@@ -367,6 +368,7 @@ static void a64_detect_elide_rest_and_args(const JSFunctionBytecode *b, const ui
                     if (sop == OP_eval || sop == OP_apply_eval || sop == OP_fclosure ||
                         sop == OP_fclosure8 || sop == OP_make_loc_ref || sop == OP_make_arg_ref ||
                         sop == OP_close_loc || sop == OP_special_object || sop == OP_init_ctor ||
+                        sop == OP_using_dispose || sop == OP_using_dispose_async ||
                         sop == OP_with_get_var || sop == OP_with_put_var ||
                         sop == OP_with_delete_var || sop == OP_with_make_ref ||
                         sop == OP_with_get_ref
@@ -1951,6 +1953,7 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                     a64_ldr32(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                     a64_cmp_rr(c, 0, A64_X0, A64_X2);
                     a64_b_cond_lbl(c, A64_CC_HS, slow_push);
+                    a64_uxtw(c, A64_X0, A64_X0);
                     a64_ldr64(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
                     a64_add_ext64(c, A64_X2, A64_X2, A64_X0, 4);
                     a64_ldp_jsval(c, A64_X0, A64_X1, A64_X2, 0);
@@ -2661,7 +2664,9 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 a64_cmp_rr(c, 1, A64_X12, A64_X10);
                 a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
                 a64_ldrb(c, A64_X12, A64_X11, (int64_t)offsetof(TJitGlobalCell, writable));
-                a64_tbz_lbl(c, A64_X12, 0, slow_lbl);
+                a64_movz(c, 0, A64_X13, 1, 0);
+                a64_tst_rr(c, 0, A64_X12, A64_X13);
+                a64_b_cond_lbl(c, A64_CC_EQ, slow_lbl);
                 a64_ldr64(c, A64_X9, A64_X11, (int64_t)offsetof(TJitGlobalCell, slot));
                 a64_ldp_jsval(c, A64_X0, A64_X1, A64_X9, 0);
                 a64_cmp_ri(c, 0, A64_X1, JS_TAG_UNINITIALIZED);

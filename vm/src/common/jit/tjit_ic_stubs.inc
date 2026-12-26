@@ -4712,16 +4712,18 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     if (icache) {
         int32_t istr_have_atom = tb_new_label(c), istr_chk_unset = tb_new_label(c);
         int32_t istr_have_ksh = tb_new_label(c);
-        const int32_t oproto_off =
-            (int32_t)(offsetof(JSContext, class_proto) + (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+        const int32_t oproto_off = (int32_t)((size_t)JS_CLASS_OBJECT * sizeof(JSValue));
         x_test8_mi(c, X_R8, (int32_t)exo_top_o, exo_top_m);
         x_jcc(c, X_CC_NE, istr_chk_digit_lbl);
         x_mov_rr(c, X_R11, X_R10);
         x_cmp32_mi(c, X_R10, offsetof(JSShape, prop_count), 0);
         x_jcc(c, X_CC_NE, istr_have_ksh);
-        x_cmp32_mi(c, X_R12, oproto_off + 8, JS_TAG_OBJECT);
+        x_mov_rm(c, X_RCX, X_R12, offsetof(JSContext, class_proto));
+        x_test64_rr(c, X_RCX, X_RCX);
+        x_jcc(c, X_CC_E, istr_have_ksh);
+        x_cmp32_mi(c, X_RCX, oproto_off + 8, JS_TAG_OBJECT);
         x_jcc(c, X_CC_NE, istr_have_ksh);
-        x_mov_rm(c, X_RCX, X_R12, oproto_off);
+        x_mov_rm(c, X_RCX, X_RCX, oproto_off);
         x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_RCX);
         x_jcc(c, X_CC_NE, istr_have_ksh);
         x_mov_rr(c, X_R11, X_RCX);
@@ -4864,15 +4866,17 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         {
             int32_t istr_unset_ksh_ok = tb_new_label(c);
             int32_t istr_unset_chk_hashed = tb_new_label(c);
-            const int32_t oproto_off2 = (int32_t)(offsetof(JSContext, class_proto) +
-                                                  (size_t)JS_CLASS_OBJECT * sizeof(JSValue));
+            const int32_t oproto_off2 = (int32_t)((size_t)JS_CLASS_OBJECT * sizeof(JSValue));
             x_cmp32_ri(c, X_R11, (int32_t)0xFFFF0000u);
             x_jcc(c, X_CC_NE, istr_proto_fill);
             x_cmp32_mi(c, X_R10, offsetof(JSShape, prop_count), 0);
             x_jcc(c, X_CC_NE, istr_unset_chk_hashed);
-            x_cmp32_mi(c, X_R12, oproto_off2 + 8, JS_TAG_OBJECT);
+            x_mov_rm(c, X_RDI, X_R12, offsetof(JSContext, class_proto));
+            x_test64_rr(c, X_RDI, X_RDI);
+            x_jcc(c, X_CC_E, istr_unset_chk_hashed);
+            x_cmp32_mi(c, X_RDI, oproto_off2 + 8, JS_TAG_OBJECT);
             x_jcc(c, X_CC_NE, istr_unset_chk_hashed);
-            x_mov_rm(c, X_RDI, X_R12, oproto_off2);
+            x_mov_rm(c, X_RDI, X_RDI, oproto_off2);
             x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_RDI);
             x_jcc(c, X_CC_NE, istr_unset_chk_hashed);
             x_mov_rm(c, X_RCX, X_RDI, offsetof(JSObject, shape));
