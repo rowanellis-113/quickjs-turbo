@@ -784,6 +784,8 @@ if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         endif()
         set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
                              upstream-test-std PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+        set_tests_properties(upstream-tests-suite upstream-test-std PROPERTIES RESOURCE_LOCK
+                                                                               upstream_worktree)
         set_tests_properties(upstream-test-std PROPERTIES RUN_SERIAL TRUE)
     else()
         if(Python3_EXECUTABLE)
@@ -800,6 +802,7 @@ if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         endif()
         set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
                              PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+        set_tests_properties(upstream-tests-suite PROPERTIES RESOURCE_LOCK upstream_worktree)
     endif()
 endif()
 if(TARGET api-test)
@@ -1767,6 +1770,8 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                            "${_tjit_env}"
                            LABELS
                            "baseline-jit"
+                           RESOURCE_LOCK
+                           upstream_worktree
                            TIMEOUT
                            300)
         elseif(WIN32 AND Python3_EXECUTABLE)
@@ -1786,6 +1791,8 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                            "${_tjit_env}"
                            LABELS
                            "baseline-jit"
+                           RESOURCE_LOCK
+                           upstream_worktree
                            TIMEOUT
                            300)
         endif()
@@ -1949,6 +1956,7 @@ if(Python3_EXECUTABLE)
     add_test(NAME interpreter-arch-boundaries
              COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_arch_boundaries.py")
+    set_tests_properties(interpreter-arch-boundaries PROPERTIES RESOURCE_LOCK upstream_worktree)
 endif()
 
 add_executable(interpreter-test-compiler_memory tests/common/native_compiler_memory.c)

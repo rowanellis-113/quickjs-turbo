@@ -780,7 +780,7 @@ def build_how_it_works_svg(theme: str) -> str:
     lines = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="148" '
         'viewBox="0 0 880 148" role="img" '
-        'aria-label="C interpreter, native register dispatch and fallback. The baseline JIT is a proposal.">',
+        'aria-label="C interpreter, native register dispatch, and strict-W^X baseline JIT with fallback.">',
         f'  <rect x="0.5" y="0.5" width="879" height="147" rx="12" '
         f'fill="{t["bg"]}" stroke="{t["border"]}"/>',
         # Left card: QuickJS-NG VM
@@ -797,13 +797,13 @@ def build_how_it_works_svg(theme: str) -> str:
         f'font-size="16" font-weight="700" fill="{t["turbo_text"]}">QuickJS-Turbo VM</text>',
         f'  <text x="440" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
         f'font-size="12.5" fill="{t["muted"]}">Native register frames</text>',
-        # Right card: Baseline JIT (Future)
+        # Right card: Baseline JIT (strict W^X)
         f'  <rect x="632" y="30" width="216" height="88" rx="10" '
-        f'fill="{t["card"]}" stroke="{t["node"]}" stroke-width="1.3" stroke-dasharray="5,4"/>',
+        f'fill="{t["card"]}" stroke="{t["node"]}" stroke-width="1.6"/>',
         f'  <text x="740" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
         f'font-size="16" font-weight="700" fill="{t["node"]}">Baseline JIT</text>',
         f'  <text x="740" y="92" text-anchor="middle" font-family="{FONT_MONO}" '
-        f'font-size="12.5" fill="{t["muted"]}">Copy-and-patch</text>',
+        f'font-size="12.5" fill="{t["muted"]}">Strict W^X (TJIT)</text>',
         # Fast path arrow (Left -> Center)
         f'  <line x1="248" y1="58" x2="323" y2="58" stroke="{t["turbo"]}" stroke-width="2"/>',
         f'  <polygon points="331,58 321,53 321,63" fill="{t["turbo"]}"/>',
@@ -814,12 +814,11 @@ def build_how_it_works_svg(theme: str) -> str:
         f'  <polygon points="249,90 259,85 259,95" fill="{t["muted"]}"/>',
         f'  <text x="290" y="110" text-anchor="middle" font-family="{FONT_SANS}" '
         f'font-size="12" fill="{t["muted"]}">Fallback</text>',
-        # Future arrow (Center -> Right, dashed)
-        f'  <line x1="548" y1="74" x2="623" y2="74" '
-        f'stroke="{t["node"]}" stroke-width="1.8" stroke-dasharray="5,4"/>',
+        # Tier-up arrow (Center -> Right)
+        f'  <line x1="548" y1="74" x2="623" y2="74" stroke="{t["node"]}" stroke-width="1.8"/>',
         f'  <polygon points="631,74 621,69 621,79" fill="{t["node"]}"/>',
         f'  <text x="590" y="63" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12" font-weight="600" fill="{t["node"]}">Proposed</text>',
+        f'font-size="12" font-weight="600" fill="{t["node"]}">Hot / OSR</text>',
         "</svg>",
         "",
     ]
