@@ -55,14 +55,14 @@ if(NOT DEFINED QJS_FRAME_BACKEND)
             WIN_X86_64
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64, ANDROID_X86_64 or WASM32_TURBO"
         )
     else()
         set(QJS_FRAME_BACKEND
             AUTO
             CACHE
                 STRING
-                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"
+                "Frame backend: PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64, ANDROID_X86_64 or WASM32_TURBO"
         )
     endif()
 endif()
@@ -77,22 +77,42 @@ set_property(
              MACOS_X86_64
              MACOS_ARM64
              ANDROID_ARM64
+             ANDROID_X86_64
              WASM32_TURBO)
 string(TOUPPER "${QJS_FRAME_BACKEND}" frame_requested)
 if(NOT
    frame_requested
    MATCHES
-   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|MACOS_ARM64|ANDROID_ARM64|WASM32_TURBO)$"
+   "^(PORTABLE|AUTO|WIN_X86_64|LINUX_X86_64|LINUX_AARCH64|MACOS_X86_64|MACOS_ARM64|ANDROID_ARM64|ANDROID_X86_64|WASM32_TURBO)$"
 )
     message(
         FATAL_ERROR
-            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64 or WASM32_TURBO"
+            "QJS_FRAME_BACKEND must be PORTABLE, AUTO, WIN_X86_64, LINUX_X86_64, LINUX_AARCH64, MACOS_X86_64, MACOS_ARM64, ANDROID_ARM64, ANDROID_X86_64 or WASM32_TURBO"
     )
 endif()
 
 if(frame_requested STREQUAL "WASM32_TURBO"
    OR (frame_requested STREQUAL "AUTO" AND (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI")))
     include("${CMAKE_CURRENT_LIST_DIR}/../wasm/InterpreterOptions.cmake")
+    return()
+endif()
+
+if(frame_requested STREQUAL "PORTABLE" AND (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI"))
+    set(QJS_ENABLE_INTERP_FRAME OFF)
+    set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
+    option(QJS_WASM_SIMD128 "Enable WebAssembly SIMD128 (-msimd128) optimizations for Wasm32" ON)
+    set(QJS_INTERP_FRAME_REGISTER_ABI OFF)
+    set(QJS_INTERP_FRAME_INTERNAL_ENTRY OFF)
+    foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY GLOBAL_BINDING)
+        set(QJS_INTERP_FRAME_${feature} OFF)
+    endforeach()
+    message(
+        STATUS
+            "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
+    file(
+        WRITE "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
+        "{\"schema\":1,\"requested\":\"${frame_requested}\",\"effective\":\"${QJS_FRAME_BACKEND_EFFECTIVE}\",\"fallback_reason\":\"\",\"wasm_target\":\"${CMAKE_SYSTEM_NAME}\"}\n"
+    )
     return()
 endif()
 
@@ -104,11 +124,19 @@ if(frame_requested STREQUAL "ANDROID_ARM64"
     return()
 endif()
 
+if(frame_requested STREQUAL "ANDROID_X86_64"
+   OR (frame_requested STREQUAL "AUTO"
+       AND ANDROID
+       AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"))
+    include("${CMAKE_CURRENT_LIST_DIR}/../x86/android/InterpreterOptions.cmake")
+    return()
+endif()
+
 if(frame_requested STREQUAL "AUTO" AND ANDROID)
     set(QJS_ENABLE_INTERP_FRAME OFF)
     set(QJS_FRAME_BACKEND_EFFECTIVE PORTABLE)
     set(frame_fallback_reason
-        "Android native ASM VM is qualified on 64-bit arm64-v8a; using PORTABLE C on ${CMAKE_ANDROID_ARCH_ABI}/${CMAKE_SYSTEM_PROCESSOR}"
+        "Android native ASM VM is qualified on 64-bit arm64-v8a and x86_64; using PORTABLE C on ${CMAKE_ANDROID_ARCH_ABI}/${CMAKE_SYSTEM_PROCESSOR}"
     )
     foreach(
         frame_option

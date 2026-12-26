@@ -27,6 +27,11 @@ def core_overlay(text):
     #    without nesting a flexible-array struct inside another struct.
     text = replace_exact_lines(
         text,
+        "    uint8_t  block_size_idx;\n    uint16_t n_used_blocks;",
+        "    uint8_t  block_size_idx; uint8_t from_slab_pool;\n    uint16_t n_used_blocks;",
+    )
+    text = replace_exact_lines(
+        text,
         "    uint8_t  gc_obj_type : 7; /* JSGCObjectTypeEnum for GC objects */\n"
         "    uint8_t  mark : 1;        /* used by the cycle collector */",
         "    uint8_t  gc_obj_type : 6; /* JSGCObjectTypeEnum for GC objects */\n"
@@ -53,9 +58,10 @@ def core_overlay(text):
         " JSHybridGCBoundary hybrid_gc_boundary;"
         " JSGCObjectHeader *hybrid_free_stack, *hybrid_deferred_free_stack;"
         " size_t hybrid_gc_full_malloc;"
-        " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees, hybrid_last_pruned_ic_epoch;"
+        " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees, hybrid_last_pruned_ic_epoch, hybrid_gc_last_minor_us;"
         " uint32_t hybrid_gc_mode, hybrid_gc_minor_since_full, hybrid_deferred_free_count, hybrid_sync_free_budget, hybrid_max_deferred_objs, hybrid_full_gc_ema_us;"
-        " uint8_t hybrid_gc_boundary_linked, hybrid_gc_report, drc_ok, hybrid_free_active, hybrid_gc_in_frame, hybrid_gc_full_pending, hybrid_draining_deferred, startup_gc_window_depth, startup_gc_prev_in_frame;"
+        " uint8_t hybrid_gc_boundary_linked, hybrid_gc_report, drc_ok, hybrid_free_active, hybrid_gc_in_frame, hybrid_gc_full_pending, hybrid_draining_deferred, startup_gc_window_depth, startup_gc_prev_in_frame, arena_slab_pool_ok;"
+        " struct JSArenaSlabPool *arena_slab_pool;"
     )
     rt_part = rt_final_re.sub(r"\1" + rt_fields + r"\n\2", rt_part, count=1)
 
@@ -124,6 +130,13 @@ def core_overlay(text):
     };
     return size <= 512 ? lut[(size + 7) >> 3] : JS_ARENA_BLOCK_SIZE_COUNT;
 }""",
+    )
+    text = replace_exact_lines(
+        text,
+        """    ar = rt->mf.js_malloc(rt->malloc_state.opaque,
+                          sizeof(JSArena) + (size_t)n_blocks * block_size);""",
+        """    ar = js_arena_backing_alloc(rt,
+                                sizeof(JSArena) + (size_t)n_blocks * block_size);""",
     )
     text = replace_exact_lines(
         text,
@@ -262,15 +275,26 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
         if (unlikely(ar->n_used_blocks == ar->n_blocks))
             list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
         ar->n_used_blocks--;
+        if (unlikely(ar->n_used_blocks == (ar->n_blocks >> 1) && ar->n_blocks >= 4)) { list_del(&ar->free_link); list_add_tail(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]); }
         if (unlikely(ar->n_used_blocks == 0 && (!rt->fast_pool_ok || rt->malloc_state.malloc_limit || ar->free_link.next != ar->free_link.prev))) {
-            list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * block_size); rt->mf.js_free(rt->malloc_state.opaque, ar); }""",
+            list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * block_size); js_arena_backing_free(rt, ar); }""",
     )
     text = replace_exact_lines(
         text,
         """            JSArena *ar = list_entry(el, JSArena, link);
-            rt->mf.js_free(rt->malloc_state.opaque, ar);""",
+            rt->mf.js_free(rt->malloc_state.opaque, ar);
+        }
+        init_list_head(&s->arena_list[i]);
+        init_list_head(&s->free_arena_list[i]);
+    }
+}""",
         """            JSArena *ar = list_entry(el, JSArena, link);
-            QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * arena_block_sizes[i]); rt->mf.js_free(rt->malloc_state.opaque, ar);""",
+            QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * arena_block_sizes[i]); js_arena_backing_free(rt, ar);
+        }
+        init_list_head(&s->arena_list[i]);
+        init_list_head(&s->free_arena_list[i]);
+    }
+    js_arena_backing_destroy(rt); }""",
     )
     text = replace_exact_lines(
         text,
@@ -300,7 +324,7 @@ static void *js_arena_malloc(JSRuntime *rt, size_t size)
         s->malloc_count--; s->malloc_size -= free_size;
         JSArena *ar = (JSArena *)((uint8_t *)b - (size_t)bsz * bidx - sizeof(JSArena)); QJS_ASAN_CHECK_NOT_POISONED(b->user_data); b->u.free_next = ar->first_free_block; ar->first_free_block = bidx; QJS_ASAN_POISON_REGION(b->user_data, (size_t)bsz - sizeof(JSMallocBlockHeader));
         if (unlikely(ar->n_used_blocks == ar->n_blocks)) list_add(&ar->free_link, &rt->arena_state.free_arena_list[sidx]);
-        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || s->malloc_limit || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); rt->mf.js_free(s->opaque, ar); }
+        if (unlikely(--ar->n_used_blocks == 0) && unlikely(!rt->fast_pool_ok || s->malloc_limit || ar->free_link.next != ar->free_link.prev)) { list_del(&ar->link); list_del(&ar->free_link); QJS_ASAN_UNPOISON_REGION(ar->blocks, (size_t)ar->n_blocks * bsz); js_arena_backing_free(rt, ar); } else if (unlikely(ar->n_used_blocks == (ar->n_blocks >> 1) && ar->n_blocks >= 4)) { list_del(&ar->free_link); list_add_tail(&ar->free_link, &rt->arena_state.free_arena_list[sidx]); }
         return; }
     size_t free_size = js_arena_usable_size(rt, ptr) + MALLOC_OVERHEAD; if (unlikely(free_size > s->malloc_size)) { printf("js_free_rt: malloc_size underflow: freeing %zu but only %zu tracked\\n", free_size, s->malloc_size); abort(); } s->malloc_count--; s->malloc_size -= free_size; js_arena_free(rt, ptr); }""",
     )

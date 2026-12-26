@@ -818,10 +818,11 @@ JSON_CODE JSValue JS_FrameJSONStringify(JSContext *ctx, JSValueConst this_val, i
 {
     /* Retain the exact old native entry as the real unsupported/control path.
      * Its original function-table reference is replaced by this wrapper. */
-    if ((frame_json_mode() & JSON_NO_STRINGIFY) || !JS_IsUndefined(argv[1]) ||
-        !JS_IsUndefined(argv[2]))
+    if (frame_json_mode() & JSON_NO_STRINGIFY)
         return js_json_stringify(ctx, this_val, argc, argv);
-    return JS_JSONStringify(ctx, argv[0], argv[1], argv[2]);
+    if ((argc > 1 && !JS_IsUndefined(argv[1])) || (argc > 2 && !JS_IsUndefined(argv[2])))
+        return js_json_stringify(ctx, this_val, argc, argv);
+    return JS_JSONStringify(ctx, argc > 0 ? argv[0] : JS_UNDEFINED, JS_UNDEFINED, JS_UNDEFINED);
 }
 #else
 JSON_CODE JSValue JS_FrameJSONStringify(JSContext *ctx, JSValueConst this_val, int argc,

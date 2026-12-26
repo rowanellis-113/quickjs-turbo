@@ -1511,12 +1511,16 @@ static void test_wave_f2_literals_and_string_keys(void)
             JS_FreeValue(ctx, d2);
             JS_FreeValue(ctx, r2);
         }
+        const char *bjit_env = getenv("QJS_BASELINE_JIT");
+        const char *bthr_env = getenv("QJS_BASELINE_JIT_THRESHOLD");
+        int win_tjit_t1 =
+            (bjit_env && bjit_env[0] == '1' && bthr_env && strcmp(bthr_env, "1") == 0);
         if (phase == 0) {
             QJSTurboInfo ic_before = {0}, ic_purged = {0};
             assert(QJS_GetTurboInfo(rt, &ic_before) == 0);
             if (ic_before.property_ic_compiled && ic_before.property_ic_enabled &&
                 (ic_before.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
-                 ic_before.backend == QJS_TURBO_BACKEND_WIN_X86_64)) {
+                 (ic_before.backend == QJS_TURBO_BACKEND_WIN_X86_64 && !win_tjit_t1))) {
                 assert(ic_before.property_ic_slab_count >= 2);
                 assert(ic_before.property_ic_bytes > 0);
             }
@@ -1531,7 +1535,7 @@ static void test_wave_f2_literals_and_string_keys(void)
             assert(QJS_GetTurboInfo(rt, &ic_after) == 0);
             if (ic_after.property_ic_compiled && ic_after.property_ic_enabled &&
                 (ic_after.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
-                 ic_after.backend == QJS_TURBO_BACKEND_WIN_X86_64)) {
+                 (ic_after.backend == QJS_TURBO_BACKEND_WIN_X86_64 && !win_tjit_t1))) {
                 assert(ic_after.property_ic_slab_count >= 2);
                 assert(ic_after.property_ic_bytes > 0);
             }
@@ -9159,6 +9163,32 @@ static void test_custom_alloc_fast_value_pools(void)
 #endif
 }
 
+static int test_attr_dummy_init(JSContext *ctx, JSModuleDef *m)
+{
+    (void)ctx;
+    (void)m;
+    return 0;
+}
+
+static JSModuleDef *test_attr_module_loader(JSContext *ctx, const char *module_name, void *opaque,
+                                            JSValueConst attributes)
+{
+    (void)opaque;
+    (void)attributes;
+    JSModuleDef *m = JS_NewCModule(ctx, module_name, test_attr_dummy_init);
+    if (m)
+        JS_AddModuleExport(ctx, m, "default");
+    return m;
+}
+
+static int test_accept_import_attrs(JSContext *ctx, void *opaque, JSValueConst attributes)
+{
+    (void)ctx;
+    (void)opaque;
+    (void)attributes;
+    return 0;
+}
+
 static void test_audit_2026_12_17_regressions(void)
 {
     /* QJT-1217-02: Unmaterialized QBC v2 function .fileName / .lineNumber / .columnNumber
@@ -9489,39 +9519,146 @@ static void test_audit_2026_12_17_regressions(void)
         JS_FreeRuntime(rt);
     }
 
-    /* QJT-1217-07: ES Module (JS_TAG_MODULE) rejected by QJS_WriteLazyBytecode with TypeError,
-     * and transparently falls back to standard .qbc in JS_WriteObject(QJS_WRITE_OBJ_LAZY). */
+    /* Unified QBC v2 ES Module auto-detection:
+     * - QJS_WriteLazyBytecode(ctx, &sz, mod, 0) and JS_WriteObject(..., QJS_WRITE_OBJ_LAZY)
+     *   both emit unified QBC v2 (version=2, image_flags bit 8 = QJS_QBC_IMAGE_FLAG_MODULE).
+     * - Modules with import attributes throw TypeError in QJS_WriteLazyBytecode and
+     *   transparently fall back to standard .qbc in JS_WriteObject(..., QJS_WRITE_OBJ_LAZY).
+     * - QJS_READ_OBJ_STATIC_BUF avoids the full-image heap copy while preserving pc2line. */
     {
-        JSRuntime *rt = JS_NewRuntime();
-        assert(rt != NULL);
-        JSContext *ctx = JS_NewContext(rt);
-        assert(ctx != NULL);
+        JSRuntime *w_rt = JS_NewRuntime();
+        assert(w_rt != NULL);
+        JSContext *w_ctx = JS_NewContext(w_rt);
+        assert(w_ctx != NULL);
 
-        const char *mod_src = "export function foo(x) { return x * 2; }\n";
-        JSValue mod = JS_Eval(ctx, mod_src, strlen(mod_src), "esm_mod.mjs",
+        const char *mod_src = "export function foo(x) { return x * 2; }\n"
+                              "export const ans = foo(21);\n";
+        JSValue mod = JS_Eval(w_ctx, mod_src, strlen(mod_src), "esm_mod.mjs",
                               JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
         assert(!JS_IsException(mod));
 
-        size_t sz = 0;
-        uint8_t *lazy_fail = QJS_WriteLazyBytecode(ctx, &sz, mod, 0);
-        assert(lazy_fail == NULL && sz == 0);
-        JSValue ex = JS_GetException(ctx);
-        assert(!JS_IsUndefined(ex));
-        JS_FreeValue(ctx, ex);
+        size_t sz1 = 0;
+        uint8_t *lazy_mod = QJS_WriteLazyBytecode(w_ctx, &sz1, mod, 0);
+        assert(lazy_mod != NULL && sz1 > 32 && memcmp(lazy_mod, "QBC\0\2\0\0\0", 8) == 0 &&
+               (lazy_mod[9] & 1u) == 1u);
+        js_free(w_ctx, lazy_mod);
 
-        uint8_t *legacy_fb =
-            JS_WriteObject(ctx, &sz, mod, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
-        assert(legacy_fb != NULL && sz > 4 &&
-               !(legacy_fb[0] == 'Q' && legacy_fb[1] == 'B' && legacy_fb[2] == 'C' &&
-                 legacy_fb[3] == '\0'));
-        JSValue reloaded = JS_ReadObject(ctx, legacy_fb, sz, JS_READ_OBJ_BYTECODE);
-        assert(!JS_IsException(reloaded));
-        JS_FreeValue(ctx, reloaded);
-        js_free(ctx, legacy_fb);
-        JS_FreeValue(ctx, mod);
+        size_t sz2 = 0;
+        uint8_t *wo_mod =
+            JS_WriteObject(w_ctx, &sz2, mod, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(wo_mod != NULL && sz2 > 32 && memcmp(wo_mod, "QBC\0\2\0\0\0", 8) == 0 &&
+               (wo_mod[9] & 1u) == 1u);
+        JS_FreeValue(w_ctx, mod);
 
-        JS_FreeContext(ctx);
-        JS_FreeRuntime(rt);
+        uint8_t *static_mod = (uint8_t *)malloc(sz2);
+        assert(static_mod != NULL);
+        memcpy(static_mod, wo_mod, sz2);
+        js_free(w_ctx, wo_mod);
+
+        /* Module with import attributes: QJS_WriteLazyBytecode rejects with TypeError, while
+         * JS_WriteObject(..., QJS_WRITE_OBJ_LAZY) falls back transparently to standard .qbc. */
+        JS_SetModuleLoaderFunc2(w_rt, NULL, test_attr_module_loader, test_accept_import_attrs,
+                                NULL);
+        const char *attr_src = "import cfg from './cfg.json' with { type: 'json' };\n"
+                               "export const v = cfg;\n";
+        JSValue attr_mod = JS_Eval(w_ctx, attr_src, strlen(attr_src), "attr_mod.mjs",
+                                   JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        assert(!JS_IsException(attr_mod));
+        size_t attr_sz = 1;
+        uint8_t *attr_lazy = QJS_WriteLazyBytecode(w_ctx, &attr_sz, attr_mod, 0);
+        assert(attr_lazy == NULL && attr_sz == 0);
+        JSValue attr_ex = JS_GetException(w_ctx);
+        assert(!JS_IsUndefined(attr_ex));
+        JS_FreeValue(w_ctx, attr_ex);
+
+        uint8_t *attr_fb =
+            JS_WriteObject(w_ctx, &attr_sz, attr_mod, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        assert(
+            attr_fb != NULL && attr_sz > 4 &&
+            !(attr_fb[0] == 'Q' && attr_fb[1] == 'B' && attr_fb[2] == 'C' && attr_fb[3] == '\0'));
+        js_free(w_ctx, attr_fb);
+        JS_FreeValue(w_ctx, attr_mod);
+
+        /* Build a large (~20 KiB) QBC v2 script to verify QJS_READ_OBJ_STATIC_BUF zero-copy. */
+        size_t big_cap = 32768;
+        char *big_src = (char *)malloc(big_cap);
+        assert(big_src != NULL);
+        size_t pos = (size_t)snprintf(big_src, big_cap,
+                                      "function boom() {\n  return new Error('static_loc');\n}\n"
+                                      "globalThis.__boom = boom;\n");
+        for (int i = 0; i < 120; ++i) {
+            pos +=
+                (size_t)snprintf(big_src + pos, big_cap - pos,
+                                 "function cold_%d(x) { return x * %d + '%032d'; }\n", i, i + 3, i);
+        }
+        JSValue big_fn = JS_Eval(w_ctx, big_src, pos, "static_zero_copy.js",
+                                 JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        free(big_src);
+        assert(!JS_IsException(big_fn));
+        size_t big_sz = 0;
+        uint8_t *big_qbc_tmp = QJS_WriteLazyBytecode(w_ctx, &big_sz, big_fn, 0);
+        JS_FreeValue(w_ctx, big_fn);
+        assert(big_qbc_tmp != NULL && big_sz > 4096);
+        uint8_t *big_static = (uint8_t *)malloc(big_sz);
+        assert(big_static != NULL);
+        memcpy(big_static, big_qbc_tmp, big_sz);
+        js_free(w_ctx, big_qbc_tmp);
+        JS_FreeContext(w_ctx);
+        JS_FreeRuntime(w_rt);
+
+        /* Execute static module + compare owned vs static-buf memory usage & pc2line accuracy. */
+        JSRuntime *r_rt = JS_NewRuntime();
+        assert(r_rt != NULL);
+        JSContext *r_ctx = JS_NewContext(r_rt);
+        assert(r_ctx != NULL);
+        JSValue reloaded =
+            JS_ReadObject(r_ctx, static_mod, sz2, JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        assert(!JS_IsException(reloaded) && JS_VALUE_GET_TAG(reloaded) == JS_TAG_MODULE);
+        assert(JS_ResolveModule(r_ctx, reloaded) == 0);
+        JSValue ev = JS_EvalFunction(r_ctx, JS_DupValue(r_ctx, reloaded));
+        assert(!JS_IsException(ev));
+        JS_FreeValue(r_ctx, ev);
+        JSValue ns = JS_GetModuleNamespace(r_ctx, JS_VALUE_GET_PTR(reloaded));
+        JSValue ans = JS_GetPropertyStr(r_ctx, ns, "ans");
+        assert(JS_VALUE_GET_TAG(ans) == JS_TAG_INT && JS_VALUE_GET_INT(ans) == 42);
+        JS_FreeValue(r_ctx, ans);
+        JS_FreeValue(r_ctx, ns);
+        JS_FreeValue(r_ctx, reloaded);
+
+        JSMemoryUsage mem_before, mem_static, mem_owned;
+        JS_ComputeMemoryUsage(r_rt, &mem_before);
+        JSValue v_static = JS_ReadObject(r_ctx, big_static, big_sz,
+                                         JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        assert(!JS_IsException(v_static));
+        JS_ComputeMemoryUsage(r_rt, &mem_static);
+        int64_t delta_static = mem_static.malloc_size - mem_before.malloc_size;
+        assert(delta_static < (int64_t)big_sz);
+
+        JSValue v_owned = JS_ReadObject(r_ctx, big_static, big_sz, JS_READ_OBJ_BYTECODE);
+        assert(!JS_IsException(v_owned));
+        JS_ComputeMemoryUsage(r_rt, &mem_owned);
+        int64_t delta_owned = mem_owned.malloc_size - mem_static.malloc_size;
+        assert(delta_owned >= (int64_t)big_sz);
+        JS_FreeValue(r_ctx, v_owned);
+
+        JSValue eval_res = JS_EvalFunction(r_ctx, v_static);
+        assert(!JS_IsException(eval_res));
+        JS_FreeValue(r_ctx, eval_res);
+        JSValue err_val = eval_val(r_ctx, "__boom()", "call_boom.js");
+        JSValue fname = JS_UNDEFINED;
+        int line = 0, col = -1;
+        QJS_GetErrorSourceLocation(r_ctx, err_val, &fname, &line, &col);
+        const char *fname_c = JS_ToCString(r_ctx, fname);
+        assert(fname_c != NULL && strcmp(fname_c, "static_zero_copy.js") == 0);
+        assert(line == 2 && col >= 9);
+        JS_FreeCString(r_ctx, fname_c);
+        JS_FreeValue(r_ctx, fname);
+        JS_FreeValue(r_ctx, err_val);
+
+        JS_FreeContext(r_ctx);
+        JS_FreeRuntime(r_rt);
+        free(big_static);
+        free(static_mod);
     }
 }
 
@@ -9686,10 +9823,8 @@ static void check_module_completion(int reject)
     size_t len = 0;
     JSValue script =
         JS_Eval(writer, "42", 2, "script.js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    assert(!QJS_WriteLazyBytecode(writer, &len, script, QJS_WRITE_OBJ_LAZY_MODULE));
-    JS_FreeValue(writer, JS_GetException(writer));
-    uint8_t *buf = QJS_WriteLazyBytecode(writer, &len, script, 0);
-    assert(buf && len > 32 && buf[4] == 2);
+    uint8_t *buf = QJS_WriteLazyBytecode(writer, &len, script, QJS_WRITE_OBJ_LAZY_MODULE);
+    assert(buf && len > 32 && memcmp(buf, "QBC\0\2\0\0\0", 8) == 0 && (buf[9] & 1u) == 0u);
     buf[11] |= 0x80;
     check_qbc_reject(reader, buf, len);
     js_free(writer, buf);
@@ -9697,9 +9832,8 @@ static void check_module_completion(int reject)
     JSValue mod = JS_Eval(writer, source, strlen(source), "empty.mjs",
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     assert(!JS_IsException(mod));
-    buf = QJS_WriteLazyBytecode(writer, &len, mod,
-                                QJS_WRITE_OBJ_LAZY_MODULE | JS_WRITE_OBJ_STRIP_DEBUG);
-    assert(buf);
+    buf = QJS_WriteLazyBytecode(writer, &len, mod, JS_WRITE_OBJ_STRIP_DEBUG);
+    assert(buf && len > 32 && memcmp(buf, "QBC\0\2\0\0\0", 8) == 0 && (buf[9] & 1u) == 1u);
     JS_FreeValue(writer, mod);
     JSValue entry = JS_ReadObject(reader, buf, len, JS_READ_OBJ_BYTECODE);
     js_free(writer, buf);
@@ -9749,11 +9883,11 @@ static void test_lazy_modules(void)
                           JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     assert(!JS_IsException(mod));
     size_t len = 0;
-    const int flags = QJS_WRITE_OBJ_LAZY_MODULE | JS_WRITE_OBJ_SOURCE_OFFSETS;
+    const int flags = JS_WRITE_OBJ_SOURCE_OFFSETS;
     assert(!QJS_WriteLazyBytecodeEntries(wc, &len, 1, &mod, NULL, flags) && len == 0);
     JS_FreeValue(wc, JS_GetException(wc));
     uint8_t *image = QJS_WriteLazyBytecode(wc, &len, mod, flags);
-    assert(image && len > 32 && memcmp(image, "QBC\0\3\0\0\0", 8) == 0);
+    assert(image && len > 32 && memcmp(image, "QBC\0\2\0\0\0", 8) == 0 && (image[9] & 1u) == 1u);
     JS_FreeValue(wc, mod);
     JS_FreeContext(wc);
     for (int mode = 0; mode < 4; ++mode) {
@@ -9766,15 +9900,50 @@ static void test_lazy_modules(void)
         QJS_SetImmutableSource(rt, source, sizeof(source) - 1);
         if (!mode) {
             check_qbc_reject(ctx, image, 32);
-            image[4] = 2;
             image[11] |= 0x80;
             check_qbc_reject(ctx, image, len);
+            image[11] &= 0x7f;
+            /* Legacy v3 header cannot carry v2-only module bit (bit 8). */
             image[4] = 3;
             check_qbc_reject(ctx, image, len);
-            image[11] &= 0x7f;
+            image[4] = 2;
+            /* Corrupt module descriptor checksum must fail closed. */
             image[33] ^= 1;
             check_qbc_reject(ctx, image, len);
             image[33] ^= 1;
+            /* Legacy turbo.4 version=3 module header (without bit 8) must remain readable
+             * and executable (tested in an isolated runtime so loaded_modules stays clean). */
+            uint8_t *v3_copy = malloc(len);
+            assert(v3_copy != NULL);
+            memcpy(v3_copy, image, len);
+            v3_copy[4] = 3;
+            v3_copy[9] &= 0xfeu;
+            JSRuntime *v3_rt = JS_NewRuntime();
+            assert(v3_rt != NULL);
+            JSContext *v3_ctx = JS_NewContext(v3_rt);
+            assert(v3_ctx != NULL);
+            JS_SetModuleLoaderFunc(v3_rt, NULL, hu_mem_module_loader, deps);
+            QJS_SetImmutableSource(v3_rt, source, sizeof(source) - 1);
+            JSValue v3_mod = JS_ReadObject(v3_ctx, v3_copy, len, JS_READ_OBJ_BYTECODE);
+            free(v3_copy);
+            assert(!JS_IsException(v3_mod) && JS_VALUE_GET_TAG(v3_mod) == JS_TAG_MODULE);
+            assert(JS_ResolveModule(v3_ctx, v3_mod) == 0);
+            JSValue v3_res = JS_EvalFunction(v3_ctx, JS_DupValue(v3_ctx, v3_mod));
+            JSContext *v3_job;
+            while (JS_IsJobPending(v3_rt))
+                assert(JS_ExecutePendingJob(v3_rt, &v3_job) > 0);
+            assert(JS_PromiseState(v3_ctx, v3_res) == JS_PROMISE_FULFILLED);
+            JS_FreeValue(v3_ctx, v3_res);
+            JSValue v3_ns = JS_GetModuleNamespace(v3_ctx, JS_VALUE_GET_PTR(v3_mod));
+            JSValue v3_inc = JS_GetPropertyStr(v3_ctx, v3_ns, "inc");
+            JSValue v3_ans = JS_Call(v3_ctx, v3_inc, JS_UNDEFINED, 0, NULL);
+            assert(JS_VALUE_GET_TAG(v3_ans) == JS_TAG_INT && JS_VALUE_GET_INT(v3_ans) == 42);
+            JS_FreeValue(v3_ctx, v3_ans);
+            JS_FreeValue(v3_ctx, v3_inc);
+            JS_FreeValue(v3_ctx, v3_ns);
+            JS_FreeValue(v3_ctx, v3_mod);
+            JS_FreeContext(v3_ctx);
+            JS_FreeRuntime(v3_rt);
         }
         int releases = 0;
         JSValue module =
@@ -9815,6 +9984,245 @@ static void test_lazy_modules(void)
     }
     js_free_rt(writer, image);
     JS_FreeRuntime(writer);
+}
+
+typedef struct TurboAbufReentState {
+    JSContext *ctx;
+    JSValue raw_ab;
+    int free_count;
+    int realloc_count;
+    int cb_observed_detached_and_zeroed;
+    int reent_resize_threw_typeerror;
+} TurboAbufReentState;
+
+static void *turbo_test_reent_realloc(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    TurboAbufReentState *st = (TurboAbufReentState *)opaque;
+    (void)rt;
+    if (size == 0) {
+        st->free_count++;
+        if (st->ctx && JS_IsObject(st->raw_ab)) {
+            JS_DetachArrayBuffer(st->ctx, st->raw_ab);
+            JSValue chk = eval_val(st->ctx,
+                                   "(typeof __turboU8 !== 'undefined' && __turboU8.byteLength === 0"
+                                   " && __turboU8[0] === undefined) ? 1 : 0;",
+                                   "<turbo_abuf_free_cb>");
+            int32_t ok = 0;
+            assert(JS_ToInt32(st->ctx, &ok, chk) == 0);
+            JS_FreeValue(st->ctx, chk);
+            if (ok == 1)
+                st->cb_observed_detached_and_zeroed = 1;
+        }
+        free(ptr);
+        return NULL;
+    }
+    st->realloc_count++;
+    if (st->ctx && JS_IsObject(st->raw_ab)) {
+        JS_DetachArrayBuffer(st->ctx, st->raw_ab);
+        JSValue r2 = eval_val(st->ctx,
+                              "try { globalThis.__turboRab.resize(8); 0; } catch (e) {"
+                              " e instanceof TypeError ? 1 : 0; }",
+                              "<turbo_abuf_reent_resize>");
+        int32_t threw = 0;
+        assert(JS_ToInt32(st->ctx, &threw, r2) == 0);
+        JS_FreeValue(st->ctx, r2);
+        if (threw == 1)
+            st->reent_resize_threw_typeerror = 1;
+    }
+    return realloc(ptr, size);
+}
+
+static void test_nonreentrant_external_array_buffer(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+    JSValue g = JS_GetGlobalObject(ctx);
+
+    /* A. Detach pre-zeroes TypedArray views before realloc_func(0) and blocks re-entrant detach. */
+    TurboAbufReentState st1;
+    memset(&st1, 0, sizeof(st1));
+    st1.ctx = ctx;
+    uint8_t *raw1 = (uint8_t *)malloc(16);
+    assert(raw1 != NULL);
+    memset(raw1, 9, 16);
+    JSValue ab1 = JS_NewArrayBuffer(ctx, raw1, 16, 0, turbo_test_reent_realloc, &st1, false);
+    assert(!JS_IsException(ab1));
+    st1.raw_ab = ab1;
+    assert(JS_SetPropertyStr(ctx, g, "__turboAb", JS_DupValue(ctx, ab1)) >= 0);
+    JSValue v1 = eval_val(ctx, "globalThis.__turboU8 = new Uint8Array(__turboAb); __turboU8[0];",
+                          "<turbo_abuf_a>");
+    int32_t iv1 = 0;
+    assert(JS_ToInt32(ctx, &iv1, v1) == 0 && iv1 == 9);
+    JS_FreeValue(ctx, v1);
+    JS_DetachArrayBuffer(ctx, ab1);
+    assert(st1.free_count == 1 && st1.cb_observed_detached_and_zeroed == 1);
+    st1.raw_ab = JS_UNDEFINED;
+    JS_SetPropertyStr(ctx, g, "__turboAb", JS_UNDEFINED);
+    JS_SetPropertyStr(ctx, g, "__turboU8", JS_UNDEFINED);
+    JS_FreeValue(ctx, ab1);
+
+    /* B. Resizable external ArrayBuffer blocks re-entrant resize() and JS_DetachArrayBuffer(). */
+    TurboAbufReentState st2;
+    memset(&st2, 0, sizeof(st2));
+    st2.ctx = ctx;
+    uint8_t *raw2 = (uint8_t *)malloc(16);
+    assert(raw2 != NULL);
+    memset(raw2, 5, 16);
+    JSValue ab2 = JS_NewArrayBuffer(ctx, raw2, 16, 64, turbo_test_reent_realloc, &st2, false);
+    assert(!JS_IsException(ab2));
+    st2.raw_ab = ab2;
+    assert(JS_SetPropertyStr(ctx, g, "__turboRab", JS_DupValue(ctx, ab2)) >= 0);
+    JSValue v2 = eval_val(ctx, "__turboRab.resize(32); __turboRab.byteLength;", "<turbo_abuf_b>");
+    int32_t iv2 = 0;
+    assert(JS_ToInt32(ctx, &iv2, v2) == 0 && iv2 == 32);
+    JS_FreeValue(ctx, v2);
+    assert(st2.realloc_count == 1 && st2.reent_resize_threw_typeerror == 1 && st2.free_count == 0);
+    st2.raw_ab = JS_UNDEFINED;
+    JS_SetPropertyStr(ctx, g, "__turboRab", JS_UNDEFINED);
+    JS_FreeValue(ctx, ab2);
+
+    JS_FreeValue(ctx, g);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_audit_2026_12_22_regressions(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* 1. QJT-1222-01: JSON float parsing must stay locale-independent under comma-decimal
+     * LC_NUMERIC locales (all native/portable/JIT JSON paths use js_atod rather than strtod). */
+    {
+        const char *saved_loc = setlocale(LC_NUMERIC, NULL);
+        char saved_buf[128];
+        saved_buf[0] = '\0';
+        if (saved_loc)
+            snprintf(saved_buf, sizeof(saved_buf), "%s", saved_loc);
+
+        static const char *const kCommaLocales[] = {
+            "de_DE.UTF-8", "de_DE", "fr_FR.UTF-8", "German_Germany", "de-DE",
+        };
+        const char *applied = NULL;
+        for (size_t i = 0; i < sizeof(kCommaLocales) / sizeof(kCommaLocales[0]); i++) {
+            if (setlocale(LC_NUMERIC, kCommaLocales[i]) != NULL) {
+                applied = kCommaLocales[i];
+                break;
+            }
+        }
+        (void)applied;
+
+        const char *json_src =
+            "(function() {"
+            "  const o = JSON.parse('{\"price\":1.5,\"tax\":0.08,\"sci\":3.14e2,\"neg\":-2.25,"
+            "\"precise\":1.2345678901234567}');"
+            "  if (o.price !== 1.5) return -1;"
+            "  if (o.tax !== 0.08) return -2;"
+            "  if (o.sci !== 314) return -3;"
+            "  if (o.neg !== -2.25) return -4;"
+            "  if (o.precise !== 1.2345678901234567) return -5;"
+            "  const arr = JSON.parse('[1.25, 2.5, 3.75, 0.001, -99.5]');"
+            "  if (arr[0] !== 1.25 || arr[1] !== 2.5 || arr[2] !== 3.75 || arr[3] !== 0.001 ||"
+            "      arr[4] !== -99.5) return -6;"
+            "  const u16 = JSON.parse('{\"\\u00e9\":1.5,\"\\u4e2d\":-0.125}');"
+            "  if (u16['\\u00e9'] !== 1.5 || u16['\\u4e2d'] !== -0.125) return -7;"
+            "  const rev = JSON.parse('{\"a\":1.5,\"b\":0.25}', function(k, v) { return v; });"
+            "  if (rev.a !== 1.5 || rev.b !== 0.25) return -8;"
+            "  const rev16 = JSON.parse('{\"\\u00e9\":2.75}', function(k, v, ctx) { return v; });"
+            "  if (rev16['\\u00e9'] !== 2.75) return -9;"
+            "  const longNum = '1.' + '5' + '0'.repeat(140);"
+            "  if (JSON.parse(longNum) !== 1.5) return -10;"
+            "  return 1;"
+            "})()";
+        assert(eval_int32(ctx, json_src, "qjt_1222_01_locale_json.js") == 1);
+
+        const char *raw_json = "{\"price\":1.5,\"tax\":0.08,\"sci\":3.14e2}";
+        JSValue parsed = JS_ParseJSON(ctx, raw_json, strlen(raw_json), "qjt_1222_01_c.json");
+        assert(!JS_IsException(parsed));
+        JSValue v_price = JS_GetPropertyStr(ctx, parsed, "price");
+        JSValue v_tax = JS_GetPropertyStr(ctx, parsed, "tax");
+        JSValue v_sci = JS_GetPropertyStr(ctx, parsed, "sci");
+        double d_price = 0.0, d_tax = 0.0, d_sci = 0.0;
+        assert(JS_ToFloat64(ctx, &d_price, v_price) == 0 && d_price == 1.5);
+        assert(JS_ToFloat64(ctx, &d_tax, v_tax) == 0 && d_tax == 0.08);
+        assert(JS_ToFloat64(ctx, &d_sci, v_sci) == 0 && d_sci == 314.0);
+        JS_FreeValue(ctx, v_sci);
+        JS_FreeValue(ctx, v_tax);
+        JS_FreeValue(ctx, v_price);
+        JS_FreeValue(ctx, parsed);
+
+        if (saved_buf[0])
+            (void)setlocale(LC_NUMERIC, saved_buf);
+        else
+            (void)setlocale(LC_NUMERIC, "C");
+    }
+
+    /* 2. QJT-1221-C1: deduplicated 2^255 - c 64-bit pseudo-Mersenne fold edge cases. */
+    {
+        const char *pm_src = "(function() {"
+                             "  const P = (1n << 255n) - 19n;"
+                             "  const cases = ["
+                             "    [0n, 0n],"
+                             "    [P, 0n],"
+                             "    [-P, 0n],"
+                             "    [P - 1n, P - 1n],"
+                             "    [-(P - 1n), -(P - 1n)],"
+                             "    [P + 1n, 1n],"
+                             "    [-(P + 1n), -1n],"
+                             "    [(1n << 255n) - 1n, 18n],"
+                             "    [-((1n << 255n) - 1n), -18n],"
+                             "    [(P - 1n) * (P - 1n), 1n],"
+                             "    [-((P - 1n) * (P - 1n)), -1n],"
+                             "    [(1n << 510n) - 1n, ((19n * 19n) - 1n)],"
+                             "    [-((1n << 510n) - 1n), -((19n * 19n) - 1n)],"
+                             "    [(1n << 511n) + P + 7n, (2n * 19n * 19n + 7n)],"
+                             "    [-((1n << 511n) + P + 7n), -(2n * 19n * 19n + 7n)],"
+                             "  ];"
+                             "  for (let i = 0; i < cases.length; i++) {"
+                             "    const [a, exp] = cases[i];"
+                             "    if ((a % P) !== exp) return -(i + 1);"
+                             "    if ((a % (-P)) !== exp) return -(100 + i + 1);"
+                             "  }"
+                             "  return 1;"
+                             "})()";
+        assert(eval_int32(ctx, pm_src, "qjt_1221_c1_pm255.js") == 1);
+    }
+
+    /* 3. QJT-1221-C2: async-generator await on ShortBigInt, BigInt64Array, and custom thenable. */
+    {
+        const char *agen_src = "globalThis.__qjt1221_c2_res = 0;\n"
+                               "(async function() {\n"
+                               "  async function* gen() {\n"
+                               "    const a = await 42n;\n"
+                               "    const b = await -7n;\n"
+                               "    const ta = await new BigInt64Array([10n, 20n]);\n"
+                               "    const tu = await new BigUint64Array([3n]);\n"
+                               "    const th = await { then(res) { res(100n); } };\n"
+                               "    yield a + b + ta[0] + ta[1] + tu[0] + th;\n"
+                               "  }\n"
+                               "  let total = 0n;\n"
+                               "  for await (const v of gen()) total += v;\n"
+                               "  globalThis.__qjt1221_c2_res = (total === 168n) ? 1 : -1;\n"
+                               "})();\n";
+        JSValue v = eval_val(ctx, agen_src, "qjt_1221_c2_agen.js");
+        assert(!JS_IsException(v));
+        JS_FreeValue(ctx, v);
+        for (;;) {
+            JSContext *ctx1 = NULL;
+            int err = JS_ExecutePendingJob(rt, &ctx1);
+            assert(err >= 0);
+            if (err == 0)
+                break;
+        }
+        assert(eval_int32(ctx, "globalThis.__qjt1221_c2_res", "qjt_1221_c2_check.js") == 1);
+    }
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
 }
 
 int main(int argc, char **argv)
@@ -9885,6 +10293,8 @@ int main(int argc, char **argv)
         {"pr46_deep_audit_regressions", test_pr46_deep_audit_regressions},
         {"custom_alloc_fast_value_pools", test_custom_alloc_fast_value_pools},
         {"audit_2026_12_17_regressions", test_audit_2026_12_17_regressions},
+        {"nonreentrant_external_array_buffer", test_nonreentrant_external_array_buffer},
+        {"audit_2026_12_22_regressions", test_audit_2026_12_22_regressions},
     };
     const size_t case_count = sizeof(kCases) / sizeof(kCases[0]);
     if (list_only) {

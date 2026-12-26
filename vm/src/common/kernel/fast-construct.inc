@@ -1128,11 +1128,21 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                          JS_LinuxVirtualArgumentsFastOk();
     if (!is_kind1 && !is_va_wrapper)
         return fast_ctor_decline(state);
-    if (FRAME_REGISTER_STATE(rt) != 1 || rt->dump_flags || rt->property_ic_mode != 1 ||
-        !rt->property_ic_epoch || ctx->interrupt_counter <= 2 || state->iterator_checkpoint_depth ||
+#ifdef QJS_PROPERTY_IC
+#define FAST_CTOR_PIC_ENABLED(rt_) ((rt_)->property_ic_mode == 1)
+#define FAST_CTOR_PIC_EPOCH(rt_) ((rt_)->property_ic_epoch)
+#define FAST_CTOR_PIC_MEGA_EPOCH(rt_) ((rt_)->property_ic_mega_epoch)
+#else
+#define FAST_CTOR_PIC_ENABLED(rt_) (0)
+#define FAST_CTOR_PIC_EPOCH(rt_) (0ULL)
+#define FAST_CTOR_PIC_MEGA_EPOCH(rt_) (0ULL)
+#endif
+    if (FRAME_REGISTER_STATE(rt) != 1 || rt->dump_flags || !FAST_CTOR_PIC_ENABLED(rt) ||
+        !FAST_CTOR_PIC_EPOCH(rt) || ctx->interrupt_counter <= 2 ||
+        state->iterator_checkpoint_depth ||
         !(ORD_ACTIVE(state) == 4 || (ORD_ACTIVE(state) == 0 && ORD_LAZY(state) == 1)))
         return fast_ctor_decline(state);
-    if (unlikely(!rt->property_ic_mega_epoch)) {
+    if (unlikely(!FAST_CTOR_PIC_MEGA_EPOCH(rt))) {
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
         qjs_test_ctor_cache_record_decline();
 #endif
@@ -1161,8 +1171,8 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         (is_va_wrapper ? (m->tier >= 3) : (m->tier <= 2)) && m->callee_id == (uintptr_t)callee &&
         m->bc_id == (uintptr_t)b && m->bc_buf_id == (uintptr_t)b->byte_code_buf &&
         m->bc_len == b->byte_code_len && m->bc_sig == bc_sig &&
-        m->callee_shape_id == (uintptr_t)callee->shape && m->epoch == rt->property_ic_epoch &&
-        m->mega_epoch == rt->property_ic_mega_epoch &&
+        m->callee_shape_id == (uintptr_t)callee->shape && m->epoch == FAST_CTOR_PIC_EPOCH(rt) &&
+        m->mega_epoch == FAST_CTOR_PIC_MEGA_EPOCH(rt) &&
         m->proto_slot < (uint32_t)callee->shape->prop_count &&
         get_shape_prop(callee->shape)[m->proto_slot].atom == JS_ATOM_prototype &&
         (get_shape_prop(callee->shape)[m->proto_slot].flags & JS_PROP_TMASK) == JS_PROP_NORMAL) {
@@ -1242,8 +1252,8 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         m->proto_id = (uintptr_t)proto_obj;
         m->proto_shape_id = (uintptr_t)proto_obj->shape;
         m->proto_slot = (uint32_t)(pr - callee->prop);
-        m->epoch = rt->property_ic_epoch;
-        m->mega_epoch = rt->property_ic_mega_epoch;
+        m->epoch = FAST_CTOR_PIC_EPOCH(rt);
+        m->mega_epoch = FAST_CTOR_PIC_MEGA_EPOCH(rt);
         m->init_holder_id = 0;
         m->init_holder_shape_id = 0;
         m->init_depth = 0;
@@ -1484,7 +1494,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
             }
             JSShape *sh = site->new_shape;
             if (unlikely(!(sh && sh == m->cached_shape &&
-                           m->cached_shape_epoch == rt->property_ic_epoch &&
+                           m->cached_shape_epoch == FAST_CTOR_PIC_EPOCH(rt) &&
                            sh->proto == proto_obj && sh->is_hashed && !sh->deleted_prop_count &&
                            sh->prop_count == n_f))) {
                 sh = fast_ctor_ensure_shape(ctx, rt, site, proto_obj, n_f, m->atoms);
@@ -1495,7 +1505,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                     return JS_FrameInterpSlow(state);
                 }
                 m->cached_shape = sh;
-                m->cached_shape_epoch = rt->property_ic_epoch;
+                m->cached_shape_epoch = FAST_CTOR_PIC_EPOCH(rt);
             }
             JSProperty props[16];
             uint32_t moved_mask = 0;
@@ -1612,9 +1622,10 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                 memcpy(m->atoms, out_atoms, (size_t)n_f * sizeof(JSAtom));
         }
         JSShape *sh = site->new_shape;
-        bool atoms_ok = (n_f == m->n_fields && sh && sh == m->cached_shape &&
-                         m->cached_shape_epoch == rt->property_ic_epoch && sh->proto == proto_obj &&
-                         sh->is_hashed && !sh->deleted_prop_count && sh->prop_count == n_f);
+        bool atoms_ok =
+            (n_f == m->n_fields && sh && sh == m->cached_shape &&
+             m->cached_shape_epoch == FAST_CTOR_PIC_EPOCH(rt) && sh->proto == proto_obj &&
+             sh->is_hashed && !sh->deleted_prop_count && sh->prop_count == n_f);
         if (atoms_ok) {
             for (uint8_t f = 0; f < n_f; f++) {
                 if (out_atoms[f] != m->atoms[f]) {
@@ -1641,7 +1652,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                 }
                 if (match_m) {
                     m->cached_shape = sh;
-                    m->cached_shape_epoch = rt->property_ic_epoch;
+                    m->cached_shape_epoch = FAST_CTOR_PIC_EPOCH(rt);
                 }
             }
         }
@@ -1708,7 +1719,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         }
         JSShape *sh = site->new_shape;
         if (unlikely(!(sh && sh == m->cached_shape &&
-                       m->cached_shape_epoch == rt->property_ic_epoch && sh->proto == proto_obj &&
+                       m->cached_shape_epoch == FAST_CTOR_PIC_EPOCH(rt) && sh->proto == proto_obj &&
                        sh->is_hashed && !sh->deleted_prop_count &&
                        sh->prop_count == m->n_fields))) {
             sh = fast_ctor_ensure_shape(ctx, rt, site, proto_obj, m->n_fields, m->atoms);
@@ -1719,7 +1730,7 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
                 return JS_FrameInterpSlow(state);
             }
             m->cached_shape = sh;
-            m->cached_shape_epoch = rt->property_ic_epoch;
+            m->cached_shape_epoch = FAST_CTOR_PIC_EPOCH(rt);
         }
         JSProperty props[16];
         uint32_t moved_mask = 0;
@@ -1837,9 +1848,9 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
         return fast_ctor_decline(state);
     }
     JSShape *sh = site->new_shape;
-    if (unlikely(!(sh && sh == m->cached_shape && m->cached_shape_epoch == rt->property_ic_epoch &&
-                   sh->proto == proto_obj && sh->is_hashed && !sh->deleted_prop_count &&
-                   sh->prop_count == 0))) {
+    if (unlikely(!(sh && sh == m->cached_shape &&
+                   m->cached_shape_epoch == FAST_CTOR_PIC_EPOCH(rt) && sh->proto == proto_obj &&
+                   sh->is_hashed && !sh->deleted_prop_count && sh->prop_count == 0))) {
         sh = fast_ctor_ensure_shape(ctx, rt, site, proto_obj, 0, NULL);
         if (!sh) {
             frame->pending = (uint16_t)(incoming_argc + 2);
@@ -1849,8 +1860,11 @@ static inline int js_fast_construct_try_impl(JSFrameRegisterState *state)
             return JS_FrameVarargsSlow(state);
         }
         m->cached_shape = sh;
-        m->cached_shape_epoch = rt->property_ic_epoch;
+        m->cached_shape_epoch = FAST_CTOR_PIC_EPOCH(rt);
     }
+#undef FAST_CTOR_PIC_ENABLED
+#undef FAST_CTOR_PIC_EPOCH
+#undef FAST_CTOR_PIC_MEGA_EPOCH
     if (unlikely(state->segment != segment || frame_size > segment->capacity - segment->used)) {
         if (!FRAME_CHECKPOINT(frame))
             frame->sf.cur_sp = NULL;

@@ -53,11 +53,14 @@ typedef struct QjsFastInProtoCacheEntry {
     uint8_t ret;
 } QjsFastInProtoCacheEntry;
 
-typedef struct QjsFastInProtoCacheTable {
+#include "src/common/internal/fast-tls.h"
+
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsFastInProtoCacheTable {
     QjsFastInProtoCacheEntry entries[64];
 } QjsFastInProtoCacheTable;
 
-QJS_CORE_FAST_TLS_VAR(QjsFastInProtoCacheTable, qjs_fast_in_proto_cache, 2048)
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsFastInProtoCacheTable, qjs_fast_in_proto_cache, 2048,
+                            FAST_IN_PROTO_CACHE, "Unified TLS fast_in_proto_cache layout")
 #endif
 
 static inline int qjs_fast_op_has_own_or_proto(JSObject *obj, JSAtom prop)

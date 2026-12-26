@@ -259,6 +259,131 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             "#endif\n"
             '#include "src/common/kernel/fast-slow-ops.inc"\n'
         )
+    if "JSRuntime.tjit_rt" in layout["offsets"]:
+        tjit_coro_anchor = '#include "src/common/jit/tjit_promise_coro.inc"'
+        assert text.count(tjit_coro_anchor) == 1
+        text = text.replace(
+            tjit_coro_anchor,
+            "void JS_GeneratorCapabilityResume(JSContext *, JSAsyncGeneratorData *);\n"
+            "static inline void js_async_generator_resume_next(JSContext *ctx, JSAsyncGeneratorData *s) { JS_GeneratorCapabilityResume(ctx, s); }\n"
+            + tjit_coro_anchor,
+            1,
+        )
+        if a.route_internal:
+            ci_flag_anchor = (
+                "    if ((flags & ~JS_CALL_FLAG_COPY_ARGV) || FRAME_STATE(ctx->rt) == 2 ||\n"
+            )
+            assert text.count(ci_flag_anchor) == 1
+            text = text.replace(
+                ci_flag_anchor,
+                "    if (!(flags & ~(JS_CALL_FLAG_COPY_ARGV | JS_CALL_FLAG_CONSTRUCTOR)) &&\n"
+                "        JS_VALUE_GET_TAG(func_obj) == JS_TAG_OBJECT &&\n"
+                "        JS_VALUE_GET_OBJ(func_obj)->class_id == JS_CLASS_BYTECODE_FUNCTION &&\n"
+                "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind == JS_FUNC_NORMAL &&\n"
+                "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf != NULL &&\n"
+                "        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 128 ||\n"
+                "         (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
+                "        JSValue _tjr;\n"
+                "        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, new_target, argc, argv, flags, &_tjr)))\n"
+                "            return _tjr;\n"
+                "        return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);\n"
+                "    }\n" + ci_flag_anchor,
+                1,
+            )
+            ci_disp_anchor = "    return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, new_target, argc, argv, flags);\n"
+            assert text.count(ci_disp_anchor) == 1
+            text = text.replace(
+                ci_disp_anchor,
+                "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
+                "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
+                "        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+                "            _hb->tjit_hotness++;\n"
+                "    }\n" + ci_disp_anchor,
+                1,
+            )
+        pf_anchor = (
+            "    if (FRAME_STATE(ctx->rt) == 2 || JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT ||\n"
+            "        JS_VALUE_GET_OBJ(func_obj)->class_id != JS_CLASS_BYTECODE_FUNCTION)\n"
+            "        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);\n"
+        )
+        assert text.count(pf_anchor) == 1
+        text = text.replace(
+            pf_anchor,
+            pf_anchor
+            + "    if (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind == JS_FUNC_NORMAL &&\n"
+            + "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf != NULL &&\n"
+            + "        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 128 ||\n"
+            + "         (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
+            + "        JSValue _tjr;\n"
+            + "        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, JS_UNDEFINED, argc, argv, JS_CALL_FLAG_COPY_ARGV, &_tjr)))\n"
+            + "            return _tjr;\n"
+            + "        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);\n"
+            + "    }\n",
+            1,
+        )
+        pf_disp_anchor = (
+            "    return JS_FrameCallEntryDispatch(ctx, func_obj, this_obj, JS_UNDEFINED, argc,\n"
+            "                                    argv, JS_CALL_FLAG_COPY_ARGV);\n"
+        )
+        assert text.count(pf_disp_anchor) == 1
+        text = text.replace(
+            pf_disp_anchor,
+            "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
+            "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
+            "        if (_hb->func_kind == JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+            "            _hb->tjit_hotness++;\n"
+            "    }\n" + pf_disp_anchor,
+            1,
+        )
+        cw_hdr = output / "quickjs-linux-c-workers.h"
+        if cw_hdr.is_file():
+            cw_txt = cw_hdr.read_text()
+            cw_new_old = (
+                "    obj = js_create_from_ctor(ctx, new_target, JS_CLASS_PROMISE);\n"
+                "    if (JS_IsException(obj))\n"
+                "        return JS_EXCEPTION;\n"
+                "    s = js_mallocz(ctx, sizeof(*s));\n"
+            )
+            assert cw_txt.count(cw_new_old) == 1
+            cw_txt = cw_txt.replace(
+                cw_new_old,
+                "    obj = (JS_IsUndefined(new_target) && unlikely(ctx->rt->tjit_rt != NULL)) ? tjit_try_alloc_prom_obj(ctx) : js_create_from_ctor(ctx, new_target, JS_CLASS_PROMISE);\n"
+                "    if (JS_IsException(obj))\n"
+                "        return JS_EXCEPTION;\n"
+                "    s = unlikely(ctx->rt->tjit_rt != NULL) ? tjit_alloc_prom_data(ctx, sizeof(*s)) : js_mallocz(ctx, sizeof(*s));\n",
+                1,
+            )
+            cw_job_old = "    job = js_malloc(ctx, sizeof(*job) + 2 * sizeof(JSValue));\n"
+            assert cw_txt.count(cw_job_old) == 1
+            cw_txt = cw_txt.replace(
+                cw_job_old,
+                "    job = unlikely(ctx->rt->tjit_rt != NULL) ? tjit_alloc_job2(ctx) : js_malloc(ctx, sizeof(*job) + 2 * sizeof(JSValue));\n",
+                1,
+            )
+            cw_pstd_old = "static inline bool js_ready_gen_promise_ctor_std(JSContext *ctx)\n{\n"
+            if cw_txt.count(cw_pstd_old) == 1:
+                cw_txt = cw_txt.replace(
+                    cw_pstd_old,
+                    cw_pstd_old
+                    + "    if (unlikely(ctx->rt->tjit_rt != NULL)) return tjit_promise_proto_std_fast(ctx, ctx->rt->tjit_rt) != 0;\n",
+                    1,
+                )
+            cw_hdr.write_text(cw_txt)
+            cw_rec_p = output / "C-WORKERS.json"
+            if cw_rec_p.is_file():
+                cw_rec = json.loads(cw_rec_p.read_text())
+                cw_rec["worker_sha256"] = hashlib.sha256(cw_txt.encode()).hexdigest()
+                cw_rec_p.write_text(json.dumps(cw_rec, indent=2) + "\n")
+        js_hdr = output / "quickjs-linux-json.h"
+        if js_hdr.is_file():
+            sys.path.insert(0, str(source / "tools/common/backports"))
+            from json_patch import patch_elf_json_tjit_dispatch
+
+            patch_elf_json_tjit_dispatch(
+                js_hdr,
+                receipt_path=output / "JSON-WORKERS.json",
+                strict=True,
+            )
     generated = output / "quickjs-linux-foundation.c"
     generated.write_text(text)
     from layout_input import find_compile_commands
@@ -383,6 +508,81 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             from comparisons import finish_slow as finish_comparison_slow
 
             finish_comparison_slow(output)
+        if "JSRuntime.tjit_rt" in layout["offsets"]:
+            osr_disp_old = (
+                "dispatch:\n"
+                "#ifdef QJS_DEBUGGER\n"
+                "    if (unlikely(dbg_saved_sf != NULL && sf == dbg_saved_sf && sf->cur_pc == dbg_set_pc))\n"
+                "        sf->cur_pc=dbg_saved_pc;\n"
+                "#endif\n"
+                "    goto slow_step_done;\n"
+                "execute_opcode:\n"
+            )
+            osr_disp_new = (
+                "    if (unlikely(rt->tjit_rt != NULL) && !b->tjit_code && b->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(rt))\n"
+                "        b->tjit_hotness++;\n"
+                "    opcode = -1;\n"
+                "dispatch:\n"
+                "#ifdef QJS_DEBUGGER\n"
+                "    if (unlikely(dbg_saved_sf != NULL && sf == dbg_saved_sf && sf->cur_pc == dbg_set_pc))\n"
+                "        sf->cur_pc=dbg_saved_pc;\n"
+                "#endif\n"
+                "    if (unlikely(rt->tjit_rt != NULL) && unlikely(opcode == OP_goto || opcode == OP_goto8 || opcode == OP_goto16 || opcode == OP_if_true || opcode == OP_if_true8 || opcode == OP_if_false || opcode == OP_if_false8) && sp == stack_buf && FRAME_ROOT(frame) != 3 && b->func_kind == JS_FUNC_NORMAL\n"
+                "#ifdef QJS_DEBUGGER\n"
+                "        && likely(dbg_saved_sf == NULL)\n"
+                "#endif\n"
+                "    ) {\n"
+                "        int _osr_rc = tjit_try_osr(ctx, b, sf, var_buf, arg_buf, stack_buf, &sp, &pc,\n"
+                "            JS_VALUE_GET_OBJ(sf->cur_func)->u.func.var_refs, this_obj, sf->cur_func,\n"
+                "            JS_UNDEFINED, sf->arg_count, (JSValueConst *)arg_buf, &ret_val);\n"
+                "        if (_osr_rc == 1) goto return_frame;\n"
+                "        if (_osr_rc == 2) goto exception;\n"
+                "    }\n"
+                "    goto slow_step_done;\n"
+                "execute_opcode:\n"
+            )
+            slow_callee_old = "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode)))) {"
+            slow_callee_new = (
+                "              FRAME_SUPPORTED(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode) &&\n"
+                "              !(unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(JS_VALUE_GET_OBJ(callee)->u.func.function_bytecode))))) {"
+            )
+            for slow_fn in ("quickjs-interpreter-slow.h", "quickjs-linux-construct.h"):
+                sp_path = output / slow_fn
+                if sp_path.is_file():
+                    stxt = sp_path.read_text()
+                    assert stxt.count(osr_disp_old) == 1, f"Missing dispatch anchor in {slow_fn}"
+                    assert "incoming_copy, opcode, i," in stxt, f"Missing opcode decl in {slow_fn}"
+                    stxt = stxt.replace(
+                        "incoming_copy, opcode, i,", "incoming_copy, opcode = -1, i,"
+                    )
+                    if slow_callee_old in stxt:
+                        stxt = stxt.replace(slow_callee_old, slow_callee_new, 1)
+                    sp_path.write_text(stxt.replace(osr_disp_old, osr_disp_new, 1))
+            slow_h_sha = sha(output / "quickjs-interpreter-slow.h")
+            cons_h_sha = (
+                sha(output / "quickjs-linux-construct.h")
+                if (output / "quickjs-linux-construct.h").is_file()
+                else ""
+            )
+            for jname, kmap in (
+                ("ARGUMENTS.json", {"slow_sha256": slow_h_sha}),
+                ("COMPARISONS.json", {"slow_sha256": slow_h_sha}),
+                ("INDEXED.json", {"slow_sha256": cons_h_sha, "base_slow_sha256": slow_h_sha}),
+                ("ITERATORS.json", {"generated_sha256": cons_h_sha}),
+                ("VARARGS.json", {"slow_sha256": cons_h_sha}),
+                ("LITERALS.json", {"slow_sha256": cons_h_sha}),
+                (
+                    "CONSTRUCT.json",
+                    {"generated_sha256": cons_h_sha, "base_slow_after_sha256": slow_h_sha},
+                ),
+            ):
+                jp = output / jname
+                if jp.is_file():
+                    jd = json.loads(jp.read_text())
+                    for kk, vv in kmap.items():
+                        if kk in jd and vv:
+                            jd[kk] = vv
+                    jp.write_text(json.dumps(jd, indent=2) + "\n")
         preprocessed = output / "core-with-frame.i"
         run(
             "preprocess",
@@ -565,8 +765,21 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
         if vm.get("native_literals"):
             if not sysv:
                 raise ValueError("Literal physical entry requires the actual SysV VM")
+            vm_osr_prime = (
+                (
+                    "if (unlikely(state->rt->tjit_rt != NULL) && !state->rt->interrupt_handler && "
+                    "state->frame && !state->frame->bytecode->tjit_code && "
+                    "state->frame->bytecode->tjit_hotness != UINT32_MAX && "
+                    "state->frame->bytecode->realm->interrupt_counter > 1531) "
+                    "state->frame->bytecode->realm->interrupt_counter = 1531; "
+                )
+                if "JSRuntime.tjit_rt" in layout["offsets"]
+                else ""
+            )
             bridges += [
-                "int JS_LinuxLiteralRunVM(JSFrameRegisterState *state) { return "
+                "int JS_LinuxLiteralRunVM(JSFrameRegisterState *state) { "
+                + vm_osr_prime
+                + "return "
                 + vm["private_entry"]
                 + "(state); }",
                 "int JS_FrameInterp(JSFrameRegisterState *state) { return JS_LinuxLiteralEnter(state); }",

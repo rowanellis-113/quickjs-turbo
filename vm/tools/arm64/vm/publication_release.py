@@ -4,7 +4,7 @@ import re
 from arm64.vm.specialize import _replace_exact
 
 
-def _unify_publication_release(text, output, op_ids):
+def _unify_publication_release(text, output, op_ids, has_property_ic=True):
     # 1. Proxy x25 == dirty guard (sp-independent)
     proxies_path = output / "interpreter-aarch64-publication-proxies.inc"
     proxies_text = proxies_path.read_text()
@@ -1108,6 +1108,8 @@ def _unify_publication_release(text, output, op_ids):
             cond_true = (
                 "QJS_AARCH64_VM_INSTRUMENT" not in st or "!defined(QJS_AARCH64_VM_INSTRUMENT)" in st
             )
+            if not has_property_ic and "ARM_HAS_PROPERTY_IC" in st:
+                cond_true = False
             stack.append(("other", cond_true))
         elif st == "#else":
             kind, cur = stack[-1]
@@ -1182,7 +1184,10 @@ def _unify_publication_release(text, output, op_ids):
             elif s == "#ifndef QJS_AARCH64_VM_INSTRUMENT":
                 stk.append(True)
             elif s.startswith("#if ") or s.startswith("#ifdef ") or s.startswith("#ifndef "):
-                stk.append("QJS_AARCH64_VM_INSTRUMENT" not in s)
+                stk.append(
+                    ("QJS_AARCH64_VM_INSTRUMENT" not in s)
+                    and (has_property_ic or "ARM_HAS_PROPERTY_IC" not in s)
+                )
             elif s == "#else":
                 stk[-1] = not stk[-1]
             elif s == "#endif":

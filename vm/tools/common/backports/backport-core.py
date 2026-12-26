@@ -47,6 +47,7 @@ parser.add_argument("--portable-regexp", action="store_true")
 parser.add_argument("--external-compiler-plan", action="store_true")
 parser.add_argument("--debugger", action="store_true")
 parser.add_argument("--realm-isolation", action="store_true")
+parser.add_argument("--baseline-jit", action="store_true")
 parser.add_argument("--generate-only", action="store_true")
 args, command = parser.parse_known_args()
 if command and command[0] == "--":
@@ -615,10 +616,10 @@ abuf_transfer_new = (
     "    if (qjs_array_buffer_is_alias(abuf)) { if (new_len != old_len || magic == JS_ARRAY_BUFFER_TRANSFER_TO_IMMUTABLE) { ret = js_array_buffer_constructor2(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER); if (JS_IsException(ret)) return ret; if (bs && old_len > 0) { JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER); memcpy(dest->data, bs, (size_t)(new_len < old_len ? new_len : old_len)); } JS_DetachArrayBuffer(ctx, this_val); } else { ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, bs, realloc_func, opaque, false); if (JS_IsException(ret)) return ret; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL; js_array_buffer_update_typed_arrays(abuf); } goto fini; }\n"
     "    if (new_len != old_len) {\n"
     '        if (!realloc_func) return JS_ThrowTypeError(ctx, "array buffer is not resizable"); if (new_len > INT32_MAX) return JS_ThrowRangeError(ctx, "invalid array buffer length");\n'
-    "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, bs, realloc_func, opaque, false);\n"
+    "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len, JS_CLASS_ARRAY_BUFFER, (uint8_t *)1, realloc_func, NULL, false);\n"
     "        if (JS_IsException(ret))\n"
     "            return ret;\n"
-    "        new_bs = realloc_func(ctx->rt, opaque, bs, new_len);\n"
+    "        abuf->in_realloc = 1; new_bs = realloc_func(ctx->rt, opaque, bs, new_len); abuf->in_realloc = 0;\n"
     "        if (!new_bs) {\n"
     "            JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER);\n"
     "            dest->data = NULL; dest->byte_length = 0; dest->detached = true; dest->realloc_func = NULL; dest->opaque = NULL;\n"
@@ -629,7 +630,7 @@ abuf_transfer_new = (
     "        if (new_len > old_len)\n"
     "            memset(bs + old_len, 0, new_len - old_len);\n"
     "        { JSArrayBuffer *dest = JS_GetOpaque(ret, JS_CLASS_ARRAY_BUFFER);\n"
-    "          dest->data = bs; }\n"
+    "          dest->data = bs; dest->opaque = opaque; }\n"
     "    } else {\n"
     "        ret = js_array_buffer_constructor3(ctx, JS_UNDEFINED, new_len, pmax_len,\n"
     "                                           JS_CLASS_ARRAY_BUFFER, bs,\n"
@@ -643,6 +644,111 @@ assert abuf_transfer_old.count("\n") == abuf_transfer_new.count("\n")
 if patched.count(abuf_transfer_old) != 1:
     raise ValueError("array buffer transfer anchor changed")
 patched = patched.replace(abuf_transfer_old, abuf_transfer_new, 1)
+
+# Non-reentrant external ArrayBuffer callback lock & pre-callback TypedArray view invalidation
+# (applies across all backends including PORTABLE and WASM32_TURBO).
+for _ab_old, _ab_new, _ab_label in (
+    (
+        "    uint8_t shared; /* if shared, the array buffer cannot be detached */",
+        "    uint8_t shared; uint8_t in_realloc; /* non-reentrant callback lock */",
+        "JSArrayBuffer in_realloc field",
+    ),
+    (
+        "    abuf->shared = (class_id == JS_CLASS_SHARED_ARRAY_BUFFER);",
+        "    abuf->shared = (class_id == JS_CLASS_SHARED_ARRAY_BUFFER); abuf->in_realloc = 0;",
+        "JSArrayBuffer in_realloc init",
+    ),
+    (
+        "        if (abuf->shared && rt->sab_funcs.sab_free) {\n"
+        "            rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
+        "        } else {\n"
+        "            if (abuf->realloc_func)\n"
+        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        }",
+        "        { uint8_t _sh = abuf->shared, *_dt = abuf->data; JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func; void *_op = abuf->opaque;\n"
+        "          p->u.array_buffer = NULL; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL;\n"
+        "          if (_sh && rt->sab_funcs.sab_free) rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, _dt);\n"
+        "          else if (_rf) { abuf->in_realloc = 1; _rf(rt, _op, _dt, 0); abuf->in_realloc = 0; }\n"
+        "          (void)0;\n"
+        "        }",
+        "js_array_buffer_finalizer non-reentrant free",
+    ),
+    (
+        "    if (!abuf || abuf->detached)\n"
+        "        return;\n"
+        "    if (abuf->realloc_func) {\n"
+        "        abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, 0);\n"
+        "        /* The backing data has been released. Do not release it again when\n"
+        "           the detached ArrayBuffer object is later finalized. */\n"
+        "        abuf->realloc_func = NULL;\n"
+        "        abuf->opaque = NULL;\n"
+        "    }\n"
+        "    abuf->data = NULL;\n"
+        "    abuf->byte_length = 0;\n"
+        "    abuf->detached = true;\n\n"
+        "    list_for_each(el, &abuf->array_list) {\n"
+        "        JSTypedArray *ta;\n"
+        "        JSObject *p;\n\n"
+        "        ta = list_entry(el, JSTypedArray, link);\n"
+        "        p = ta->obj;\n"
+        "        /* Note: the typed array length and offset fields are not modified */\n"
+        "        if (p->class_id != JS_CLASS_DATAVIEW) {\n"
+        "            p->u.array.count = 0;\n"
+        "            p->u.array.u.ptr = NULL;\n"
+        "        }\n"
+        "    }",
+        "    if (!abuf || abuf->detached || abuf->in_realloc)\n"
+        "        return;\n"
+        "    { JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func;\n"
+        "      void *_op = abuf->opaque;\n"
+        "      uint8_t *_dt = abuf->data;\n"
+        "      abuf->realloc_func = NULL;\n"
+        "      abuf->opaque = NULL;\n"
+        "      abuf->data = NULL;\n"
+        "      abuf->byte_length = 0;\n"
+        "      abuf->detached = true;\n"
+        "      list_for_each(el, &abuf->array_list) {\n"
+        "          JSTypedArray *ta = list_entry(el, JSTypedArray, link);\n"
+        "          JSObject *p = ta->obj;\n"
+        "          if (p->class_id != JS_CLASS_DATAVIEW) {\n"
+        "              p->u.array.count = 0;\n"
+        "              p->u.array.u.ptr = NULL;\n"
+        "          }\n"
+        "      }\n"
+        "      if (_rf) {\n"
+        "          JSValue _keep = JS_DupValue(ctx, obj);\n"
+        "          abuf->in_realloc = 1;\n"
+        "          _rf(ctx->rt, _op, _dt, 0);\n"
+        "          abuf->in_realloc = 0;\n"
+        "          JS_FreeValue(ctx, _keep);\n"
+        "      } }",
+        "JS_DetachArrayBuffer non-reentrant pre-invalidation",
+    ),
+    (
+        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data,\n"
+        "                                  max_int(len, 1));\n"
+        "        if (!data)\n"
+        "            return JS_ThrowOutOfMemory(ctx);",
+        '        if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer resize is not reentrant");\n'
+        "        abuf->in_realloc = 1; data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1)); abuf->in_realloc = 0;\n"
+        "        if (!data)\n"
+        "            return JS_ThrowOutOfMemory(ctx);",
+        "js_array_buffer_resize non-reentrant lock",
+    ),
+    (
+        "    if (abuf->detached)\n"
+        "        return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);\n"
+        "    pmax_len = NULL;",
+        "    if (abuf->detached) return JS_ThrowTypeErrorDetachedArrayBuffer(ctx);\n"
+        '    if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer transfer is not reentrant");\n'
+        "    pmax_len = NULL;",
+        "js_array_buffer_transfer non-reentrant lock",
+    ),
+):
+    assert _ab_old.count("\n") == _ab_new.count("\n"), _ab_label
+    if patched.count(_ab_old) != 1:
+        raise ValueError(f"{_ab_label} anchor changed (count={patched.count(_ab_old)})")
+    patched = patched.replace(_ab_old, _ab_new, 1)
 fixes.append(
     dict(
         mechanism="Atomically OOM-safe and external/aliased-safe ArrayBuffer.prototype.transfer",
@@ -1729,6 +1835,57 @@ if patched.count(atom_null_old) != 1:
     raise ValueError("__JS_NewAtom JS_ATOM_NULL sentinel anchor changed")
 patched = patched.replace(atom_null_old, atom_null_new, 1)
 
+atom_slice_old = (
+    "    if (str) {\n"
+    "        if (str->atom_type == 0) {\n"
+    "            p = str;\n"
+    "            p->atom_type = atom_type;\n"
+    "        } else {\n"
+    "            p = js_malloc_rt(rt, sizeof(JSString) +\n"
+    "                             (str->len << str->is_wide_char) +\n"
+    "                             1 - str->is_wide_char);\n"
+    "            if (unlikely(!p))\n"
+    "                goto fail;\n"
+    "            JS_REF_COUNT(p) = 1;\n"
+    "            p->is_wide_char = str->is_wide_char;\n"
+    "            p->len = str->len;\n"
+    "            p->kind = JS_STRING_KIND_NORMAL;\n"
+    "#ifdef ENABLE_DUMPS // JS_DUMP_LEAKS\n"
+    "            list_add_tail(&p->link, &rt->string_list);\n"
+    "#endif\n"
+    "            memcpy(str8(p), str8(str), (str->len << str->is_wide_char) +\n"
+    "                   1 - str->is_wide_char);\n"
+    "            js_free_string(rt, str);\n"
+    "        }"
+)
+atom_slice_new = (
+    "    if (str) {\n"
+    "        if (str->atom_type == 0 && str->kind == JS_STRING_KIND_NORMAL) {\n"
+    "            p = str;\n"
+    "            p->atom_type = atom_type;\n"
+    "        } else {\n"
+    "            p = js_malloc_rt(rt, sizeof(JSString) +\n"
+    "                             (str->len << str->is_wide_char) +\n"
+    "                             1 - str->is_wide_char);\n"
+    "            if (unlikely(!p))\n"
+    "                goto fail;\n"
+    "            JS_REF_COUNT(p) = 1;\n"
+    "            p->is_wide_char = str->is_wide_char;\n"
+    "            p->len = str->len;\n"
+    "            p->kind = JS_STRING_KIND_NORMAL;\n"
+    "#ifdef ENABLE_DUMPS // JS_DUMP_LEAKS\n"
+    "            list_add_tail(&p->link, &rt->string_list);\n"
+    "#endif\n"
+    "            memcpy(str8(p), str8(str), (str->len << str->is_wide_char));\n"
+    "            if (!p->is_wide_char) str8(p)[p->len] = '\\0';\n"
+    "            js_free_string(rt, str);\n"
+    "        }"
+)
+assert atom_slice_old.count("\n") == atom_slice_new.count("\n")
+if patched.count(atom_slice_old) != 1:
+    raise ValueError("__JS_NewAtom JS_STRING_KIND_SLICE guard anchor changed")
+patched = patched.replace(atom_slice_old, atom_slice_new, 1)
+
 if not args.portable_regexp:
     read_mod_replacements = [
         (
@@ -2671,14 +2828,14 @@ win_tz_old = (
     "    return (int)t.Bias;"
 )
 win_tz_new = (
-    "    DWORD r; TIME_ZONE_INFORMATION t; uint64_t qjs_nt = GetTickCount64();\n"
+    "    DWORD r; TIME_ZONE_INFORMATION t; uint64_t qjs_nt = GetTickCount64(); typedef struct { uint64_t t; int b; uint8_t ok; } qjs_wtz_t_;\n"
     "#ifdef _MSC_VER\n"
-    "    static __declspec(thread) uint64_t qjs_wtz_t; static __declspec(thread) int qjs_wtz_b; static __declspec(thread) uint8_t qjs_wtz_ok;\n"
+    "    static __declspec(thread) qjs_wtz_t_ qjs_wtz_c; qjs_wtz_t_ *qjs_wtz = &qjs_wtz_c;\n"
     "#else\n"
-    "    static _Thread_local uint64_t qjs_wtz_t; static _Thread_local int qjs_wtz_b; static _Thread_local uint8_t qjs_wtz_ok;\n"
+    "    static _Thread_local qjs_wtz_t_ qjs_wtz_c; qjs_wtz_t_ *qjs_wtz = &qjs_wtz_c;\n"
     "#endif\n"
-    "    if (likely(qjs_wtz_ok && qjs_nt == qjs_wtz_t)) return qjs_wtz_b;\n"
-    "    r = GetTimeZoneInformation(&t); qjs_wtz_b = (r == TIME_ZONE_ID_INVALID) ? 0 : (r == TIME_ZONE_ID_DAYLIGHT ? (int)(t.Bias + t.DaylightBias) : (int)t.Bias); qjs_wtz_t = qjs_nt; qjs_wtz_ok = 1; return qjs_wtz_b;"
+    "    if (likely(qjs_wtz->ok && qjs_nt == qjs_wtz->t)) return qjs_wtz->b;\n"
+    "    r = GetTimeZoneInformation(&t); qjs_wtz->b = (r == TIME_ZONE_ID_INVALID) ? 0 : (r == TIME_ZONE_ID_DAYLIGHT ? (int)(t.Bias + t.DaylightBias) : (int)t.Bias); qjs_wtz->t = qjs_nt; qjs_wtz->ok = 1; return qjs_wtz->b;"
 )
 if patched.count(win_tz_old) != 1:
     raise ValueError("Win32 getTimezoneOffset anchor changed")
@@ -2971,7 +3128,7 @@ _lazy_hooks = [
     ),
     (
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
-        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count, int *pjs_func_size); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
+        "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count, int *pjs_func_size); static __maybe_unused bool qjs_qbc_can_write_lazy_obj(JSValueConst obj); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
         "lazy forward declarations",
     ),
     (
@@ -2996,6 +3153,227 @@ for _lo, _ln, _ld in _lazy_hooks:
         raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
     patched = patched.replace(_lo, _ln, 1)
 
+# Pure-C fast fmod and 2-bucket inline JSMapState + embedded JSWeakRefRecord with O(1) weak_pprev
+# (0 net line delta, shared across all backends including WIN_X86_64, WASM32_*, and PORTABLE).
+_pure_c_fast_hooks = [
+    (
+        "#define MALLOC_OVERHEAD  8\n#endif\n\n#if defined(__NEWLIB__)",
+        "#define MALLOC_OVERHEAD  8\n#endif\n"
+        "static inline double qjs_fast_fmod(double d1, double d2) { double ad2 = fabs(d2); if (likely(ad2 > 0.0 && ad2 < 4503599627370496.0 && d1 > -4503599627370496.0 && d1 < 4503599627370496.0)) { int64_t i1 = (int64_t)d1, i2 = (int64_t)ad2; if (likely((double)i1 == d1 && (double)i2 == ad2)) { int64_t r = i1 % i2; return (r == 0 && signbit(d1)) ? -0.0 : (double)r; } if (fabs(d1) < ad2) return d1; if (ad2 == 1.0) { double r = d1 - trunc(d1); return (r == 0.0 && signbit(d1)) ? -0.0 : r; } } return fmod(d1, d2); }\n"
+        "#if defined(__NEWLIB__)",
+        "qjs_fast_fmod helper definition",
+    ),
+    (
+        "                sp[-2] = js_number(fmod(v1, v2));",
+        "                sp[-2] = js_number(qjs_fast_fmod((double)v1, (double)v2));",
+        "OP_mod int-fallback qjs_fast_fmod",
+    ),
+    (
+        "            dr = fmod(d1, d2);",
+        "            dr = qjs_fast_fmod(d1, d2);",
+        "OP_mod double qjs_fast_fmod",
+    ),
+    (
+        "    mn = fmod(m, 12);",
+        "    mn = qjs_fast_fmod(m, 12.0);",
+        "Date MakeDay qjs_fast_fmod",
+    ),
+    (
+        "    JSValue key;\n    JSValue value;\n} JSMapRecord;",
+        "    JSValue key;\n"
+        "    JSValue value; JSWeakRefRecord weak_rec; struct JSWeakRefRecord **weak_pprev;\n"
+        "} JSMapRecord;",
+        "JSMapRecord embedded weak_rec",
+    ),
+    (
+        "    uint32_t record_count_threshold; /* count at which a hash table\n"
+        "                                        resize is needed */\n"
+        "} JSMapState;",
+        "    uint32_t record_count_threshold;\n"
+        "    struct list_head inline_buckets[2];\n"
+        "} JSMapState;",
+        "JSMapState inline_buckets[2]",
+    ),
+    (
+        "    s->hash_size = 1;\n"
+        "    s->hash_table = js_malloc(ctx, sizeof(s->hash_table[0]) * s->hash_size);\n"
+        "    if (!s->hash_table)\n"
+        "        goto fail;\n"
+        "    init_list_head(&s->hash_table[0]);\n"
+        "    s->record_count_threshold = 4;",
+        "    s->hash_size = 2;\n"
+        "    s->hash_table = s->inline_buckets;\n"
+        "    init_list_head(&s->inline_buckets[0]);\n"
+        "    init_list_head(&s->inline_buckets[1]);\n"
+        "    /* inline 2-bucket fast init */\n"
+        "    s->record_count_threshold = 4;",
+        "js_map_constructor inline 2-bucket init",
+    ),
+    (
+        "    new_hash_size = (s->hash_size == 1) ? 8 : (s->hash_size * 2);\n\n\n\n"
+        "    new_hash_table = js_realloc(ctx, s->hash_table,\n"
+        "                                sizeof(new_hash_table[0]) * new_hash_size);",
+        "    if (s->hash_table == s->inline_buckets) {\n"
+        "        new_hash_size = 8;\n"
+        "        new_hash_table = js_malloc(ctx, sizeof(new_hash_table[0]) * new_hash_size);\n"
+        "    } else {\n"
+        "        new_hash_size = (s->hash_size == 1) ? 8 : (s->hash_size * 2);\n"
+        "        new_hash_table = js_realloc(ctx, s->hash_table, sizeof(new_hash_table[0]) * new_hash_size); }",
+        "map_hash_resize inline_buckets promotion",
+    ),
+    (
+        "        JSWeakRefRecord *wr = js_malloc(ctx, sizeof(*wr));\n"
+        "        if (unlikely(!wr)) { js_free(ctx, mr); return NULL; }\n"
+        "        wr->kind = JS_WEAK_REF_KIND_MAP; wr->u.map_record = mr; insert_weakref_record(key, wr); mr->key = unsafe_unconst(key);",
+        "        JSWeakRefRecord *wr = &mr->weak_rec;\n"
+        "        /* embedded weak_rec: zero malloc */\n"
+        "        wr->kind = JS_WEAK_REF_KIND_MAP; wr->u.map_record = mr; insert_weakref_record(key, wr); mr->key = unsafe_unconst(key);",
+        "map_add_record_hashed embedded weak_rec",
+    ),
+    (
+        "static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr)\n"
+        "{\n"
+        "    JSWeakRefRecord **pwr, *wr;\n"
+        "\n"
+        "    pwr = get_first_weak_ref(mr->key);\n"
+        "    for(;;) {\n"
+        "        wr = *pwr;\n"
+        "        assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_MAP && wr->u.map_record == mr)\n"
+        "            break;\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;\n"
+        "    js_free_rt(rt, wr);\n"
+        "}",
+        "static void delete_map_weak_ref(JSRuntime *rt, JSMapRecord *mr)\n"
+        "{\n"
+        "    (void)rt; JSWeakRefRecord *wr = &mr->weak_rec, *next = wr->next_weak_ref, **pwr = mr->weak_pprev;\n"
+        "    if (likely(pwr && *pwr == wr)) {\n"
+        "        *pwr = next; if (next && next->kind == JS_WEAK_REF_KIND_MAP) next->u.map_record->weak_pprev = pwr; return;\n"
+        "    }\n"
+        "    pwr = get_first_weak_ref(mr->key); bool owned = true;\n"
+        "    for(;;) {\n"
+        "        JSWeakRefRecord *cur = *pwr; assert(cur != NULL);\n"
+        "        if (cur == wr) break;\n"
+        "        owned = ((unsigned)cur->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
+        "        pwr = &cur->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = next; if (next && next->kind == JS_WEAK_REF_KIND_MAP) next->u.map_record->weak_pprev = owned ? pwr : NULL;\n"
+        "}",
+        "delete_map_weak_ref O(1) weak_pprev",
+    ),
+    (
+        "        js_free_rt(rt, s->hash_table);\n        js_free_rt(rt, s);",
+        "        if (s->hash_table != s->inline_buckets) js_free_rt(rt, s->hash_table);\n"
+        "        js_free_rt(rt, s);",
+        "js_map_finalizer inline_buckets guard",
+    ),
+    (
+        "    pwr = get_first_weak_ref(wrd->target);\n"
+        "    for(;;) {\n"
+        "        wr = *pwr;\n"
+        "        assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_WEAK_REF && wr->u.weak_ref_data == wrd)\n"
+        "            break;\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;",
+        "    pwr = get_first_weak_ref(wrd->target); bool owned = true;\n"
+        "    for(;;) {\n"
+        "        wr = *pwr; assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_WEAK_REF && wr->u.weak_ref_data == wrd) break;\n"
+        "        owned = ((unsigned)wr->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;\n"
+        "    if (wr->next_weak_ref && wr->next_weak_ref->kind == JS_WEAK_REF_KIND_MAP) wr->next_weak_ref->u.map_record->weak_pprev = owned ? pwr : NULL;",
+        "WeakRef unlink weak_pprev sync",
+    ),
+    (
+        "    pwr = get_first_weak_ref(fre->target);\n"
+        "    for(;;) {\n"
+        "        wr = *pwr;\n"
+        "        assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY && wr->u.fin_rec_entry == fre)\n"
+        "            break;\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;",
+        "    pwr = get_first_weak_ref(fre->target); bool owned = true;\n"
+        "    for(;;) {\n"
+        "        wr = *pwr; assert(wr != NULL);\n"
+        "        if (wr->kind == JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY && wr->u.fin_rec_entry == fre) break;\n"
+        "        owned = ((unsigned)wr->kind <= (unsigned)JS_WEAK_REF_KIND_FINALIZATION_REGISTRY_ENTRY);\n"
+        "        pwr = &wr->next_weak_ref;\n"
+        "    }\n"
+        "    *pwr = wr->next_weak_ref;\n"
+        "    if (wr->next_weak_ref && wr->next_weak_ref->kind == JS_WEAK_REF_KIND_MAP) wr->next_weak_ref->u.map_record->weak_pprev = owned ? pwr : NULL;",
+        "FinalizationRegistry unlink weak_pprev sync",
+    ),
+    (
+        "    for(wr = *first_weak_ref; wr != NULL; wr = wr_next) {\n"
+        "        wr_next = wr->next_weak_ref;\n"
+        "        switch(wr->kind) {",
+        "    for(wr = *first_weak_ref; wr != NULL; wr = wr_next) {\n"
+        "        JSWeakRefKindEnum wr_kind = wr->kind; wr_next = wr->next_weak_ref;\n"
+        "        switch(wr_kind) {",
+        "free_weak_refs save wr_kind",
+    ),
+    (
+        "        default:\n"
+        "            abort();\n"
+        "        }\n"
+        "        js_free_rt(rt, wr);\n"
+        "    }\n"
+        "\n"
+        "    *first_weak_ref = NULL; /* fail safe */",
+        "        default:\n"
+        "            abort();\n"
+        "        }\n"
+        "        if (wr_kind != JS_WEAK_REF_KIND_MAP) js_free_rt(rt, wr);\n"
+        "    }\n"
+        "\n"
+        "    *first_weak_ref = NULL; /* fail safe */",
+        "free_weak_refs skip embedded map weak_rec free",
+    ),
+    (
+        "static void insert_weakref_record(JSValueConst target,\n"
+        "                                  struct JSWeakRefRecord *wr)\n"
+        "{\n"
+        "    JSWeakRefRecord **pwr = get_first_weak_ref(target);\n"
+        "    /* Add the weak reference */\n"
+        "    wr->next_weak_ref = *pwr;\n"
+        "    *pwr = wr;\n"
+        "}",
+        "static void insert_weakref_record(JSValueConst target,\n"
+        "                                  struct JSWeakRefRecord *wr)\n"
+        "{\n"
+        "    JSWeakRefRecord **pwr = get_first_weak_ref(target), *first = *pwr; wr->next_weak_ref = first;\n"
+        "    if (wr->kind == JS_WEAK_REF_KIND_MAP) wr->u.map_record->weak_pprev = pwr;\n"
+        "    if (first && first->kind == JS_WEAK_REF_KIND_MAP) first->u.map_record->weak_pprev = &wr->next_weak_ref;\n"
+        "    *pwr = wr;\n"
+        "}",
+        "insert_weakref_record weak_pprev init",
+    ),
+]
+for _po, _pn, _pd in _pure_c_fast_hooks:
+    assert _po.count("\n") == _pn.count("\n"), _pd
+    if patched.count(_po) != 1:
+        raise ValueError(f"expected 1 {_pd} site, got {patched.count(_po)}")
+    patched = patched.replace(_po, _pn, 1)
+
+if args.baseline_jit:
+    from baseline_jit import core_overlay as baseline_jit_overlay
+
+    patched = baseline_jit_overlay(patched)
+    fixes.append(
+        dict(
+            mechanism="Optional Linux 64-bit Baseline JIT (TJIT)",
+            source="src/common/jit/tjit.inc",
+        )
+    )
+
 if args.debugger:
     from debugger import core_overlay as debugger_overlay
 
@@ -3010,6 +3388,11 @@ if args.debugger:
             ],
         )
     )
+
+if args.baseline_jit:
+    from baseline_jit import post_debugger_overlay as baseline_jit_post_debugger
+
+    patched = baseline_jit_post_debugger(patched)
 
 # Fix js_array_find double-free when js_poll_interrupts fires on a subsequent iteration.
 _af_old = """        JS_FreeValue(ctx, val);
@@ -3229,7 +3612,7 @@ if not args.portable_regexp:
         ),
         (
             "    memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
-            "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) == (JS_WRITE_OBJ_BYTECODE | (1 << 16)) && JS_VALUE_GET_TAG(obj) == JS_TAG_FUNCTION_BYTECODE)) { if (psab_tab) { psab_tab->tab = NULL; psab_tab->len = 0; } return qjs_qbc_write_lazy(ctx, psize, obj, flags & ~(1 << 16)); } memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
+            "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) == (JS_WRITE_OBJ_BYTECODE | (1 << 16)) && qjs_qbc_can_write_lazy_obj(obj))) { if (psab_tab) { psab_tab->tab = NULL; psab_tab->len = 0; } return qjs_qbc_write_lazy(ctx, psize, obj, flags & ~(1 << 16)); } memset(s, 0, sizeof(*s));\n    s->ctx = ctx;\n    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);",
             "JS_WriteObject2 QBC v2 hook",
         ),
         (
@@ -3290,12 +3673,15 @@ receipt = dict(
     hybrid_gc=args.hybrid_gc,
     debugger=args.debugger,
     realm_isolation=args.realm_isolation,
+    baseline_jit=args.baseline_jit,
 )
 (output / "BACKPORTS.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 if args.generate_only:
     from file_loader import compiler_input
+    from qjsc_cli import compiler_input as qjsc_compiler_input
 
     compiler_input(root, args.build_root, debugger=args.debugger)
+    qjsc_compiler_input(root, args.build_root)
     if args.debugger:
         from qjs_cli import compiler_input as cli_compiler_input
 

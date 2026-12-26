@@ -7,51 +7,20 @@
  * 4. F1.4: JS_CopyDataProperties ordinary-object shape fast path (Object.assign / {...spread})
  */
 
-#ifndef QJS_CORE_FAST_TLS_VAR
-#ifdef QJS_FAST_TLS_VAR
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes) QJS_FAST_TLS_VAR(type, name, bytes)
-#elif defined(_MSC_VER)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static __declspec(thread) type name;                                                           \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__wasi__) && !defined(_REENTRANT)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static type name;                                                                              \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static _Thread_local type name;                                                                \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#else
-#define QJS_CORE_FAST_TLS_VAR(type, name, bytes)                                                   \
-    static type name;                                                                              \
-    static inline type *name##_tls_ptr(void)                                                       \
-    {                                                                                              \
-        return &name;                                                                              \
-    }
-#endif
-#endif
+#include "src/common/internal/fast-tls.h"
 
 #ifdef QJS_PROPERTY_IC
-typedef struct QjsForInProtoCache {
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsForInProtoCache {
     uint64_t epoch;
     uint64_t mega_epoch;
     JSObject *proto;
     JSShape *sh;
 } QjsForInProtoCache;
 
-QJS_CORE_FAST_TLS_VAR(QjsForInProtoCache, qjs_for_in_proto_cache, 48)
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsForInProtoCache, qjs_for_in_proto_cache, 48, FOR_IN_PROTO_CACHE,
+                            "unified TLS for_in_proto_cache layout")
 
-typedef struct QjsArraySliceCache {
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArraySliceCache {
     uint64_t epoch;
     uint64_t mega_epoch;
     JSContext *ctx;
@@ -64,9 +33,10 @@ typedef struct QjsArraySliceCache {
     uint32_t sp_slot;
 } QjsArraySliceCache;
 
-QJS_CORE_FAST_TLS_VAR(QjsArraySliceCache, qjs_array_slice_cache, 80)
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsArraySliceCache, qjs_array_slice_cache, 80, ARRAY_SLICE_CACHE,
+                            "unified TLS array_slice_cache layout")
 
-typedef struct QjsArrayIterCache {
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsArrayIterCache {
     uint64_t epoch;
     uint64_t mega_epoch;
     JSContext *ctx;
@@ -80,7 +50,23 @@ typedef struct QjsArrayIterCache {
     uint32_t next_slot;
 } QjsArrayIterCache;
 
-QJS_CORE_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 80)
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsArrayIterCache, qjs_array_iter_cache, 80, ARRAY_ITER_CACHE,
+                            "unified TLS array_iter_cache layout")
+
+typedef struct QJS_UNIFIED_CACHE_MAY_ALIAS QjsRegExpSymReplaceCache {
+    uint64_t epoch;
+    uint64_t mega_epoch;
+    JSContext *ctx;
+    JSObject *proto;
+    JSShape *proto_shape;
+    JSObject *fn_obj;
+    JSCFunction *fn;
+    uint32_t proto_prop_count;
+    uint32_t slot;
+} QjsRegExpSymReplaceCache;
+
+QJS_UNIFIED_OR_FAST_TLS_VAR(QjsRegExpSymReplaceCache, qjs_regexp_sym_replace_cache, 64,
+                            REGEXP_SYM_REPLACE_CACHE, "unified TLS regexp_sym_replace_cache layout")
 #endif
 
 static inline bool qjs_atom_is_string_key(JSRuntime *rt, JSAtom atom)
@@ -805,6 +791,20 @@ typedef struct {
 
 /* Reentrant-safe single-use decline token so declined JSON.stringify calls invoke
  * qjs_json_stringify_fast at most once across native/wrapper/fallback layers. */
+#ifdef QJS_UNIFIED_TLS_HEADER
+typedef struct QJS_UNIFIED_TLS_MAY_ALIAS {
+    JSContext *ctx;
+    uint64_t tag_bits;
+    const void *ptr;
+} QJSJsonDeclineToken;
+
+QJS_UNIFIED_TLS_ASSERT_SLOT(QJSJsonDeclineToken, 1, JSON_DECLINE_TOK,
+                            "Unified TLS json_decline_tok layout");
+static inline QJSJsonDeclineToken *qjs_json_decline_tok_tls_ptr(void)
+{
+    return QJS_UNIFIED_TLS_SLOT_PTR(JSON_DECLINE_TOK, QJSJsonDeclineToken);
+}
+#else
 typedef struct {
     JSContext *ctx;
     uint64_t tag_bits;
@@ -812,6 +812,7 @@ typedef struct {
 } QJSJsonDeclineToken;
 
 QJS_FAST_TLS_ARRAY(QJSJsonDeclineToken, qjs_json_decline_tok, 1, 24)
+#endif
 
 static inline void qjs_json_decline_set(JSContext *ctx, JSValueConst obj)
 {
@@ -2352,6 +2353,14 @@ static no_inline JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1,
         enum_count++;
     }
 
+#if defined(QJS_TJIT_ARCH_OK)
+    r = tjit_alloc_std_fast_array(ctx, 0, (int32_t)(enum_count < 8u ? 8u : enum_count));
+    if (unlikely(JS_IsException(r)))
+        return JS_EXCEPTION;
+    if (enum_count == 0)
+        return r;
+    ro = JS_VALUE_GET_OBJ(r);
+#else
     r = JS_NewArray(ctx);
     if (unlikely(JS_IsException(r)))
         return JS_EXCEPTION;
@@ -2364,6 +2373,7 @@ static no_inline JSValue qjs_object_keys_fast(JSContext *ctx, JSValueConst obj1,
         return JS_EXCEPTION;
     }
     ro->u.array.count = 0;
+#endif
 
     for (i = 0; i < prop_count; i++) {
         JSAtom atom = prs[i].atom;
@@ -2564,13 +2574,10 @@ static no_inline JSValue qjs_map_new_empty_fast(JSContext *ctx, JSValueConst new
     init_list_head(&s->records);
     s->is_weak = is_weak;
     JS_SetOpaqueInternal(obj, s);
-    s->hash_size = 1;
-    s->hash_table = (struct list_head *)js_malloc(ctx, sizeof(s->hash_table[0]));
-    if (unlikely(!s->hash_table)) {
-        JS_FreeValue(ctx, obj);
-        return JS_EXCEPTION;
-    }
-    init_list_head(&s->hash_table[0]);
+    s->hash_size = 2;
+    s->hash_table = s->inline_buckets;
+    init_list_head(&s->inline_buckets[0]);
+    init_list_head(&s->inline_buckets[1]);
     s->record_count_threshold = 4;
     return obj;
 }
@@ -2703,6 +2710,79 @@ static no_inline JSValue qjs_string_replace_str_fast(JSContext *ctx, JSValueCons
             return JS_MKPTR(JS_TAG_STRING, out);
         }
     }
+#ifdef QJS_PROPERTY_IC
+    else if (!is_replaceAll && argc >= 2 && JS_VALUE_GET_TAG(this_val) == JS_TAG_STRING &&
+             JS_VALUE_GET_TAG(argv[0]) == JS_TAG_OBJECT &&
+             (JS_VALUE_GET_TAG(argv[1]) == JS_TAG_STRING || JS_IsFunction(ctx, argv[1])) &&
+             !ctx->rt->interrupt_handler && !ctx->rt->dump_flags && ctx->interrupt_counter > 1 &&
+             !js_check_stack_overflow(ctx->rt, 4096) &&
+             JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP])) {
+        JSObject *ro = JS_VALUE_GET_OBJ(argv[0]);
+        JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
+        if (likely(ro->class_id == JS_CLASS_REGEXP && !ro->is_exotic && ro->shape->proto == proto &&
+                   ro->shape->prop_count == 1 && !ro->shape->deleted_prop_count &&
+                   get_shape_prop(ro->shape)[0].atom == JS_ATOM_lastIndex && !proto->is_exotic &&
+                   !proto->shape->deleted_prop_count)) {
+            uint64_t epoch = ctx->rt->property_ic_epoch;
+            uint64_t mega_epoch = ctx->rt->property_ic_mega_epoch;
+            JSShape *psh = proto->shape;
+            QjsRegExpSymReplaceCache *c = qjs_regexp_sym_replace_cache_tls_ptr();
+            JSCFunction *fn = NULL;
+            if (likely(epoch && mega_epoch && proto->is_prototype && c->ctx == ctx &&
+                       c->epoch == epoch && c->mega_epoch == mega_epoch && c->proto == proto &&
+                       c->proto_shape == psh && c->proto_prop_count == (uint32_t)psh->prop_count)) {
+                JSValue fv = proto->prop[c->slot].u.value;
+                if (likely(JS_VALUE_GET_TAG(fv) == JS_TAG_OBJECT &&
+                           JS_VALUE_GET_OBJ(fv) == c->fn_obj)) {
+                    fn = c->fn;
+                }
+            }
+            if (unlikely(!fn)) {
+                JSProperty *pr;
+                JSShapeProperty *prs = find_own_property(&pr, proto, JS_ATOM_Symbol_replace);
+                if (prs && (prs->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+                    JS_VALUE_GET_TAG(pr->u.value) == JS_TAG_OBJECT) {
+                    JSObject *fobj = JS_VALUE_GET_OBJ(pr->u.value);
+                    if (fobj->class_id == JS_CLASS_C_FUNCTION &&
+                        fobj->u.cfunc.cproto == JS_CFUNC_generic && fobj->u.cfunc.realm == ctx &&
+                        fobj->u.cfunc.length == 2) {
+                        JSCFunction *cand = fobj->u.cfunc.c_function.generic;
+                        JSCFunction *intr = js_regexp_Symbol_replace;
+                        for (size_t fi = 0; fi < countof(js_regexp_proto_funcs); fi++) {
+                            if (js_regexp_proto_funcs[fi].def_type == JS_DEF_CFUNC &&
+                                strcmp(js_regexp_proto_funcs[fi].name, "[Symbol.replace]") == 0) {
+                                intr = js_regexp_proto_funcs[fi].u.func.cfunc.generic;
+                                break;
+                            }
+                        }
+                        if (cand == js_regexp_Symbol_replace || cand == intr) {
+                            fn = cand;
+                            if (epoch && mega_epoch) {
+                                proto->is_prototype = true;
+                                c->ctx = ctx;
+                                c->epoch = epoch;
+                                c->mega_epoch = mega_epoch;
+                                c->proto = proto;
+                                c->proto_shape = psh;
+                                c->fn_obj = fobj;
+                                c->fn = fn;
+                                c->proto_prop_count = (uint32_t)psh->prop_count;
+                                c->slot = (uint32_t)(pr - proto->prop);
+                            }
+                        }
+                    }
+                }
+            }
+            if (likely(fn != NULL)) {
+                JSValueConst rep_args[2];
+                rep_args[0] = this_val;
+                rep_args[1] = argv[1];
+                --ctx->interrupt_counter;
+                return fn(ctx, argv[0], 2, rep_args);
+            }
+        }
+    }
+#endif
     return JS_UNDEFINED;
 }
 
@@ -3430,7 +3510,54 @@ static uint8_t *qjs_lre_compile_cached(int *plen, char *error_msg, int error_msg
                                        const char *buf, size_t buf_len, int re_flags,
                                        JSContext *ctx)
 {
-#if !defined(__wasi__) && defined(CONFIG_ATOMICS)
+#if defined(__wasi__) && !defined(_REENTRANT) && !defined(__wasm_atomics__)
+    if (likely(buf_len <= 512 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit)) {
+        typedef struct {
+            uint64_t hash;
+            int re_flags;
+            uint16_t pat_len;
+            uint16_t bc_len;
+            uint8_t valid;
+            char pat[512];
+            uint8_t bc[1024];
+        } QjsReCompileSlot;
+        static QjsReCompileSlot cache[16];
+        uint64_t h = 14695981039346656037ULL ^ (uint64_t)(uint32_t)re_flags;
+        for (size_t i = 0; i < buf_len; i++) {
+            h ^= (uint8_t)buf[i];
+            h *= 1099511628211ULL;
+        }
+        QjsReCompileSlot *slot = &cache[h & 15u];
+        if (likely(slot->valid && slot->hash == h && slot->re_flags == re_flags &&
+                   slot->pat_len == (uint16_t)buf_len &&
+                   (buf_len == 0 || memcmp(slot->pat, buf, buf_len) == 0))) {
+            uint16_t copy_len = slot->bc_len;
+            uint8_t *copy = (uint8_t *)js_malloc(ctx, copy_len);
+            if (unlikely(!copy)) {
+                if (error_msg_size > 0) {
+                    snprintf(error_msg, (size_t)error_msg_size, "out of memory");
+                }
+                return NULL;
+            }
+            memcpy(copy, slot->bc, copy_len);
+            *plen = (int)copy_len;
+            return copy;
+        }
+        uint8_t *bc = lre_compile(plen, error_msg, error_msg_size, buf, buf_len, re_flags, ctx);
+        if (likely(bc != NULL && *plen > 0 && *plen <= 1024)) {
+            slot->hash = h;
+            slot->re_flags = re_flags;
+            slot->pat_len = (uint16_t)buf_len;
+            slot->bc_len = (uint16_t)*plen;
+            if (buf_len > 0)
+                memcpy(slot->pat, buf, buf_len);
+            memcpy(slot->bc, bc, (size_t)*plen);
+            slot->valid = 1;
+        }
+        return bc;
+    }
+#elif defined(CONFIG_ATOMICS) &&                                                                   \
+    (!defined(__wasi__) || defined(_REENTRANT) || defined(__wasm_atomics__))
     if (likely(buf_len <= 512 && ctx->rt->fast_pool_ok && !ctx->rt->malloc_state.malloc_limit)) {
         typedef struct {
             _Atomic uint32_t lock;

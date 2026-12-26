@@ -10,7 +10,9 @@ set(qjs_linux_projection "${qjs_linux_native_dir}/quickjs-linux-compiler-project
 set(qjs_linux_vm "${qjs_linux_native_dir}/quickjs-linux-vm.S")
 set(qjs_linux_bridges "${qjs_linux_native_dir}/quickjs-linux-bridges.S")
 set(qjs_linux_entry "${qjs_linux_native_dir}/quickjs-linux-entry.S")
-set(QJS_OWN_BYTECODE_RECEIPT_FILE "${qjs_linux_native_dir}/PROPERTIES.json")
+if(QJS_PROPERTY_IC)
+    set(QJS_OWN_BYTECODE_RECEIPT_FILE "${qjs_linux_native_dir}/PROPERTIES.json")
+endif()
 if(QJS_USE_PREGEN_ASM)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/common/Pregen.cmake")
     # The generated assembly and ABI assertions bind the compiler's CET bits.

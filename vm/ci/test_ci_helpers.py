@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -25,6 +26,7 @@ import release_version
 import turbo_history
 import verify_elf_sdk
 import verify_pe_imports
+import verify_sdk_receipt
 import verify_test262
 
 
@@ -423,7 +425,11 @@ class AndroidNdkHelperTests(unittest.TestCase):
             build_android_ndk.ABI_METADATA["arm64-v8a"]["expected_backend"], "ANDROID_ARM64"
         )
         self.assertTrue(build_android_ndk.ABI_METADATA["arm64-v8a"]["is_64bit"])
-        for abi in ("armeabi-v7a", "x86_64", "x86"):
+        self.assertEqual(
+            build_android_ndk.ABI_METADATA["x86_64"]["expected_backend"], "ANDROID_X86_64"
+        )
+        self.assertTrue(build_android_ndk.ABI_METADATA["x86_64"]["is_64bit"])
+        for abi in ("armeabi-v7a", "x86"):
             self.assertEqual(build_android_ndk.ABI_METADATA[abi]["expected_backend"], "PORTABLE")
 
     def test_find_ndk_validates_toolchain_file(self) -> None:
@@ -676,6 +682,365 @@ class AndroidNdkHelperTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(mod.detect_debug_build(hdr_build), "ON")
+
+    def test_android_arm64_jit_x18_gate_and_pregen_baseline_jit_contract(self) -> None:
+        vm_root = Path(__file__).resolve().parents[1]
+        script = vm_root / "tools/arm64/android/prepare_android_arm64.py"
+        spec = importlib.util.spec_from_file_location("prepare_android_arm64_jit_mod", script)
+        assert spec is not None and spec.loader is not None
+        prep_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prep_mod)
+
+        # 1. Real vm/src/arm64/common/jit/* must pass x18/A64_X18 ShadowCallStack audit.
+        verified = prep_mod.verify_jit_no_x18(vm_root)
+        self.assertIn("src/arm64/common/jit/tjit_abi_aarch64.h", verified)
+        self.assertGreaterEqual(len(verified), 7)
+
+        # 2. Negative controls: reject x18/w18 asm operand, A64_X18 emission, or missing mask.
+        with tempfile.TemporaryDirectory() as td:
+            fake_vm = Path(td) / "vm"
+            jit_dir = fake_vm / "src/arm64/common/jit"
+            jit_dir.mkdir(parents=True)
+            abi_h = jit_dir / "tjit_abi_aarch64.h"
+            abi_h.write_text(
+                "enum { A64_X18 = 18 };\n#define A64_TJIT_FORBIDDEN_GPR_MASK (1u << A64_X18)\n",
+                encoding="utf-8",
+            )
+            emit_inc = jit_dir / "tjit_aarch64_tier1.inc"
+            emit_inc.write_text("/* x18 reserved in comment */ int ok = 1;\n", encoding="utf-8")
+            self.assertEqual(len(prep_mod.verify_jit_no_x18(fake_vm)), 2)
+
+            emit_inc.write_text(
+                "void bad(void) { a64_movz(c, 1, A64_X18, 0, 0); }\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "A64_X18"):
+                prep_mod.verify_jit_no_x18(fake_vm)
+
+            emit_inc.write_text('void bad2(void) { __asm__("mov x0, x18"); }\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "A64_X18|x18"):
+                # Note: string literal stripped, test bare token outside quotes too:
+                emit_inc.write_text("int w18 = 0;\n", encoding="utf-8")
+                prep_mod.verify_jit_no_x18(fake_vm)
+
+            emit_inc.write_text("int ok = 1;\n", encoding="utf-8")
+            abi_h.write_text("#define A64_TJIT_FORBIDDEN_GPR_MASK 0u\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "A64_TJIT_FORBIDDEN_GPR_MASK"):
+                prep_mod.verify_jit_no_x18(fake_vm)
+
+        # 3. build_android_ndk.py --baseline-jit=ON warns and disables JIT on PORTABLE-only invocation.
+        with tempfile.TemporaryDirectory() as td:
+            ndk = Path(td) / "ndk"
+            llvm_bin = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+            llvm_bin.mkdir(parents=True)
+            (ndk / "build/cmake").mkdir(parents=True)
+            (ndk / "build/cmake/android.toolchain.cmake").write_text("# mock\n", encoding="utf-8")
+            seen_cmds: list[list[str]] = []
+
+            def fake_run(argv, **kwargs):
+                seen_cmds.append([str(x) for x in argv])
+                raise RuntimeError("STOP_AFTER_CONFIGURE")
+
+            stderr_buf = io.StringIO()
+            with (
+                patch.object(build_android_ndk, "run", side_effect=fake_run),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "STOP_AFTER_CONFIGURE"):
+                    build_android_ndk.main(
+                        [
+                            "--ndk",
+                            str(ndk),
+                            "--build",
+                            str(Path(td) / "b"),
+                            "--out",
+                            str(Path(td) / "o"),
+                            "--abis",
+                            "armeabi-v7a",
+                            "--baseline-jit",
+                            "ON",
+                        ]
+                    )
+            self.assertIn("WARNING: --baseline-jit=ON requested", stderr_buf.getvalue())
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("-DQJS_BASELINE_JIT=OFF", seen_cmds[0])
+
+        # 4. Pregen.cmake must enforce baseline_jit agreement between bundle and build.
+        cmake_exe = shutil.which("cmake")
+        if cmake_exe:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                bundle = root / "bundles/android_arm64"
+                (bundle / "generated/abi").mkdir(parents=True)
+                marker = b"/* android arm64 fixture */\n"
+                abi_hdr = b"#define QJS_ABI_SIZE_JSString (24)\n"
+                (bundle / "fixture.inc").write_bytes(marker)
+                (bundle / "generated/abi/interpreter-private-abi.h").write_bytes(abi_hdr)
+                manifest = {
+                    "schema": 1,
+                    "upstream_revision": "test",
+                    "property_ic": "ON",
+                    "realm_isolation": "ON",
+                    "baseline_jit": "ON",
+                    "debug_build": "OFF",
+                    "files": {
+                        "fixture.inc": hashlib.sha256(marker).hexdigest(),
+                        "generated/abi/interpreter-private-abi.h": hashlib.sha256(
+                            abi_hdr
+                        ).hexdigest(),
+                    },
+                }
+                (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                script_cm = root / "check_pregen_jit.cmake"
+                script_cm.write_text(
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    f'set(QJS_PREGEN_DIR "{(root / "bundles").as_posix()}")\n'
+                    "set(QJS_UPSTREAM_REVISION test)\n"
+                    "set(QJS_PROPERTY_IC ON)\n"
+                    "set(QJS_REALM_ISOLATION ON)\n"
+                    f'include("{(vm_root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+                    "qjs_load_pregen_bundle(android_arm64)\n",
+                    encoding="utf-8",
+                )
+                ok_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=ON",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+                bad_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=OFF",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad_run.returncode, 0)
+                self.assertIn("QJS_BASELINE_JIT=OFF does not match pregen bundle", bad_run.stderr)
+
+    def test_android_x86_64_adapt_and_archive_pic_gate(self) -> None:
+        vm_root = Path(__file__).resolve().parents[1]
+        adapt_script = vm_root / "tools/x86/android/adapt_android.py"
+        spec = importlib.util.spec_from_file_location("adapt_android_mod", adapt_script)
+        assert spec is not None and spec.loader is not None
+        adapt_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adapt_mod)
+
+        # 1. adapt_c_text rewrites GCC noipa -> noinline, strips static tls_model, preserves ELF section.
+        sample_c = (
+            '__attribute__((noipa, section(".text.hot"))) static void f(void) {}\n'
+            'static __thread __attribute__((tls_model("local-exec"))) int tls_a;\n'
+            'static _Thread_local __attribute__((tls_model("initial-exec"), aligned(64))) int tls_b;\n'
+            "#if defined(__linux__) && defined(__x86_64__)\nint ok = 1;\n#endif\n"
+        )
+        adapted = adapt_mod.adapt_c_text(sample_c)
+        self.assertIn("noinline", adapted)
+        self.assertNotIn("noipa", adapted)
+        self.assertIn('section(".text.hot")', adapted)
+        self.assertNotIn("tls_model", adapted)
+        self.assertIn(
+            "(defined(__linux__) || defined(__ANDROID__)) && defined(__x86_64__)", adapted
+        )
+
+        # 2. Real JIT headers + clean generated ASM pass verify_asm_and_jit_pic_clean; segment/static TLS fails.
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "out"
+            out_dir.mkdir(parents=True)
+            for asm_name in (
+                "quickjs-linux-vm.S",
+                "quickjs-linux-bridges.S",
+                "quickjs-linux-entry.S",
+            ):
+                (out_dir / asm_name).write_text(
+                    ".text\n.globl JS_FrameInterp\nJS_FrameInterp:\n  ret\n",
+                    encoding="utf-8",
+                )
+            asm_hashes, jit_verified = adapt_mod.verify_asm_and_jit_pic_clean(vm_root, out_dir)
+            self.assertEqual(len(asm_hashes), 3)
+            self.assertIn("src/common/jit/tjit.inc", jit_verified)
+            self.assertIn("src/common/jit/rjit.inc", jit_verified)
+
+            for bad_asm in (
+                "  movq %fs:0, %rax\n",
+                "  leaq foo@TPOFF(%rax), %rcx\n",
+                "  movq bar@GOTTPOFF(%rip), %rax\n",
+            ):
+                (out_dir / "quickjs-linux-vm.S").write_text(bad_asm, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Forbidden static/segment TLS"):
+                    adapt_mod.verify_asm_and_jit_pic_clean(vm_root, out_dir)
+
+        # 3. x86_64 ELF relocation gate accepts PIC/TLSLD/DTPOFF32 and rejects static-TLS & 32-bit abs.
+        clean_readelf = (
+            "000000000010 000500000004 R_X86_64_PLT32   0000 __tls_get_addr - 4\n"
+            "000000000018 000600000014 R_X86_64_TLSLD   0000 rjit_tls - 4\n"
+            "000000000020 000600000015 R_X86_64_DTPOFF32 0000 rjit_tls + 0\n"
+            "000000000028 000700000002 R_X86_64_PC32    0000 helper - 4\n"
+            "000000000030 00080000002a R_X86_64_REX_GOTPCRELX 0000 sym - 4\n"
+        )
+        self.assertEqual(build_android_ndk.find_forbidden_x86_64_relocs(clean_readelf), [])
+        for bad_rel in (
+            "R_X86_64_TPOFF32",
+            "R_X86_64_TPOFF64",
+            "R_X86_64_GOTTPOFF",
+            "R_X86_64_32",
+            "R_X86_64_32S",
+        ):
+            self.assertEqual(
+                build_android_ndk.find_forbidden_x86_64_relocs(f"0000 0001 {bad_rel} 0000 sym\n"),
+                [bad_rel],
+            )
+
+        # 4. Pregen.cmake enforces baseline_jit agreement for android_x86_64 bundles.
+        cmake_exe = shutil.which("cmake")
+        if cmake_exe:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                bundle = root / "bundles/android_x86_64"
+                (bundle / "generated/android-x86-abi").mkdir(parents=True)
+                marker = b"/* android x86_64 fixture */\n"
+                abi_hdr = b"#define QJS_ABI_SIZE_JSString (24)\n"
+                (bundle / "fixture.inc").write_bytes(marker)
+                (bundle / "generated/android-x86-abi/interpreter-private-abi.h").write_bytes(
+                    abi_hdr
+                )
+                manifest = {
+                    "schema": 1,
+                    "upstream_revision": "test",
+                    "property_ic": "ON",
+                    "realm_isolation": "ON",
+                    "baseline_jit": "ON",
+                    "debug_build": "OFF",
+                    "files": {
+                        "fixture.inc": hashlib.sha256(marker).hexdigest(),
+                        "generated/android-x86-abi/interpreter-private-abi.h": hashlib.sha256(
+                            abi_hdr
+                        ).hexdigest(),
+                    },
+                }
+                (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                script_cm = root / "check_pregen_x86_64_jit.cmake"
+                script_cm.write_text(
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    f'set(QJS_PREGEN_DIR "{(root / "bundles").as_posix()}")\n'
+                    "set(QJS_UPSTREAM_REVISION test)\n"
+                    "set(QJS_PROPERTY_IC ON)\n"
+                    "set(QJS_REALM_ISOLATION ON)\n"
+                    f'include("{(vm_root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+                    "qjs_load_pregen_bundle(android_x86_64)\n",
+                    encoding="utf-8",
+                )
+                ok_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=ON",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+                bad_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=OFF",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad_run.returncode, 0)
+                self.assertIn("QJS_BASELINE_JIT=OFF does not match pregen bundle", bad_run.stderr)
+
+    def test_macos_x86_64_and_arm64_pregen_baseline_jit_contract(self) -> None:
+        vm_root = Path(__file__).resolve().parents[1]
+        cm_text = " ".join((vm_root / "CMakeLists.txt").read_text(encoding="utf-8").split())
+        self.assertIn('QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"', cm_text)
+        self.assertIn('QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"', cm_text)
+        self.assertIn('CMAKE_SYSTEM_NAME STREQUAL "Darwin"', cm_text)
+
+        cmake_exe = shutil.which("cmake")
+        if not cmake_exe:
+            return
+        for slug, abi_dir in (
+            ("macos_x86_64", "generated/macos-abi"),
+            ("macos_arm64", "generated/aarch64-vm"),
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                bundle = root / "bundles" / slug
+                (bundle / abi_dir).mkdir(parents=True)
+                marker = f"/* {slug} jit fixture */\n".encode("utf-8")
+                abi_hdr = b"#define QJS_ABI_SIZE_JSString (24)\n"
+                (bundle / "fixture.inc").write_bytes(marker)
+                (bundle / abi_dir / "interpreter-private-abi.h").write_bytes(abi_hdr)
+                manifest = {
+                    "schema": 1,
+                    "upstream_revision": "test",
+                    "property_ic": "ON",
+                    "realm_isolation": "ON",
+                    "baseline_jit": "ON",
+                    "debug_build": "OFF",
+                    "files": {
+                        "fixture.inc": hashlib.sha256(marker).hexdigest(),
+                        f"{abi_dir}/interpreter-private-abi.h": hashlib.sha256(abi_hdr).hexdigest(),
+                    },
+                }
+                (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                script_cm = root / f"check_pregen_{slug}_jit.cmake"
+                script_cm.write_text(
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    f'set(QJS_PREGEN_DIR "{(root / "bundles").as_posix()}")\n'
+                    "set(QJS_UPSTREAM_REVISION test)\n"
+                    "set(QJS_PROPERTY_IC ON)\n"
+                    "set(QJS_REALM_ISOLATION ON)\n"
+                    f'include("{(vm_root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+                    f"qjs_load_pregen_bundle({slug})\n",
+                    encoding="utf-8",
+                )
+                ok_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=ON",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+                bad_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=OFF",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad_run.returncode, 0)
+                self.assertIn("QJS_BASELINE_JIT=OFF does not match pregen bundle", bad_run.stderr)
 
 
 class UnifiedBenchAndChartTests(unittest.TestCase):
@@ -2792,6 +3157,160 @@ Relocation section '.rela.text' at offset 0x400 contains 1 entries:
                 "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
                 (repo_root / script).read_text(encoding="utf-8"),
             )
+
+    def test_verify_sdk_receipt_macos_and_linux_pregen_and_baseline_jit(self) -> None:
+        commit = "6e4157fced0876ee630e72cc53d4d5e6f57150f0"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for platform, slug in (
+                ("macos-x86_64", "macos_x86_64"),
+                ("macos-arm64", "macos_arm64"),
+            ):
+                sdk = root / platform
+                (sdk / "bin").mkdir(parents=True)
+                (sdk / "lib").mkdir(parents=True)
+                (sdk / "share/doc/quickjs").mkdir(parents=True)
+                pregen_dir = sdk / "share/quickjs-turbo/pregen" / slug
+                pregen_dir.mkdir(parents=True)
+
+                qjs_bytes = b"macho-qjs-" + platform.encode("ascii")
+                lib_bytes = b"macho-lib-" + platform.encode("ascii")
+                inc_bytes = b"/* adapted pregen */\n"
+                (sdk / "bin/qjs").write_bytes(qjs_bytes)
+                (sdk / "lib/libqjs.a").write_bytes(lib_bytes)
+                (pregen_dir / "generated.inc").write_bytes(inc_bytes)
+
+                (sdk / "quickjs-turbo-version.json").write_text(
+                    json.dumps({"platform": platform, "git_sha": commit}),
+                    encoding="utf-8",
+                )
+                build_json = {
+                    "source_commit": commit,
+                    "source_dirty": "",
+                    "baseline_jit": True,
+                    "binary_sha256": hashlib.sha256(qjs_bytes).hexdigest(),
+                    "archive_sha256": hashlib.sha256(lib_bytes).hexdigest(),
+                    "build_archive_sha256": "a" * 64,
+                }
+                (sdk / "share/doc/quickjs/BUILD.json").write_text(
+                    json.dumps(build_json), encoding="utf-8"
+                )
+                manifest = {
+                    "schema": 1,
+                    "slug": slug,
+                    "baseline_jit": "ON",
+                    "file_count": 1,
+                    "files": {"generated.inc": hashlib.sha256(inc_bytes).hexdigest()},
+                }
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                verify_sdk_receipt.verify(sdk, platform, commit)
+
+                # Negative 1: tampered pregen file must be caught on macOS SDKs.
+                (pregen_dir / "generated.inc").write_bytes(b"/* tampered */\n")
+                with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "generated.inc").write_bytes(inc_bytes)
+
+                # Negative 2: baseline_jit=OFF in PREGEN-MANIFEST.json must be rejected.
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps({**manifest, "baseline_jit": "OFF"}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected baseline_jit=ON"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                # Negative 3: missing/false baseline_jit in BUILD.json must be rejected.
+                (sdk / "share/doc/quickjs/BUILD.json").write_text(
+                    json.dumps({**build_json, "baseline_jit": False}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected BUILD.json baseline_jit=true"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+
+            # Non-x86-Linux non-macOS SDKs: linux-aarch64*, windows-x86_64-*, android-ndk
+            for platform, slug, bin_rel, lib_rel in (
+                ("linux-aarch64", "linux_aarch64", "bin/qjs", "lib/libqjs.a"),
+                ("linux-aarch64-musl", "linux_aarch64", "bin/qjs", "lib/libqjs.a"),
+                ("windows-x86_64-msvc-md", "win_x86_64", "bin/qjs.exe", "lib/qjs.lib"),
+                ("windows-x86_64-mingw", "win_x86_64", "bin/qjs.exe", "lib/libqjs.a"),
+            ):
+                sdk = root / platform
+                (sdk / bin_rel).parent.mkdir(parents=True, exist_ok=True)
+                (sdk / lib_rel).parent.mkdir(parents=True, exist_ok=True)
+                (sdk / bin_rel).write_bytes(b"bin-" + platform.encode("ascii"))
+                (sdk / lib_rel).write_bytes(b"lib-" + platform.encode("ascii"))
+                pregen_dir = sdk / "share/quickjs-turbo/pregen" / slug
+                pregen_dir.mkdir(parents=True, exist_ok=True)
+                inc_bytes = b"/* pregen */\n"
+                (pregen_dir / "vm.S").write_bytes(inc_bytes)
+                (sdk / "quickjs-turbo-version.json").write_text(
+                    json.dumps({"platform": platform, "git_sha": commit}), encoding="utf-8"
+                )
+                manifest = {
+                    "schema": 1,
+                    "slug": slug,
+                    "baseline_jit": "ON",
+                    "file_count": 1,
+                    "files": {"vm.S": hashlib.sha256(inc_bytes).hexdigest()},
+                }
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+                verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps({**manifest, "baseline_jit": "OFF"}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected baseline_jit=ON"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+
+            android_sdk = root / "android-ndk"
+            (android_sdk / "android-ndk-manifest.json").parent.mkdir(parents=True, exist_ok=True)
+            (android_sdk / "android-ndk-manifest.json").write_text("{}", encoding="utf-8")
+            (android_sdk / "quickjs-turbo-version.json").write_text(
+                json.dumps({"platform": "android-ndk", "git_sha": commit}), encoding="utf-8"
+            )
+            for abi in ("arm64-v8a", "x86_64", "armeabi-v7a", "x86"):
+                p = android_sdk / abi / "lib/libqjs.a"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"android-" + abi.encode("ascii"))
+            for slug in ("android_arm64", "android_x86_64"):
+                pd = android_sdk / "pregen" / slug
+                pd.mkdir(parents=True, exist_ok=True)
+                b = b"/* android pregen */\n"
+                (pd / "vm.S").write_bytes(b)
+                (pd / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(
+                        {
+                            "schema": 1,
+                            "slug": slug,
+                            "baseline_jit": "ON",
+                            "debugger": "OFF",
+                            "file_count": 1,
+                            "files": {"vm.S": hashlib.sha256(b).hexdigest()},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            verify_sdk_receipt.verify(android_sdk, "android-ndk", commit)
+            (android_sdk / "pregen/android_arm64/PREGEN-MANIFEST.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "slug": "android_arm64",
+                        "baseline_jit": "ON",
+                        "debugger": "ON",
+                        "file_count": 1,
+                        "files": {"vm.S": hashlib.sha256(b"/* android pregen */\n").hexdigest()},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "expected debugger=OFF"):
+                verify_sdk_receipt.verify(android_sdk, "android-ndk", commit)
 
 
 class TurboHistoryTests(unittest.TestCase):

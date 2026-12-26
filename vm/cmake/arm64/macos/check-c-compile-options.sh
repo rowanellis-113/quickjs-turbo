@@ -34,10 +34,10 @@ check_token() {
                 fail_flag "$tok" "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
             fi
             case "$tok" in
-                -fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined | -fsanitize=undefined,address | -fsanitize-trap=undefined | -fsanitize-address-*)
+                -fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined | -fsanitize=undefined,address | -fsanitize-trap=undefined | -fsanitize-address-* | -fsanitize=fuzzer-no-link | -fsanitize-coverage=trace-pc | -fsanitize=alignment*)
                     ;;
                 *)
-                    fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan flags"
+                    fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan/coverage flags"
                     ;;
             esac
             ;;

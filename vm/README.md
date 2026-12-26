@@ -13,12 +13,13 @@ Configure from the repository root with `-S vm` and `-DQJS_FRAME_BACKEND=AUTO`. 
 | Linux `x86-64` | `LINUX_X86_64` | GCC 13+, `glibc` or `musl`, CET-IBT `endbr64` on coroutine dispatch targets |
 | Linux `ARM64` | `LINUX_AARCH64` | GCC 13+, `glibc` or `musl`, `161` native opcodes, AArch64 coroutine executor |
 | Windows `x86-64` | `WIN_X86_64` | MSVC or `clang-cl` with `ml64`, or MinGW GCC 13+ with PE TLS |
-| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling |
-| Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, Mach-O XCFrameworks for iOS, tvOS and visionOS |
-| Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment |
-| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling, optional `QJS_BASELINE_JIT` (Darwin) |
+| Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, Mach-O XCFrameworks for iOS, tvOS and visionOS, optional `QJS_BASELINE_JIT` (Darwin) |
+| Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment, optional `QJS_BASELINE_JIT` |
+| Android `x86_64` | `ANDROID_X86_64` | NDK Clang, Bionic, native register-frame ASM VM + CVM, PIC TLS, 16 KiB ELF alignment, optional `QJS_BASELINE_JIT` |
+| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena, optional dual-layer `QJS_WASM_JIT` |
 
-`AUTO` selects `PORTABLE` for shared libraries, single-pass universal builds, Debug builds without `-DNDEBUG`, Android `armeabi-v7a`/`x86_64`/`x86`, TSan/MSan and `FORCE_GC_AT_MALLOC`.
+`AUTO` selects `PORTABLE` for shared libraries, single-pass universal builds, Debug builds without `-DNDEBUG`, 32-bit Android `armeabi-v7a`/`x86`, TSan/MSan and `FORCE_GC_AT_MALLOC`.
 
 Native ASan/UBSan builds require `-DQJS_SANITIZE_NATIVE_VM=ON` and support `QJS_ASAN_POISON_ARENA=ON`. Otherwise they use `PORTABLE`. WASM32 UBSan-trap builds retain `WASM32_TURBO` under `AUTO`. See [STABILITY-TESTING.md](docs/architecture/common/STABILITY-TESTING.md).
 
@@ -28,24 +29,26 @@ Link `quickjs-turbo::qjs` with `add_subdirectory()` or the SDK. Host LTO setting
 
 [OPTIMIZATIONS.md](docs/architecture/common/OPTIMIZATIONS.md) · [HYBRID-GC.md](docs/architecture/common/HYBRID-GC.md) · [ABI-AND-BASELINE-JIT.md](docs/architecture/common/ABI-AND-BASELINE-JIT.md)
 
-### Loading precompiled modules
+### Loading precompiled scripts and modules (Unified QBC v2)
 
-Use bytecode only with trusted caches from a compatible build. The default module
-writer still emits standard QuickJS-NG bytecode. To store an unevaluated ES
-module with lazy function bodies, compile it with `JS_EVAL_TYPE_MODULE |
-JS_EVAL_FLAG_COMPILE_ONLY` and pass `QJS_WRITE_OBJ_LAZY_MODULE` to
-`QJS_WriteLazyBytecode`. The result uses QBC v3. Earlier readers reject it.
-Scripts and bundles of non-capturing functions keep their QBC v2 format.
+Use bytecode only with trusted caches from a compatible build. `QJS_WriteLazyBytecode`
+and `JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY)` emit unified
+**QBC v2** (`QBC\0`, version `2`) for classic scripts, non-capturing closures, and
+unevaluated ES modules (`JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY`, automatically
+detected via `JS_TAG_MODULE`; `QJS_WRITE_OBJ_LAZY_MODULE` is retained as a `0` no-op
+macro for source compatibility). `qjsc` emits unified QBC v2 by default; pass
+`--legacy-bytecode` to emit stock QuickJS-NG v29 eager bytecode.
 
-Install the module loader before reading. The image contains one module's
-linkage records and functions. Dependencies are resolved by name. Import
-attributes require a different loading path. Use `JS_ResolveModule` on the
-returned module before passing it to `JS_EvalFunction`. Drain pending jobs
-and check the evaluation promise, including for top-level `await`.
+Install the module loader before reading. A module QBC v2 image contains one module's
+linkage records and functions. Dependencies are resolved by name. Import attributes are
+rejected by `QJS_WriteLazyBytecode` and fall back to standard `.qbc` in `JS_WriteObject`.
+Use `JS_ResolveModule` on the returned module before passing it to `JS_EvalFunction`.
+Drain pending jobs and check the evaluation promise, including for top-level `await`.
 
 | Reader | Image lifetime |
 |---|---|
 | `JS_ReadObject` with `JS_READ_OBJ_BYTECODE` | The runtime copies the QBC image. The caller can release its input immediately. |
+| `JS_ReadObject` with `JS_READ_OBJ_BYTECODE \| QJS_READ_OBJ_STATIC_BUF` | Zero-copy read of immutable static storage (such as `qjsc -e` `.rodata` arrays) that outlives the `JSRuntime`. |
 | `QJS_ReadLazyBytecode` | The runtime borrows the bytes until the release callback runs. Keep the image immutable until then. |
 
 Pass `QJS_READ_OBJ_LAZY_METHODS` to either reader when most class methods go
@@ -137,13 +140,14 @@ bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sd
 
 See [LINUX-AARCH64-RELEASE.md](docs/architecture/arm64/LINUX-AARCH64-RELEASE.md) and [LINUX-AARCH64-HARDWARE.md](docs/architecture/arm64/LINUX-AARCH64-HARDWARE.md).
 
-### Android NDK (`ANDROID_ARM64` + Multi-ABI)
+### Android NDK (`ANDROID_ARM64`, `ANDROID_X86_64` + Multi-ABI)
 
 ```sh
-# Single-ABI arm64-v8a native ASM VM SDK:
+# Single-ABI arm64-v8a or x86_64 native ASM VM SDK:
 ANDROID_NDK_HOME=/path/to/android-ndk bash vm/tools/arm64/build/product-android-arm64.sh build/android-arm64 out/sdk-android-arm64
+ANDROID_NDK_HOME=/path/to/android-ndk bash vm/tools/x86/build/product-android-x86_64.sh build/android-x86_64 out/sdk-android-x86_64
 
-# Multi-ABI SDK (arm64-v8a ANDROID_ARM64 + armeabi-v7a/x86_64 PORTABLE) + pregen & ELF/JNI verification:
+# Multi-ABI SDK (arm64-v8a ANDROID_ARM64 + x86_64 ANDROID_X86_64 + armeabi-v7a PORTABLE) + pregen & ELF/JNI verification:
 python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/android-ndk --out out/sdk-android-ndk --abis arm64-v8a,armeabi-v7a,x86_64 --api 24 --export-pregen --verify-pregen --verify-consumer --verify-elf
 ```
 

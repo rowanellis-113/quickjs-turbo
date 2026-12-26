@@ -92,7 +92,15 @@ const wasi = new WASI({
   preopens,
 });
 const mod = await WebAssembly.compile(fs.readFileSync(wasmPath));
-const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());
+const importObj = typeof wasi.getImportObject === "function"
+  ? wasi.getImportObject()
+  : { wasi_snapshot_preview1: wasi.wasiImport };
+const inst = await WebAssembly.instantiate(mod, importObj);
+if (process.env.QJS_WASM_JIT !== "0" && process.env.QJS_WASM_JIT_LAYER !== "1" &&
+    typeof inst.exports.QJS_WasmJitBindHost === "function" && process.env.QJS_WJIT_HOST_MJS) {
+  const { bindQuickJSWasmJit } = await import(process.env.QJS_WJIT_HOST_MJS);
+  bindQuickJSWasmJit(inst);
+}
 const mem = inst.exports.memory;
 if (trackMem && mem && mem.buffer.byteLength > peakBytes) {
   peakBytes = mem.buffer.byteLength;
@@ -279,12 +287,15 @@ def run_guest(
         if measure_rss:
             cmd = ["/usr/bin/time", "-v", *cmd]
     elif runtime == "node":
+        import os
+
+        env = dict(os.environ)
+        env.setdefault(
+            "QJS_WJIT_HOST_MJS", str((REPO_ROOT / "vm/src/wasm/wasi-jit-host.mjs").resolve())
+        )
         pre_spec = ",".join(f"{g}={h}" for g, h in preopens.items())
         cmd = [node_bin, str(node_runner), str(wasm_path), pre_spec, *guest_args]
         if track_mem:
-            import os
-
-            env = dict(os.environ)
             env["QJS_WASM_TRACK_MEM"] = "1"
     else:
         raise ValueError(f"Unsupported runtime: {runtime}")

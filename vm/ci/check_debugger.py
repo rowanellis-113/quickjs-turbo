@@ -23,7 +23,7 @@ CASES = {
 # unified JSModuleDef refcount lifecycle guard, ISO <stddef.h> offsetof fix,
 # Clang+GCC ASan arena detection, and QJS_ASAN_POISON_ARENA UAF/double-free
 # hooks), excluding its absolute #line path.
-OFF_CORE_SHA256 = "965d6cc895114329168b3a60656c93f508e2fba2b479c2464c51ce3f2fb8f4eb"
+OFF_CORE_SHA256 = "74231034611528668c84846b779d3c5ef53b099d8c25a73856c0ffa1bd86410d"
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"
@@ -68,7 +68,9 @@ def main():
     for mode in ("off", "on"):
         build = base / mode
         off_exe = base / "off" / ("qjs" + suffix)
-        extra = [f"-DQJS_TEST_DEBUGGER_OFF_EXE={off_exe.as_posix()}"] if mode == "on" else []
+        extra = ["-DQJS_BASELINE_JIT=OFF"]
+        if mode == "on":
+            extra.append(f"-DQJS_TEST_DEBUGGER_OFF_EXE={off_exe.as_posix()}")
         subprocess.run(
             [
                 "cmake",
@@ -113,6 +115,10 @@ def main():
                 raise RuntimeError(
                     f"Expected BUILD.json debugger={mode == 'on'} for {mode}, got {build_receipt}"
                 )
+            if build_receipt.get("baseline_jit") is not False:
+                raise RuntimeError(
+                    f"Expected BUILD.json baseline_jit=False for {mode}, got {build_receipt}"
+                )
         ctest = ["ctest", "--test-dir", str(build), "-R", selector]
         cases = json.loads(subprocess.check_output([*ctest, "--show-only=json-v1"]))["tests"]
         names = {case["name"] for case in cases}
@@ -154,6 +160,82 @@ def main():
                 )
         subprocess.run(
             [*ctest, "--no-tests=error", "--output-on-failure", "--timeout", "180"], check=True
+        )
+    if backend in ("LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "MACOS_ARM64", "WIN_X86_64"):
+        tjit_build = base / "on-tjit"
+        off_exe = base / "off" / ("qjs" + suffix)
+        subprocess.run(
+            [
+                "cmake",
+                "-S",
+                ROOT / "vm",
+                "-B",
+                tjit_build,
+                *options,
+                "-DQJS_DEBUGGER=ON",
+                "-DQJS_BASELINE_JIT=AUTO",
+                f"-DQJS_TEST_DEBUGGER_OFF_EXE={off_exe.as_posix()}",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "cmake",
+                "--build",
+                tjit_build,
+                "--parallel",
+                "3",
+                "--target",
+                "qjs_exe",
+                "qjsc",
+                "qjs-cdp-core",
+                "qjs-cdp",
+                "interpreter-test-debugger_core",
+                "interpreter-test-cdp_protocol",
+                "tjit-test-debug-cdp",
+                "tjit-test-unit",
+            ],
+            check=True,
+        )
+        tjit_be = json.loads((tjit_build / "interpreter-backend.json").read_text(encoding="utf-8"))
+        if tjit_be.get("effective") != backend:
+            raise RuntimeError(f"Expected on-tjit backend {backend}, got {tjit_be}")
+        if backend in ("LINUX_X86_64", "MACOS_X86_64", "MACOS_ARM64"):
+            tjit_receipt = json.loads((tjit_build / "BUILD.json").read_text(encoding="utf-8"))
+            if tjit_receipt.get("baseline_jit") is not True:
+                raise RuntimeError(
+                    f"Expected BUILD.json baseline_jit=True for on-tjit, got {tjit_receipt}"
+                )
+        tjit_selector = "^(" + "|".join(sorted(CASES | {"tjit-debug-cdp", "tjit-unit-t16"})) + ")$"
+        subprocess.run(
+            [
+                "ctest",
+                "--test-dir",
+                str(tjit_build),
+                "-R",
+                tjit_selector,
+                "--no-tests=error",
+                "--output-on-failure",
+                "--timeout",
+                "180",
+            ],
+            check=True,
+        )
+        tjit_t1_env = dict(os.environ, QJS_BASELINE_JIT="1", QJS_BASELINE_JIT_THRESHOLD="1")
+        subprocess.run(
+            [
+                "ctest",
+                "--test-dir",
+                str(tjit_build),
+                "-R",
+                "^(interpreter-debugger-core|interpreter-cdp-protocol|tjit-debug-cdp)$",
+                "--no-tests=error",
+                "--output-on-failure",
+                "--timeout",
+                "180",
+            ],
+            env=tjit_t1_env,
+            check=True,
         )
     if args.performance:
         if not sys.platform.startswith("linux"):
