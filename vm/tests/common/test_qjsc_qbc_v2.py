@@ -86,8 +86,8 @@ def _emit_cross_fixtures(qjsc, out_dir):
     mod_mjs = out_dir / "mod.mjs"
     script_qbc = out_dir / "script.qbc"
     mod_qbc = out_dir / "mod.qbc"
-    script_js.write_text(CROSS_SCRIPT_SRC, encoding="utf-8", newline="\n")
-    mod_mjs.write_text(CROSS_MODULE_SRC, encoding="utf-8", newline="\n")
+    script_js.write_bytes(CROSS_SCRIPT_SRC.encode("utf-8"))
+    mod_mjs.write_bytes(CROSS_MODULE_SRC.encode("utf-8"))
     _run([str(qjsc), "-b", "-C", "-o", str(script_qbc), str(script_js)], out_dir)
     _run([str(qjsc), "-b", "-m", "-o", str(mod_qbc), str(mod_mjs)], out_dir)
     _assert_qbc_v2_header(script_qbc.read_bytes(), expect_module=False, label="cross script")

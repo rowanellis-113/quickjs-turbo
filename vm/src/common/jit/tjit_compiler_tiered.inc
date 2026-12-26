@@ -1369,8 +1369,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     const int pre_eff_stk = tc_calc_eff_max_stk(cu);
     const int pre_no_ref = tc_prove_no_ref_locals(cu);
     tc_try_emit_folded_direct_frame(cu, pre_eff_stk, pre_no_ref);
-    int32_t osr_hdr_lbls[16];
-    uint32_t osr_hdr_pcs[16];
+    int32_t osr_hdr_lbls[32];
+    uint32_t osr_hdr_pcs[32];
     uint32_t osr_hdr_shim_cnt = 0;
     tc_emit_cold_slow_tail(
         &cu->tc, c, jrt, b, bc_len, cu->is_coro, cu->elide_rest_loc, cu->max_inl_slots,
@@ -1568,11 +1568,36 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
                             tlbl = cu->dfg.loops[li].orig_hdr_lbl;
                             break;
                         }
+                    int has_osr_shim = 0;
                     for (uint32_t oi = 0; oi < osr_hdr_shim_cnt; oi++)
                         if (osr_hdr_pcs[oi] == h) {
                             tlbl = osr_hdr_lbls[oi];
+                            has_osr_shim = 1;
                             break;
                         }
+                    if (!has_osr_shim && osr_hdr_shim_cnt >= 32u && !cu->force_no_spec &&
+                        cu->dfg.valid && cu->dfg.reached[h]) {
+                        int need_shim = 0;
+                        if (cu->dfg.spec_enabled && cu->dfg.dfg_sh) {
+                            for (int s2 = 0; s2 < (int)TJIT_DFG_SH_STRIDE; s2++)
+                                if (cu->dfg.dfg_sh[(size_t)h * (size_t)TJIT_DFG_SH_STRIDE +
+                                                   (size_t)s2] > 0u)
+                                    need_shim = 1;
+                        }
+                        if (cu->dfg.ktag) {
+                            for (int s2 = 0; s2 < (int)TJIT_SC_MAX; s2++) {
+                                if (s2 < (int)TJIT_DFG_LOC_MAX
+                                        ? (s2 >= b->var_count)
+                                        : ((s2 - (int)TJIT_DFG_LOC_MAX) >= b->arg_count))
+                                    continue;
+                                if (cu->dfg.ktag[(size_t)h * (size_t)TJIT_SC_MAX + (size_t)s2] ==
+                                    TJIT_KTAG_F64)
+                                    need_shim = 1;
+                            }
+                        }
+                        if (need_shim)
+                            continue;
+                    }
                     if (tlbl >= 0 && (uint32_t)tlbl < c->label_cnt && c->labels[tlbl] >= 0) {
                         if (rtab) {
                             rtab[wi].pc_off = h;

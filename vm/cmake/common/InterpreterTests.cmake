@@ -1316,7 +1316,9 @@ if(Python3_EXECUTABLE
         interpreter-debugger-overlay-contract
         PROPERTIES PASS_REGULAR_EXPRESSION "DEBUGGER_OVERLAY_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
                    "Traceback|RuntimeError|ValueError")
-    if(QJS_BUILD_CLI AND NOT CMAKE_CROSSCOMPILING)
+    if(QJS_BUILD_CLI
+       AND NOT CMAKE_CROSSCOMPILING
+       AND NOT QJS_DISABLE_PARSER)
         if(QJS_ENABLE_TURBO_CORE_OVERLAY)
             set(_qjs_expect_qbcv2 1)
         else()
