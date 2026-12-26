@@ -2266,6 +2266,8 @@ static __maybe_unused int tjit_slow_get_field(TJitState *st, uint32_t atom, int 
                    (receiver->class_id == JS_CLASS_ARRAY && !__JS_AtomIsTaggedInt((JSAtom)atom)))) {
             JSPropertyICSite *gsite =
                 js_property_ic_is_ptr(st->b->property_ic) ? js_ic_site(ctx, st->b, st->pc) : NULL;
+            if (!tjit_ic_is_site_ptr(gsite))
+                gsite = NULL;
             JSObject *getter = NULL;
             int have_getter = 0;
             if ((st->b->property_ic == JS_IC_DISABLED || (gsite && gsite->megamorphic)) &&

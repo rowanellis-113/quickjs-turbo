@@ -8548,6 +8548,120 @@ static int test_u81_f64_int_tag_invariant_and_typedarray_parity(void)
     return 0;
 }
 
+static int test_u82_typedarray_len_put_and_closure_cmp_parity(void)
+{
+    static const char src[] =
+        "(() => {\n"
+        "  /* 1. All 9 numeric TypedArrays through Tier-2 hoisted .length + put + get loops */\n"
+        "  function fillAndSum(ta, base) {\n"
+        "    for (let i = 0; i < ta.length; i++) ta[i] = base + i;\n"
+        "    let s = 0;\n"
+        "    for (let i = 0; i < ta.length; i++) s += ta[i];\n"
+        "    return s;\n"
+        "  }\n"
+        "  const tas = [\n"
+        "    new Int8Array(4), new Uint8Array(4), new Uint8ClampedArray(4),\n"
+        "    new Int16Array(4), new Uint16Array(4), new Int32Array(4),\n"
+        "    new Uint32Array(4), new Float32Array(4), new Float64Array(4),\n"
+        "  ];\n"
+        "  const bases = [-130, 254, 254, 32766, 65534, 1000, -2, 1.5, 1.25];\n"
+        "  const taOut = [];\n"
+        "  for (let t = 0; t < tas.length; t++) {\n"
+        "    let r = 0;\n"
+        "    for (let k = 0; k < 40; k++) r = fillAndSum(tas[t], bases[t]);\n"
+        "    taOut.push(r);\n"
+        "  }\n"
+        "  /* Own .length shadow must invalidate TypedArray.prototype.length fast path */\n"
+        "  const shadowed = new Uint16Array([10, 20, 30, 40]);\n"
+        "  let shSum = 0;\n"
+        "  for (let k = 0; k < 40; k++) shSum = fillAndSum(shadowed, 5);\n"
+        "  Object.defineProperty(shadowed, 'length', { value: 2 });\n"
+        "  const shAfter = fillAndSum(shadowed, 100);\n"
+        "  /* 2. Closure-bound loop comparisons: Int32, Float64, and IEEE-754 NaN */\n"
+        "  function makeClosureLoop(limit) {\n"
+        "    return function run() {\n"
+        "      let c = 0;\n"
+        "      for (let i = 0; i < limit; i++) c += 1;\n"
+        "      for (let i = 0; i <= limit; i++) c += 2;\n"
+        "      return c;\n"
+        "    };\n"
+        "  }\n"
+        "  const runI32 = makeClosureLoop(6);\n"
+        "  const runF64 = makeClosureLoop(4.5);\n"
+        "  const runNaN = makeClosureLoop(NaN);\n"
+        "  let ci = 0, cf = 0, cn = 0;\n"
+        "  for (let k = 0; k < 48; k++) { ci = runI32(); cf = runF64(); cn = runNaN(); }\n"
+        "  /* 3. Pure Float64 stencil loop with multiple borrowed arrays and unpinned indices */\n"
+        "  function stencilSim() {\n"
+        "    const w = 16, row = 18;\n"
+        "    function step(x, x0, y, y0, a, invC) {\n"
+        "      let lastRow = 0, cur = row, nextRow = row * 2;\n"
+        "      let lx = x[cur], ly = y[cur];\n"
+        "      ++cur;\n"
+        "      for (let i = 1; i <= w; i++) {\n"
+        "        lx = x[cur] = (x0[cur] + a * (lx + x[cur] + x[lastRow] + x[nextRow])) * invC;\n"
+        "        ly = y[cur] = (y0[cur] + a * (ly + y[++cur] + y[++lastRow] + y[++nextRow])) * invC;\n"
+        "      }\n"
+        "      return Math.round((lx + ly) * 1e6);\n"
+        "    }\n"
+        "    const x = new Array(row * 3).fill(0.5), x0 = new Array(row * 3).fill(0.25);\n"
+        "    const y = new Array(row * 3).fill(0.75), y0 = new Array(row * 3).fill(0.125);\n"
+        "    let out = 0;\n"
+        "    for (let k = 0; k < 48; k++) out = step(x, x0, y, y0, 1, 0.2);\n"
+        "    return out;\n"
+        "  }\n"
+        "  return `${taOut.join(',')}|${shSum}|${shAfter}|${ci}|${cf}|${cn}|${stencilSim()}`;\n"
+        "})()";
+
+    char ref_buf[256] = {0};
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32] = {0};
+        int had_prev = (prev_jit != NULL);
+        if (had_prev)
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u82>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U82 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -8706,6 +8820,9 @@ int main(void)
     if (test_u81_f64_int_tag_invariant_and_typedarray_parity() != 0)
         return 1;
     printf("U81 F64/INT tag invariant, OSR canonicalization & 9-TypedArray parity: PASS\n");
+    if (test_u82_typedarray_len_put_and_closure_cmp_parity() != 0)
+        return 1;
+    printf("U82 9-TypedArray .length/put/get, closure-cmp NaN & F64 stencil parity: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");

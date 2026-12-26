@@ -1525,9 +1525,9 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 if (bric && pg_stub) {
                     const int64_t ht_p1 = (int64_t)(offsetof(JSShape, hash_table) >> 2) + 1;
                     int32_t b_call = tb_new_label(c), b_done = tb_new_label(c);
-                    int32_t b_slow = a64_add_cold(cu, A64_COLD_HELPER2_U32, next_pos, b_done,
+                    int32_t b_slow = a64_add_cold(cu, A64_COLD_HELPER2_U32, pos, b_done,
                                                   (void *)(uintptr_t)tjit_slow_get_field, atom,
-                                                  (uint32_t)is_f2, NULL);
+                                                  (uint32_t)is_f2 | 2u, NULL);
                     a64_ldp_jsval(c, A64_X8, A64_X1, A64_TJIT_SP, -16);
                     a64_cmn_ri(c, 0, A64_X1, 1);
                     a64_b_cond_lbl(c, A64_CC_NE, b_slow);
@@ -2950,19 +2950,42 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             }
             tb_bind_label(c, pe_i32_lbl);
             a64_cbnz_lbl(c, 0, A64_X1, slow_lbl);
-            a64_cmp_ri(c, 0, A64_X5, JS_CLASS_INT32_ARRAY);
-            a64_b_cond_lbl(c, A64_CC_NE, pe_u8_lbl);
+            {
+                int32_t pe_i32_ok = tb_new_label(c);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_INT32_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_EQ, pe_i32_ok);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT32_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, pe_u8_lbl);
+                tb_bind_label(c, pe_i32_ok);
+            }
             a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.int32_ptr));
             a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 2);
             a64_str32(c, A64_X0, A64_X10, 0);
             a64_b_lbl(c, pe_ta_done);
             tb_bind_label(c, pe_u8_lbl);
-            a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT8_ARRAY);
-            a64_b_cond_lbl(c, A64_CC_NE, pe_u8c_lbl);
-            a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
-            a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
-            a64_strb(c, A64_X0, A64_X10, 0);
-            a64_b_lbl(c, pe_ta_done);
+            {
+                int32_t pe_u8_ok = tb_new_label(c), pe_u16_lbl = tb_new_label(c);
+                int32_t pe_u16_ok = tb_new_label(c);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT8_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_EQ, pe_u8_ok);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_INT8_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, pe_u16_lbl);
+                tb_bind_label(c, pe_u8_ok);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint8_ptr));
+                a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
+                a64_strb(c, A64_X0, A64_X10, 0);
+                a64_b_lbl(c, pe_ta_done);
+                tb_bind_label(c, pe_u16_lbl);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT16_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_EQ, pe_u16_ok);
+                a64_cmp_ri(c, 0, A64_X5, JS_CLASS_INT16_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, pe_u8c_lbl);
+                tb_bind_label(c, pe_u16_ok);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.array.u.uint16_ptr));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 1);
+                a64_strh(c, A64_X0, A64_X10, 0);
+                a64_b_lbl(c, pe_ta_done);
+            }
             tb_bind_label(c, pe_u8c_lbl);
             a64_cmp_ri(c, 0, A64_X5, JS_CLASS_UINT8C_ARRAY);
             a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
@@ -2994,11 +3017,13 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             a64_cmp_ri(c, 0, A64_X4, 1);
             a64_b_cond_lbl(c, A64_CC_LE, slow_lbl);
             int32_t ge2_fast_vals = tb_new_label(c);
+            int ta_len_armed = (jrt && tjit_ta_proto_intact(cu->ctx, jrt));
+            int32_t ge2_try_ta = ta_len_armed ? tb_new_label(c) : slow_lbl;
             a64_ldrh(c, A64_X5, A64_X8, (int64_t)offsetof(JSObject, class_id));
             a64_cmp_ri(c, 0, A64_X5, JS_CLASS_ARRAY);
             a64_b_cond_lbl(c, A64_CC_EQ, ge2_fast_vals);
             a64_cmp_ri(c, 0, A64_X5, JS_CLASS_ARGUMENTS);
-            a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+            a64_b_cond_lbl(c, A64_CC_NE, ge2_try_ta);
             {
                 const int32_t gl_ht_p1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
                 a64_ldr64(c, A64_X9, A64_X8, (int64_t)offsetof(JSObject, shape));
@@ -3032,6 +3057,46 @@ static int a64_emit_pass1(A64CompileCtx *cu)
             a64_mov_rr(c, 0, A64_X0, A64_X0);
             a64_stp_jsval(c, A64_X0, A64_XZR, A64_TJIT_SP, -16);
             a64_b_lbl(c, cont_lbl);
+
+            if (ta_len_armed) {
+                tb_bind_label(c, ge2_try_ta);
+                a64_sub_ri(c, 0, A64_X6, A64_X5, JS_CLASS_UINT8C_ARRAY);
+                a64_cmp_ri(c, 0, A64_X6, JS_CLASS_FLOAT64_ARRAY - JS_CLASS_UINT8C_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_HI, slow_lbl);
+                a64_ldr64(c, A64_X9, A64_X8, (int64_t)offsetof(JSObject, shape));
+                a64_cbz_lbl(c, 1, A64_X9, slow_lbl);
+                a64_ldr32(c, A64_X6, A64_X9, (int64_t)offsetof(JSShape, prop_count));
+                a64_cbnz_lbl(c, 0, A64_X6, slow_lbl);
+                a64_mov_ri64(c, A64_X10, (uint64_t)(uintptr_t)&cu->ctx->rt->property_ic_epoch);
+                a64_ldr64(c, A64_X10, A64_X10, 0);
+                a64_mov_ri64(c, A64_X11, jrt->ta_proto_epoch);
+                a64_cmp_rr(c, 1, A64_X10, A64_X11);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldr64(c, A64_X10, A64_TJIT_CTX, (int64_t)offsetof(JSContext, class_proto));
+                a64_add_ext64(c, A64_X10, A64_X10, A64_X5, 4);
+                a64_ldr64(c, A64_X10, A64_X10, 0);
+                a64_ldr64(c, A64_X11, A64_X9, (int64_t)offsetof(JSShape, proto));
+                a64_cmp_rr(c, 1, A64_X10, A64_X11);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, u.typed_array));
+                a64_cbz_lbl(c, 1, A64_X10, slow_lbl);
+                a64_ldrb(c, A64_X11, A64_X10, (int64_t)offsetof(JSTypedArray, track_rab));
+                a64_cbnz_lbl(c, 0, A64_X11, slow_lbl);
+                a64_ldr64(c, A64_X10, A64_X10, (int64_t)offsetof(JSTypedArray, buffer));
+                a64_ldr64(c, A64_X10, A64_X10, (int64_t)offsetof(JSObject, u.array_buffer));
+                a64_ldrb(c, A64_X11, A64_X10, (int64_t)offsetof(JSArrayBuffer, detached));
+                a64_cbnz_lbl(c, 0, A64_X11, slow_lbl);
+                a64_ldr32(c, A64_X11, A64_X10, (int64_t)offsetof(JSArrayBuffer, max_byte_length));
+                a64_cmp_ri(c, 0, A64_X11, 0);
+                a64_b_cond_lbl(c, A64_CC_GE, slow_lbl);
+                a64_ldr32(c, A64_X0, A64_X8, (int64_t)offsetof(JSObject, u.array.count));
+                a64_cmp_ri(c, 0, A64_X0, 0);
+                a64_b_cond_lbl(c, A64_CC_LT, slow_lbl);
+                a64_sub_ri(c, 0, A64_X4, A64_X4, 1);
+                a64_str32(c, A64_X4, A64_X8, A64_QJS_REF_COUNT_OFF);
+                a64_stp_jsval(c, A64_X0, A64_XZR, A64_TJIT_SP, -16);
+                a64_b_lbl(c, cont_lbl);
+            }
 
             tb_bind_label(c, str_lbl);
             a64_add_ri(c, 0, A64_X3, A64_X2, 7); /* JS_TAG_STRING(-7) / JS_TAG_STRING_ROPE(-6) */

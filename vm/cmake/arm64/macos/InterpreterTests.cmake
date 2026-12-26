@@ -10,6 +10,13 @@ add_executable(macos-arm64-cvm-unwind
 target_link_libraries(macos-arm64-cvm-unwind PRIVATE qjs)
 add_test(NAME macos-arm64-cvm-unwind COMMAND macos-arm64-cvm-unwind)
 
+add_executable(macos-arm64-tls-mt
+               "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_macos_arm64_tls_mt.c")
+target_link_libraries(macos-arm64-tls-mt PRIVATE qjs Threads::Threads)
+add_test(NAME macos-arm64-tls-mt COMMAND macos-arm64-tls-mt)
+set_tests_properties(macos-arm64-tls-mt PROPERTIES PASS_REGULAR_EXPRESSION "MACOS_ARM64_TLS_MT_OK"
+                                                   TIMEOUT 120)
+
 add_executable(macos-arm64-c-invoke tests/common/linux/native_linux_c_invoke.c)
 target_link_libraries(macos-arm64-c-invoke PRIVATE qjs)
 foreach(

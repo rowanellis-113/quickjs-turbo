@@ -1,6 +1,7 @@
 # Native macOS ARM64 (Darwin/Mach-O) generation is a normal dependency edge before core compilation.
 enable_language(ASM)
 include("${CMAKE_CURRENT_LIST_DIR}/../FeatureDefines.cmake")
+list(APPEND qjs_defines "QJS_UNIFIED_TLS_HEADER=\"macos-arm64-tls-ic.h\"")
 set(qjs_arm_vm_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/aarch64-vm")
 set(qjs_arm_vm_core "${qjs_arm_vm_dir}/quickjs-aarch64.c")
 set(qjs_arm_vm_assembly "${qjs_arm_vm_dir}/interpreter-aarch64-number-dataflow.S")

@@ -779,9 +779,16 @@ typedef struct TJitClosSiteChunk {
 static inline int tjit_wx_begin_write(TJitChunk *ch, size_t page_lo, size_t page_hi)
 {
 #ifdef TJIT_DARWIN_MAP_JIT
+#ifdef MADV_FREE_REUSE
+    if (page_hi > ch->rx_end) {
+        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+        (void)madvise(ch->base + new_lo, page_hi - new_lo, MADV_FREE_REUSE);
+    }
+#else
     (void)ch;
     (void)page_lo;
     (void)page_hi;
+#endif
     pthread_jit_write_protect_np(0);
     return 0;
 #elif defined(_WIN32)
@@ -909,11 +916,19 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     }
 #elif defined(TJIT_DARWIN_MAP_JIT)
     /* Apple Silicon hardened runtime enforces thread-level APRR W^X on MAP_JIT regions */
+    int mmap_fd = -1;
+#if defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+    mmap_fd = (int)VM_MAKE_TAG((unsigned)VM_MEMORY_APPLICATION_SPECIFIC_1 + 1u);
+#endif
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
         jrt->max_bytes >= sz) {
-        size_t rsz = (jrt->max_bytes + 16383u) & ~(size_t)16383u;
+        size_t pmask = page_sz - 1u;
+        size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
         void *res = mmap(NULL, rsz, PROT_READ | PROT_WRITE | PROT_EXEC,
-                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
+                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, mmap_fd, 0);
+        if (res == MAP_FAILED && mmap_fd != -1)
+            res = mmap(NULL, rsz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
         if (res != MAP_FAILED) {
             pthread_jit_write_protect_np(1);
             jrt->arena_res_base = (uint8_t *)res;
@@ -931,9 +946,15 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     }
     if (mem == MAP_FAILED) {
         mem = mmap(NULL, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
-        if (mem == MAP_FAILED)
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, mmap_fd, 0);
+        if (mem == MAP_FAILED && mmap_fd != -1)
+            mem = mmap(NULL, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
+        if (mem == MAP_FAILED) {
+            if (errno == EPERM || errno == EACCES)
+                jrt->enabled = 0; /* Graceful hardened-runtime fallback to native Tier-0 VM */
             return NULL;
+        }
         pthread_jit_write_protect_np(1);
     }
 #else

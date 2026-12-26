@@ -1013,8 +1013,13 @@ static void tjit_reclaim_dead_tier1_chunks(JSRuntime *rt, TJitRuntime *jrt)
         if (ch->rx_end > 0)
             (void)VirtualFree(ch->base, ch->rx_end, MEM_DECOMMIT);
 #elif defined(TJIT_DARWIN_MAP_JIT)
-        if (ch->rx_end > 0)
+        if (ch->rx_end > 0) {
+#ifdef MADV_FREE_REUSABLE
+            (void)madvise(ch->base, ch->rx_end, MADV_FREE_REUSABLE);
+#else
             (void)madvise(ch->base, ch->rx_end, MADV_FREE);
+#endif
+        }
 #elif defined(__APPLE__)
         if (ch->rx_end > 0) {
             (void)mprotect(ch->base, ch->rx_end, PROT_NONE);
