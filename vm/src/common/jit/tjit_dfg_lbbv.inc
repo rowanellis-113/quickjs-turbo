@@ -581,7 +581,14 @@ static void tc_sc_emit_reload_live_xmm(TJitBuf *c, const TJitCompiler *tc)
                 int breg = tc->sc[i].is_arg ? X_R15 : X_R14;
                 int32_t disp = (int32_t)(tc->sc[i].idx * 16);
                 if (tc->sc[i].ktag == TJIT_KTAG_F64) {
+                    int32_t sl_f = tb_new_label(c), sl_d = tb_new_label(c);
+                    x_cmp32_mi(c, breg, disp + 8, JS_TAG_FLOAT64);
+                    x_jcc(c, X_CC_E, sl_f);
+                    x_cvtsi2sd_rm(c, tc->sc[i].xmm, breg, disp);
+                    x_jmp(c, sl_d);
+                    tb_bind(c, sl_f);
                     x_movsd_rm(c, tc->sc[i].xmm, breg, disp);
+                    tb_bind(c, sl_d);
                 } else {
                     x_mov32_rm(c, X_R11, breg, disp);
                     x_movd_xr(c, tc->sc[i].xmm, X_R11);

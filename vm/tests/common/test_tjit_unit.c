@@ -8499,6 +8499,130 @@ static int test_u79_math_sqrt_json_decline_and_abi_canary(void)
     return 0;
 }
 
+static int test_u81_f64_int_tag_invariant_and_typedarray_parity(void)
+{
+    static const char src[] =
+        "(() => {\n"
+        "  /* Gate A-1 Vector 1: OP_mod with Float64 operand returning exact JS_TAG_INT */\n"
+        "  function f_mod(flag) {\n"
+        "    var base = 6.5; base = base - 0.5;\n"
+        "    var acc = 0.5; acc = base % 4;\n"
+        "    if (flag) { flag = 2; }\n"
+        "    return acc - 0.5;\n"
+        "  }\n"
+        "  /* Gate A-1 Vector 2: BOOL operands in OP_div / OP_sub / OP_mul and OP_pow exact int */\n"
+        "  function f_bool_div(flag) {\n"
+        "    var b = true, acc = 0.5;\n"
+        "    acc = b / 1;\n"
+        "    if (flag) { flag = 2; }\n"
+        "    return acc - 0.5;\n"
+        "  }\n"
+        "  function f_bool_sub_mul_pow(flag) {\n"
+        "    var b = true, x = 2.5 - 0.5;\n"
+        "    var s = x - b;\n"
+        "    var m = x * b;\n"
+        "    var p = x ** 3;\n"
+        "    if (flag) { flag = 2; }\n"
+        "    return (s - 0.5) + (m - 0.5) + (p - 0.5);\n"
+        "  }\n"
+        "  /* Gate A-1 Vector 3A & 3B: Mid-loop OSR pinned (XMM8..11) and unpinned (5th+ local) */\n"
+        "  function f_div_osr(n) {\n"
+        "    let d = 1, acc = 4 / d;\n"
+        "    for (let i = 0; i < n; i++) acc = acc / d;\n"
+        "    return acc;\n"
+        "  }\n"
+        "  function f_div_unpinned(n) {\n"
+        "    let d = 1, a = 0.5, b = 1.5, c = 2.5, g = 3.5, acc = 4 / d;\n"
+        "    for (let i = 0; i < n; i++) { a -= 0.25; b -= 0.25; c -= 0.25; g -= 0.25; acc = acc / d; }\n"
+        "    return acc + (a === 0.5 - n * 0.25 ? 1 : -1000);\n"
+        "  }\n"
+        "  /* Gate A-1 Vector 3C: OSR with arg slot holding JS_TAG_INT (borrowed argv protection) */\n"
+        "  function f_div_arg_osr(acc, n) {\n"
+        "    let d = 1;\n"
+        "    for (let i = 0; i < n; i++) acc = acc / d;\n"
+        "    return acc;\n"
+        "  }\n"
+        "  /* Gate B-1: All 9 numeric TypedArray types through local-slot OP_get_array_el */\n"
+        "  function sumTA(arr, n) {\n"
+        "    let s = 0;\n"
+        "    for (let i = 0; i < n; i++) s += arr[i & 3];\n"
+        "    return s;\n"
+        "  }\n"
+        "  let r_mod = 0, r_bdiv = 0, r_bsmp = 0;\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    r_mod = f_mod(i & 1);\n"
+        "    r_bdiv = f_bool_div(i & 1);\n"
+        "    r_bsmp = f_bool_sub_mul_pow(i & 1);\n"
+        "  }\n"
+        "  const r_osr_pin = f_div_osr(200000);\n"
+        "  const r_osr_unpin = f_div_unpinned(200000);\n"
+        "  const r_osr_arg = f_div_arg_osr(4, 200000);\n"
+        "  const tas = [\n"
+        "    new Int8Array([-128, -1, 0, 127]),\n"
+        "    new Uint8Array([0, 1, 128, 255]),\n"
+        "    new Uint8ClampedArray([0, 10, 200, 255]),\n"
+        "    new Int16Array([-32768, -1, 0, 32767]),\n"
+        "    new Uint16Array([0, 1, 32768, 65535]),\n"
+        "    new Int32Array([-100000, -1, 0, 100000]),\n"
+        "    new Uint32Array([0, 1, 0x7fffffff, 0x80000005]),\n"
+        "    new Float32Array([-1.5, 0.25, 1.5, 2.75]),\n"
+        "    new Float64Array([-1.25, 0.5, 2.5, 4.25]),\n"
+        "  ];\n"
+        "  const taSums = [];\n"
+        "  for (let t = 0; t < tas.length; t++) {\n"
+        "    let v = 0;\n"
+        "    for (let k = 0; k < 24; k++) v = sumTA(tas[t], 16);\n"
+        "    taSums.push(v);\n"
+        "  }\n"
+        "  return `${r_mod}|${r_bdiv}|${r_bsmp}|${r_osr_pin}|${r_osr_unpin}|${r_osr_arg}|${taSums.join(',')}`;\n"
+        "})()";
+
+    const char *expected = "1.5|0.5|9.5|4|5|4|-8,1536,1860,-8,393216,-4,17179869204,12,24";
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32] = {0};
+        int had_prev = (prev_jit != NULL);
+        if (had_prev)
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u81>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs || strcmp(cs, expected) != 0) {
+                fprintf(stderr, "U81 mismatch (mode=%d): got '%s', expected '%s'\n", mode,
+                        cs ? cs : "<null>", expected);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -8654,6 +8778,9 @@ int main(void)
     if (test_u80_mid_alloc_gc_cache_reentrancy() != 0)
         return 1;
     printf("U80 mid-alloc GC substr_cache/sk_cache re-entrancy & 0-leak: PASS\n");
+    if (test_u81_f64_int_tag_invariant_and_typedarray_parity() != 0)
+        return 1;
+    printf("U81 F64/INT tag invariant, OSR canonicalization & 9-TypedArray parity: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");

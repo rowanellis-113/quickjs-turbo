@@ -3231,6 +3231,87 @@ Relocation section '.rela.text' at offset 0x400 contains 1 entries:
                 with self.assertRaisesRegex(ValueError, "expected BUILD.json baseline_jit=true"):
                     verify_sdk_receipt.verify(sdk, platform, commit)
 
+            # Non-x86-Linux non-macOS SDKs: linux-aarch64*, windows-x86_64-*, android-ndk
+            for platform, slug, bin_rel, lib_rel in (
+                ("linux-aarch64", "linux_aarch64", "bin/qjs", "lib/libqjs.a"),
+                ("linux-aarch64-musl", "linux_aarch64", "bin/qjs", "lib/libqjs.a"),
+                ("windows-x86_64-msvc-md", "win_x86_64", "bin/qjs.exe", "lib/qjs.lib"),
+                ("windows-x86_64-mingw", "win_x86_64", "bin/qjs.exe", "lib/libqjs.a"),
+            ):
+                sdk = root / platform
+                (sdk / bin_rel).parent.mkdir(parents=True, exist_ok=True)
+                (sdk / lib_rel).parent.mkdir(parents=True, exist_ok=True)
+                (sdk / bin_rel).write_bytes(b"bin-" + platform.encode("ascii"))
+                (sdk / lib_rel).write_bytes(b"lib-" + platform.encode("ascii"))
+                pregen_dir = sdk / "share/quickjs-turbo/pregen" / slug
+                pregen_dir.mkdir(parents=True, exist_ok=True)
+                inc_bytes = b"/* pregen */\n"
+                (pregen_dir / "vm.S").write_bytes(inc_bytes)
+                (sdk / "quickjs-turbo-version.json").write_text(
+                    json.dumps({"platform": platform, "git_sha": commit}), encoding="utf-8"
+                )
+                manifest = {
+                    "schema": 1,
+                    "slug": slug,
+                    "baseline_jit": "ON",
+                    "file_count": 1,
+                    "files": {"vm.S": hashlib.sha256(inc_bytes).hexdigest()},
+                }
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+                verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps({**manifest, "baseline_jit": "OFF"}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected baseline_jit=ON"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+
+            android_sdk = root / "android-ndk"
+            (android_sdk / "android-ndk-manifest.json").parent.mkdir(parents=True, exist_ok=True)
+            (android_sdk / "android-ndk-manifest.json").write_text("{}", encoding="utf-8")
+            (android_sdk / "quickjs-turbo-version.json").write_text(
+                json.dumps({"platform": "android-ndk", "git_sha": commit}), encoding="utf-8"
+            )
+            for abi in ("arm64-v8a", "x86_64", "armeabi-v7a", "x86"):
+                p = android_sdk / abi / "lib/libqjs.a"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"android-" + abi.encode("ascii"))
+            for slug in ("android_arm64", "android_x86_64"):
+                pd = android_sdk / "pregen" / slug
+                pd.mkdir(parents=True, exist_ok=True)
+                b = b"/* android pregen */\n"
+                (pd / "vm.S").write_bytes(b)
+                (pd / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(
+                        {
+                            "schema": 1,
+                            "slug": slug,
+                            "baseline_jit": "ON",
+                            "debugger": "OFF",
+                            "file_count": 1,
+                            "files": {"vm.S": hashlib.sha256(b).hexdigest()},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            verify_sdk_receipt.verify(android_sdk, "android-ndk", commit)
+            (android_sdk / "pregen/android_arm64/PREGEN-MANIFEST.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "slug": "android_arm64",
+                        "baseline_jit": "ON",
+                        "debugger": "ON",
+                        "file_count": 1,
+                        "files": {"vm.S": hashlib.sha256(b"/* android pregen */\n").hexdigest()},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "expected debugger=OFF"):
+                verify_sdk_receipt.verify(android_sdk, "android-ndk", commit)
+
 
 class TurboHistoryTests(unittest.TestCase):
     def test_replay_preserves_order_and_body(self) -> None:
