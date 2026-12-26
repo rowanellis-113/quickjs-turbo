@@ -1,4 +1,6 @@
 /* Runtime Darwin libunwind + immediate single-step unw_step register verification for ARM64 VM/CVM. */
+#include <dlfcn.h>
+#include <execinfo.h>
 #include <libunwind.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -379,6 +381,162 @@ static __attribute__((noinline)) int invoke_js_fn(JSContext *ctx, const JSValue 
     return rc == 0 ? (int)out : -2;
 }
 
+#ifdef QJS_BASELINE_JIT
+typedef struct TJitBtStats {
+    int calls;
+    int bt_ok;
+    int unw_hit_jit;
+    int fp_reached_host;
+    int max_bt_depth;
+} TJitBtStats;
+
+static TJitBtStats g_tjit_bt_stats;
+
+static __attribute__((noinline)) JSValue js_probe_darwin_backtrace(JSContext *ctx,
+                                                                   JSValueConst this_val, int argc,
+                                                                   JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    void *frames[64];
+    int n = backtrace(frames, 64);
+    g_tjit_bt_stats.calls++;
+    if (n > g_tjit_bt_stats.max_bt_depth)
+        g_tjit_bt_stats.max_bt_depth = n;
+    if (n >= 3) {
+        Dl_info top_info;
+        if (dladdr(frames[0], &top_info) != 0 && top_info.dli_fname != NULL)
+            g_tjit_bt_stats.bt_ok++;
+    }
+
+    /* Walk through Mach-O C frames via Darwin libunwind until reaching a live AArch64 TJIT PC
+     * (no static Mach-O image -> dladdr == 0), then verify TJIT's x29/x30 FP chain reaches back
+     * into the host Mach-O binary. */
+    unw_context_t uctx;
+    unw_cursor_t cur;
+    if (unw_getcontext(&uctx) == 0 && unw_init_local(&cur, &uctx) == 0) {
+        for (int step = 0; step < 16; step++) {
+            int rc = unw_step(&cur);
+            unw_word_t nip = 0, nsp = 0, nfp = 0;
+            if (unw_get_reg(&cur, UNW_REG_IP, &nip) != 0 ||
+                unw_get_reg(&cur, UNW_REG_SP, &nsp) != 0 ||
+                unw_get_reg(&cur, UNW_ARM64_FP, &nfp) != 0)
+                break;
+            Dl_info info;
+            int known =
+                nip != 0 && dladdr((void *)(uintptr_t)nip, &info) != 0 && info.dli_fname != NULL;
+            if (nip != 0 && !known) {
+                g_tjit_bt_stats.unw_hit_jit++;
+                if (nfp != 0 && nfp >= nsp && (nfp - nsp) < (1u << 20) && (nfp & 15u) == 0) {
+                    void **fp = (void **)(uintptr_t)nfp;
+                    for (int depth = 0; depth < 8 && fp != NULL; depth++) {
+                        void *ret = fp[1];
+                        void **next = (void **)fp[0];
+                        Dl_info fi;
+                        if (ret != NULL && dladdr(ret, &fi) != 0 && fi.dli_fname != NULL) {
+                            g_tjit_bt_stats.fp_reached_host++;
+                            break;
+                        }
+                        if (next == NULL || next <= fp ||
+                            ((uintptr_t)next - (uintptr_t)fp) > (1u << 20) ||
+                            (((uintptr_t)next) & 15u) != 0)
+                            break;
+                        fp = next;
+                    }
+                }
+                break;
+            }
+            if (rc <= 0)
+                break;
+        }
+    }
+    return JS_NewInt32(ctx, n);
+}
+
+static __attribute__((noinline)) void check_tjit_darwin_backtrace(void)
+{
+    const char *prev_jit = getenv("QJS_BASELINE_JIT");
+    const char *prev_thr = getenv("QJS_BASELINE_JIT_THRESHOLD");
+    char saved_jit[32] = {0};
+    char saved_thr[32] = {0};
+    int had_jit = (prev_jit != NULL);
+    int had_thr = (prev_thr != NULL);
+    if (had_jit)
+        snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+    if (had_thr)
+        snprintf(saved_thr, sizeof(saved_thr), "%s", prev_thr);
+
+    setenv("QJS_BASELINE_JIT", "1", 1);
+    setenv("QJS_BASELINE_JIT_THRESHOLD", "1", 1);
+
+    JSRuntime *rt = JS_NewRuntime();
+    if (had_jit)
+        setenv("QJS_BASELINE_JIT", saved_jit, 1);
+    else
+        unsetenv("QJS_BASELINE_JIT");
+    if (had_thr)
+        setenv("QJS_BASELINE_JIT_THRESHOLD", saved_thr, 1);
+    else
+        unsetenv("QJS_BASELINE_JIT_THRESHOLD");
+
+    if (!rt) {
+        fprintf(stderr, "TJIT backtrace test: JS_NewRuntime failed\n");
+        exit(1);
+    }
+    JSContext *ctx = JS_NewContext(rt);
+    if (!ctx) {
+        fprintf(stderr, "TJIT backtrace test: JS_NewContext failed\n");
+        JS_FreeRuntime(rt);
+        exit(1);
+    }
+    JSValue global = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, global, "probeBacktrace",
+                      JS_NewCFunction(ctx, js_probe_darwin_backtrace, "probeBacktrace", 0));
+    JS_FreeValue(ctx, global);
+
+    memset(&g_tjit_bt_stats, 0, sizeof(g_tjit_bt_stats));
+    static const char js_src[] = "function leafProbe(k) {\n"
+                                 "  let s = 0;\n"
+                                 "  for (let i = 0; i < 4; i++) s += probeBacktrace() + (k & 3);\n"
+                                 "  return s;\n"
+                                 "}\n"
+                                 "function outerProbe(n) {\n"
+                                 "  let acc = 0;\n"
+                                 "  for (let i = 0; i < n; i++) acc += leafProbe(i);\n"
+                                 "  return acc;\n"
+                                 "}\n"
+                                 "outerProbe(40);\n";
+    JSValue rv = JS_Eval(ctx, js_src, strlen(js_src), "<tjit_bt>", JS_EVAL_TYPE_GLOBAL);
+    int32_t out = 0;
+    if (JS_IsException(rv) || JS_ToInt32(ctx, &out, rv) != 0 || out <= 0) {
+        fprintf(stderr, "TJIT backtrace test: JS_Eval failed (out=%d)\n", out);
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        exit(1);
+    }
+    JS_FreeValue(ctx, rv);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+
+    if (g_tjit_bt_stats.calls != 160 || g_tjit_bt_stats.bt_ok != 160 ||
+        g_tjit_bt_stats.unw_hit_jit == 0 || g_tjit_bt_stats.fp_reached_host == 0 ||
+        g_tjit_bt_stats.max_bt_depth < 3) {
+        fprintf(stderr,
+                "TJIT Darwin backtrace/unwind failed: calls=%d bt_ok=%d unw_hit_jit=%d "
+                "fp_reached_host=%d max_bt_depth=%d\n",
+                g_tjit_bt_stats.calls, g_tjit_bt_stats.bt_ok, g_tjit_bt_stats.unw_hit_jit,
+                g_tjit_bt_stats.fp_reached_host, g_tjit_bt_stats.max_bt_depth);
+        exit(1);
+    }
+    printf("MACOS_ARM64_TJIT_BACKTRACE_OK calls=%d bt_ok=%d unw_hit_jit=%d fp_reached_host=%d "
+           "max_bt_depth=%d\n",
+           g_tjit_bt_stats.calls, g_tjit_bt_stats.bt_ok, g_tjit_bt_stats.unw_hit_jit,
+           g_tjit_bt_stats.fp_reached_host, g_tjit_bt_stats.max_bt_depth);
+}
+#endif
+
 int main(void)
 {
     const struct mach_header_64 *hdr = (const struct mach_header_64 *)_dyld_get_image_header(0);
@@ -462,6 +620,9 @@ int main(void)
     JS_FreeValue(ctx, v);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
+#ifdef QJS_BASELINE_JIT
+    check_tjit_darwin_backtrace();
+#endif
     printf("MACOS_ARM64_UNWIND_OK cvm_size=%lu vm_size=%lu live_unw_step_probes=%d "
            "immediate_caller_verified=1 regs_verified=x19..x28\n",
            cvm_size, vm_size, g_probe_calls);

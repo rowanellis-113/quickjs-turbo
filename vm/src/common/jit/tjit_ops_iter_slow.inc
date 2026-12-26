@@ -428,16 +428,28 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
         JSShape *sh = p->shape;
         JSRuntime *rt = ctx->rt;
         TJitRuntime *jrt = rt->tjit_rt;
-        if (likely(!p->is_exotic && str->atom_type == JS_ATOM_TYPE_STRING && (sh->is_hashed & 1u) &&
-                   jrt != NULL && !str->is_wide_char)) {
+        if (likely(!p->is_exotic && str->atom_type == JS_ATOM_TYPE_STRING && jrt != NULL &&
+                   !str->is_wide_char)) {
             uint32_t slen = (uint32_t)str->len;
             if (!(slen > 0u && (uint32_t)(str8(str)[0] - (uint8_t)'0') <= 9u)) {
-                TJitIStrPropEntry *ic_tbl = tjit_ensure_istr_cache(jrt);
+                JSObject *oproto_ic =
+                    (JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_OBJECT]) == JS_TAG_OBJECT)
+                        ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
+                        : NULL;
+                int can_istr = ((sh->is_hashed & 1u) != 0) ||
+                               (sh->prop_count == 0 && oproto_ic != NULL &&
+                                sh->proto == oproto_ic && !oproto_ic->is_exotic &&
+                                oproto_ic->shape != NULL && oproto_ic->shape->proto == NULL);
+                TJitIStrPropEntry *ic_tbl = can_istr ? tjit_ensure_istr_cache(jrt) : NULL;
                 if (likely(ic_tbl != NULL)) {
-                    uint32_t ii = (uint32_t)((((uintptr_t)sh >> 5) ^ ((uintptr_t)str >> 4)) &
+                    JSShape *istr_ksh =
+                        (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic)
+                            ? (JSShape *)((uintptr_t)oproto_ic | 1u)
+                            : sh;
+                    uint32_t ii = (uint32_t)((((uintptr_t)istr_ksh >> 5) ^ ((uintptr_t)str >> 4)) &
                                              (TJIT_ISTR_CACHE_SIZE - 1u));
                     TJitIStrPropEntry *ie = &ic_tbl[ii];
-                    if (ie->shape == sh && ie->str == str && ie->atom > 0u &&
+                    if (ie->shape == istr_ksh && ie->str == str && ie->atom > 0u &&
                         ie->atom < (uint32_t)rt->atom_size && rt->atom_array[ie->atom] == str) {
                         if (ie->slot < (uint32_t)sh->prop_count) {
                             const JSShapeProperty *prs = &get_shape_prop(sh)[ie->slot];
@@ -464,7 +476,7 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
                         JSShapeProperty *prs = find_own_property(&pr, p, atom);
                         if (prs) {
                             if ((prs->flags & JS_PROP_TMASK) != JS_PROP_AUTOINIT) {
-                                ie->shape = sh;
+                                ie->shape = istr_ksh;
                                 ie->str = str;
                                 ie->atom = (uint32_t)atom;
                                 ie->slot = (uint32_t)(pr - p->prop);
@@ -492,7 +504,7 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
                         if (cur == NULL) {
                             tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, NULL, 0);
                             if (rt->property_ic_mega_epoch != 0) {
-                                ie->shape = sh;
+                                ie->shape = istr_ksh;
                                 ie->str = str;
                                 ie->atom = (uint32_t)atom;
                                 ie->slot = TJIT_ISTR_SLOT_UNSET;
@@ -1798,6 +1810,40 @@ static __maybe_unused int tjit_slow_apply_elided_rest(TJitState *st, int packed)
     } else {
         sp[-1] = ret;
     }
+    return 0;
+}
+
+static __maybe_unused int tjit_materialize_elided_args(TJitState *st, int32_t aloc, uint32_t pc_off)
+{
+    JSContext *ctx = st->ctx;
+    st->pc = st->b->byte_code_buf + pc_off;
+    tjit_ensure_leaf_sf_pc(st, 0);
+    JSValue aobj = js_build_arguments(ctx, st->argc, st->argv);
+    if (unlikely(JS_IsException(aobj)))
+        return 1;
+    JS_FreeValue(ctx, st->var_buf[aloc]);
+    st->var_buf[aloc] = aobj;
+    return 0;
+}
+
+static __maybe_unused int tjit_materialize_elided_rest(TJitState *st, int32_t rloc, uint32_t packed,
+                                                       uint32_t pc_off)
+{
+    JSContext *ctx = st->ctx;
+    st->pc = st->b->byte_code_buf + pc_off;
+    tjit_ensure_leaf_sf_pc(st, 0);
+    uint32_t rfirst = packed & 0xffffu;
+    int32_t rkind = (int32_t)((packed >> 16) & 1u);
+    int argc = st->argc;
+    int i0 = ((int)rfirst < argc) ? (int)rfirst : argc;
+    int r_argc = argc - i0;
+    JSValue rest =
+        js_create_array(ctx, r_argc, (r_argc > 0) ? (JSValueConst *)&st->argv[i0] : NULL);
+    if (unlikely(JS_IsException(rest)))
+        return 1;
+    JSValue *slot = (rkind == 0) ? &st->var_buf[rloc] : &st->arg_buf[rloc];
+    JS_FreeValue(ctx, *slot);
+    *slot = rest;
     return 0;
 }
 

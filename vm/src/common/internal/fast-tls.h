@@ -61,9 +61,14 @@
 #ifndef QJS_UNIFIED_CACHE_MAY_ALIAS
 #define QJS_UNIFIED_CACHE_MAY_ALIAS QJS_UNIFIED_TLS_MAY_ALIAS
 #endif
+#if defined(__GNUC__) || defined(__clang__)
+#define QJS_UNIFIED_TLS_ALWAYS_INLINE __attribute__((always_inline))
+#else
+#define QJS_UNIFIED_TLS_ALWAYS_INLINE
+#endif
 #define QJS_UNIFIED_OR_FAST_TLS_VAR(type, name, bytes, slot, msg)                                  \
     QJS_UNIFIED_TLS_ASSERT_SLOT(type, 1, slot, msg);                                               \
-    static inline type *name##_tls_ptr(void)                                                       \
+    static inline QJS_UNIFIED_TLS_ALWAYS_INLINE type *name##_tls_ptr(void)                         \
     {                                                                                              \
         return QJS_UNIFIED_TLS_SLOT_PTR(slot, type);                                               \
     }

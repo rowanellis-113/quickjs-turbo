@@ -3,23 +3,19 @@
 Consolidates all hot _Thread_local caches (ASM fast-VM ICs, shared C-call anchor
 slot, FastGetField/CompoundLeaf caches, and RegExp/framework caches) into one
 64-byte aligned _Thread_local struct (QJSMacosArm64FastVMTLS) accessed via a
-lock-free 4-slot inline tpidrro_el0 cache (or the VM's cached tls_base register
-slot [x29, #112]), preventing Apple Clang GlobalOpt TLV scalarization and
-eliminating dyld _tlv_get_addr calls across up to 4 concurrent JS threads.
-The shared anchor pointer slot uses its real pointer type (`struct JSFrameSharedAnchor *`),
-and every opaque typed cache slot is backed by 16-byte-aligned raw unsigned char
-storage whose consumer struct definition carries `__attribute__((__may_alias__))`
-together with compile-time size and alignment assertions.
+lock-free 4-slot reclaimable tpidrro_el0 TSD cache or the VM's cached tls_base
+register slot ([x29, #112]), preventing Apple Clang GlobalOpt TLV scalarization
+and eliminating dyld _tlv_get_addr overhead across main + worker JS threads.
 """
 
 # (field_name, c_type, count_or_none, elem_size, align, asm_label_or_none)
 TLS_SLOTS = (
-    ("leaf_ic", "uint8_t", 2048, 1, 1, ".Lfast_leaf_ic"),
-    ("arr_proto_ic", "uint8_t", 64, 1, 1, ".Lfast_arr_proto_ic"),
-    ("ta_len_ic", "uint8_t", 128, 1, 1, ".Lfast_ta_len_ic"),
+    ("leaf_ic", "uint8_t", 2048, 1, 16, ".Lfast_leaf_ic"),
+    ("arr_proto_ic", "uint8_t", 64, 1, 16, ".Lfast_arr_proto_ic"),
+    ("ta_len_ic", "uint8_t", 128, 1, 16, ".Lfast_ta_len_ic"),
     ("shared_top", "struct JSFrameSharedAnchor *", None, 8, 8, None),
-    ("num_method_ic", "uint8_t", 256, 1, 1, ".Lfast_num_method_ic"),
-    ("str_method_ic", "uint8_t", 256, 1, 1, ".Lfast_str_method_ic"),
+    ("num_method_ic", "uint8_t", 256, 1, 16, ".Lfast_num_method_ic"),
+    ("str_method_ic", "uint8_t", 256, 1, 16, ".Lfast_str_method_ic"),
     ("fg_cache", "unsigned char", 2304, 1, 16, None),
     ("cl_cache", "unsigned char", 12288, 1, 16, None),
     ("regexp_empty_cache", "unsigned char", 192, 1, 16, None),
@@ -55,10 +51,20 @@ def _compute_layout():
 
 TLS_OFFSETS, TLS_SIZES, TLS_ALIGNS, TLS_IC_OFFSETS = _compute_layout()
 
+SHARED_TLS_MACOS_INC = """/* Shared thread-local anchor slot unified with QJSMacosArm64FastVMTLS. MIT. */
+#include "macos-arm64-tls-ic.h"
+QJS_MACOS_TLS_ASSERT_SLOT(JSFrameSharedAnchor *, 1, QJS_MACOS_TLS_SIZE_SHARED_TOP,
+                          QJS_MACOS_TLS_ALIGN_SHARED_TOP, "macOS ARM64 shared_top layout");
+static SHARED_INLINE JSFrameSharedAnchor **js_frame_shared_slot(void)
+{
+    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_SHARED_TOP, JSFrameSharedAnchor *);
+}
+"""
+
 
 def render_tls_header():
     lines = [
-        "/* Auto-generated macOS ARM64 unified Darwin TLV slot offsets and accessors. MIT. */",
+        "/* Auto-generated macOS ARM64 unified Darwin TLV slot offsets and 4-slot TSD cache. MIT. */",
         "#ifndef QJS_MACOS_ARM64_TLS_IC_H",
         "#define QJS_MACOS_ARM64_TLS_IC_H",
         "",
@@ -70,33 +76,32 @@ def render_tls_header():
         "",
         "typedef struct QJSMacosArm64TlsSlot {",
         "    _Atomic(uintptr_t) tsd;",
-        "    void *ptr;",
+        "    _Atomic(void *) ptr;",
         "} QJSMacosArm64TlsSlot;",
         "",
         "#define QJS_MACOS_ARM64_TLS_CACHE_SLOTS 4u",
         'extern QJSMacosArm64TlsSlot qjs_macos_arm64_tls_slots[QJS_MACOS_ARM64_TLS_CACHE_SLOTS] __attribute__((visibility("hidden")));',
         'extern void *qjs_macos_arm64_get_tls_slow(uintptr_t tsd) __attribute__((visibility("hidden"), noinline));',
-        'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), const));',
-        'extern struct JSFrameSharedAnchor **qjs_macos_arm64_get_shared_slot(void) __attribute__((visibility("hidden"), const));',
+        'extern void *qjs_macos_arm64_get_fast_vm_tls(void) __attribute__((visibility("hidden"), noinline));',
         "",
-        "static inline uintptr_t qjs_macos_arm64_read_tsd(void)",
+        "static inline __attribute__((always_inline)) uintptr_t qjs_macos_arm64_read_tsd(void)",
         "{",
         "    uintptr_t tsd;",
         '    __asm__("mrs %0, tpidrro_el0" : "=r"(tsd));',
         "    return tsd & ~(uintptr_t)7u;",
         "}",
         "",
-        "static inline void *qjs_macos_arm64_tls_base_inline(void)",
+        "static inline __attribute__((always_inline)) void *qjs_macos_arm64_tls_base_inline(void)",
         "{",
         "    uintptr_t tsd = qjs_macos_arm64_read_tsd();",
         "    if (__builtin_expect(atomic_load_explicit(&qjs_macos_arm64_tls_slots[0].tsd, memory_order_acquire) == tsd, 1))",
-        "        return qjs_macos_arm64_tls_slots[0].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[0].ptr, memory_order_relaxed);",
         "    if (__builtin_expect(atomic_load_explicit(&qjs_macos_arm64_tls_slots[1].tsd, memory_order_acquire) == tsd, 1))",
-        "        return qjs_macos_arm64_tls_slots[1].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[1].ptr, memory_order_relaxed);",
         "    if (atomic_load_explicit(&qjs_macos_arm64_tls_slots[2].tsd, memory_order_acquire) == tsd)",
-        "        return qjs_macos_arm64_tls_slots[2].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[2].ptr, memory_order_relaxed);",
         "    if (atomic_load_explicit(&qjs_macos_arm64_tls_slots[3].tsd, memory_order_acquire) == tsd)",
-        "        return qjs_macos_arm64_tls_slots[3].ptr;",
+        "        return atomic_load_explicit(&qjs_macos_arm64_tls_slots[3].ptr, memory_order_relaxed);",
         "    return qjs_macos_arm64_get_tls_slow(tsd);",
         "}",
         "",
@@ -169,10 +174,11 @@ def render_tls_source():
         '               "macOS ARM64 fast-VM TLS slot layout contract");\n'
         "_Static_assert(_Alignof(QJSMacosArm64FastVMTLS) >= 16,\n"
         '               "macOS ARM64 fast-VM TLS struct alignment");\n\n'
+        "/* 64-byte alignment keeps hot ICs cache-line aligned on Apple Silicon. */\n"
         "static _Alignas(64) _Thread_local QJSMacosArm64FastVMTLS qjs_macos_arm64_fast_vm_tls;\n"
-        "/* Lock-free 4-slot tpidrro_el0 cache eliminating dyld _tlv_get_addr calls across hot JS threads.\n"
-        " * Slot tsd states: 0 = uninit, 1 = claiming, 2 = retired (owner exited), >=8 (8B-aligned) = live owner TSD. */\n"
-        '__attribute__((visibility("hidden"))) _Alignas(64) QJSMacosArm64TlsSlot qjs_macos_arm64_tls_slots[QJS_MACOS_ARM64_TLS_CACHE_SLOTS];\n'
+        "/* Lock-free 4-slot reclaimable tpidrro_el0 TSD cache eliminating dyld _tlv_get_addr across main + worker JS threads.\n"
+        " * Slot tsd states: 0 = uninit, 1 = claiming, 2 = retired (owner exited, reclaimable), >=8 (8B-aligned) = live owner TSD. */\n"
+        '__attribute__((visibility("hidden"))) _Alignas(64) QJSMacosArm64TlsSlot qjs_macos_arm64_tls_slots[QJS_MACOS_ARM64_TLS_CACHE_SLOTS] = {{0}};\n'
         "static pthread_key_t qjs_macos_arm64_tls_dtor_key;\n"
         "static pthread_once_t qjs_macos_arm64_tls_key_once = PTHREAD_ONCE_INIT;\n"
         "static _Atomic(int) qjs_macos_arm64_tls_key_ready;\n\n"
@@ -193,15 +199,6 @@ def render_tls_source():
         "{\n"
         "    pthread_once(&qjs_macos_arm64_tls_key_once, qjs_macos_arm64_tls_create_key);\n"
         "}\n\n"
-        "static __attribute__((destructor)) void qjs_macos_arm64_tls_lib_fini(void)\n"
-        "{\n"
-        "    if (atomic_exchange_explicit(&qjs_macos_arm64_tls_key_ready, 0, memory_order_acq_rel)) {\n"
-        "        for (unsigned i = 0; i < QJS_MACOS_ARM64_TLS_CACHE_SLOTS; i++) {\n"
-        "            atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].tsd, 2u, memory_order_release);\n"
-        "        }\n"
-        "        pthread_key_delete(qjs_macos_arm64_tls_dtor_key);\n"
-        "    }\n"
-        "}\n\n"
         '__attribute__((visibility("hidden"), noinline)) void *qjs_macos_arm64_get_tls_slow(uintptr_t tsd)\n'
         "{\n"
         "    pthread_once(&qjs_macos_arm64_tls_key_once, qjs_macos_arm64_tls_create_key);\n"
@@ -213,14 +210,14 @@ def render_tls_source():
         "    for (unsigned i = 0; i < QJS_MACOS_ARM64_TLS_CACHE_SLOTS; i++) {\n"
         "        uintptr_t cur = atomic_load_explicit(&qjs_macos_arm64_tls_slots[i].tsd, memory_order_acquire);\n"
         "        if (cur == tsd)\n"
-        "            return qjs_macos_arm64_tls_slots[i].ptr;\n"
+        "            return atomic_load_explicit(&qjs_macos_arm64_tls_slots[i].ptr, memory_order_relaxed);\n"
         "        if (cur == 0u || cur == 2u) {\n"
         "            uintptr_t expected = cur;\n"
         "            if (atomic_compare_exchange_strong_explicit(\n"
         "                    &qjs_macos_arm64_tls_slots[i].tsd, &expected, 1u,\n"
         "                    memory_order_acq_rel, memory_order_relaxed)) {\n"
         "                if (pthread_setspecific(qjs_macos_arm64_tls_dtor_key, (void *)(uintptr_t)(i + 1u)) == 0) {\n"
-        "                    qjs_macos_arm64_tls_slots[i].ptr = p;\n"
+        "                    atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].ptr, p, memory_order_relaxed);\n"
         "                    atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].tsd, tsd, memory_order_release);\n"
         "                } else {\n"
         "                    atomic_store_explicit(&qjs_macos_arm64_tls_slots[i].tsd, 2u, memory_order_release);\n"
@@ -231,13 +228,8 @@ def render_tls_source():
         "    }\n"
         "    return p;\n"
         "}\n\n"
-        '__attribute__((visibility("hidden"), noinline, const)) void *qjs_macos_arm64_get_fast_vm_tls(void)\n'
+        '__attribute__((visibility("hidden"), noinline)) void *qjs_macos_arm64_get_fast_vm_tls(void)\n'
         "{\n"
         "    return qjs_macos_arm64_tls_base_inline();\n"
-        "}\n\n"
-        '__attribute__((visibility("hidden"), noinline, const)) struct JSFrameSharedAnchor **qjs_macos_arm64_get_shared_slot(void)\n'
-        "{\n"
-        "    QJSMacosArm64FastVMTLS *p = (QJSMacosArm64FastVMTLS *)qjs_macos_arm64_tls_base_inline();\n"
-        "    return &p->shared_top;\n"
         "}\n"
     )

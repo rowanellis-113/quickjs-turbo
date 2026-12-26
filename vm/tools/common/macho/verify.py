@@ -41,6 +41,7 @@ FAST_OPT_LEAVES = (
     "JS_FastRest",
     "JS_FastAppend",
     "JS_FastApply",
+    "JS_FastNullProto",
 )
 
 FDE_BLOCK_RE = re.compile(

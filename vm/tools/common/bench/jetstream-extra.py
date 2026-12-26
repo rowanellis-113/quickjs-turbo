@@ -119,22 +119,15 @@ def prepare(corpus, manifest, output):
 def make_host(config, image, path):
     common = "config:" + json.dumps(config, separators=(",", ":"))
     engine = image["engine"]
-    if engine == "node":
-        code = """const fs=require('node:fs'),vm=require('node:vm');
-const nativePerformance=require('node:perf_hooks').performance;
-globalThis.print=(...v)=>fs.writeSync(1,v.map(String).join(' ')+'\\n');
-globalThis.__jetExtra={@CONFIG@,now:()=>nativePerformance.now(),read:p=>fs.readFileSync(p,'utf8'),
- load:p=>vm.runInThisContext(fs.readFileSync(p,'utf8'),{filename:p}),flush:()=>{},exit:n=>process.exit(n),
- readline:()=>{let s='',b=Buffer.alloc(1);while(fs.readSync(0,b,0,1,null)){if(b[0]===10)break;s+=b.toString('utf8');}return s.replace(/\\r$/,'');}};
-""".replace("@CONFIG@", common)
-    else:
-        adapter = (
-            "now:()=>$.agent.monotonicNow(),read:p=>readFile(p),load:p=>loadString(readFile(p)),flush:()=>{},readline:()=>readline(),exit:n=>quit(n)"
-            if engine == "jsc"
-            else ("now:()=>os.now()/1000," if engine == "quickjs-ng" else "now:()=>os.now(),")
-            + "read:p=>std.loadFile(p),load:p=>std.loadScript(p),flush:()=>std.out.flush(),readline:()=>std.in.getline(),exit:n=>std.exit(n)"
-        )
-        code = "globalThis.__jetExtra={" + common + "," + adapter + "};\n"
+    if engine not in ("quickjs-ng", "quickjs-bellard", "jsc"):
+        raise ValueError("Unsupported engine kind (Node --jitless is excluded): " + str(engine))
+    adapter = (
+        "now:()=>$.agent.monotonicNow(),read:p=>readFile(p),load:p=>loadString(readFile(p)),flush:()=>{},readline:()=>readline(),exit:n=>quit(n)"
+        if engine == "jsc"
+        else ("now:()=>os.now()/1000," if engine == "quickjs-ng" else "now:()=>os.now(),")
+        + "read:p=>std.loadFile(p),load:p=>std.loadScript(p),flush:()=>std.out.flush(),readline:()=>std.in.getline(),exit:n=>std.exit(n)"
+    )
+    code = "globalThis.__jetExtra={" + common + "," + adapter + "};\n"
     code += "__jetExtra.load(" + json.dumps(str(HERE / "jetstream-extra-runner.js")) + ");\n"
     path.write_text(code, encoding="utf-8")
 
@@ -259,7 +252,7 @@ def main():
             for key, path in config["preload"].items():
                 if key.endswith(".wasm"):
                     config["binaryPreloads"][path] = list(Path(path).read_bytes())
-            extension = ".cjs" if image["engine"] == "node" else ".js"
+            extension = ".js"
             draft = run / ("host" + extension)
             make_host(config, image, draft)
             host = hosts / (name + "-" + image["engine"] + extension)

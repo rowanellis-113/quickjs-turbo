@@ -28,6 +28,7 @@
 #endif
 #endif
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
 #include <mach/vm_statistics.h>
@@ -37,11 +38,22 @@
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS MAP_ANON
 #endif
+#if defined(TARGET_OS_OSX) && TARGET_OS_OSX &&                                                     \
+    !(defined(TARGET_OS_MACCATALYST) && TARGET_OS_MACCATALYST)
+#define QJS_APPLE_MACOS_JIT_OK 1
+#else
+#define QJS_APPLE_MACOS_JIT_OK 0
+#endif
+#if defined(QJS_BASELINE_JIT) && !QJS_APPLE_MACOS_JIT_OK
+#error                                                                                             \
+    "QJS_BASELINE_JIT is only supported on macOS (TARGET_OS_OSX), not iOS/iPadOS/tvOS/watchOS/visionOS/Mac Catalyst"
+#endif
 #endif
 
 #if defined(QJS_BASELINE_JIT) &&                                                                   \
     (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)) &&                            \
-    (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(_WIN32))
+    (defined(__linux__) || defined(__ANDROID__) ||                                                 \
+     (defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK) || defined(_WIN32))
 #define QJS_TJIT_ARCH_OK 1
 #define QJS_RJIT_ARCH_OK 1
 #endif
@@ -802,9 +814,16 @@ typedef struct TJitClosSiteChunk {
 static inline int tjit_wx_begin_write(TJitChunk *ch, size_t page_lo, size_t page_hi)
 {
 #ifdef TJIT_DARWIN_MAP_JIT
+#ifdef MADV_FREE_REUSE
+    if (page_hi > ch->rx_end) {
+        size_t new_lo = (page_lo < ch->rx_end) ? ch->rx_end : page_lo;
+        (void)madvise(ch->base + new_lo, page_hi - new_lo, MADV_FREE_REUSE);
+    }
+#else
     (void)ch;
     (void)page_lo;
     (void)page_hi;
+#endif
     pthread_jit_write_protect_np(0);
     return 0;
 #elif defined(_WIN32)
@@ -1016,11 +1035,19 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     }
 #elif defined(TJIT_DARWIN_MAP_JIT)
     /* Apple Silicon hardened runtime enforces thread-level APRR W^X on MAP_JIT regions */
+    int mmap_fd = -1;
+#if defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+    mmap_fd = (int)VM_MAKE_TAG((unsigned)VM_MEMORY_APPLICATION_SPECIFIC_1 + 1u);
+#endif
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
         jrt->max_bytes >= sz) {
-        size_t rsz = (jrt->max_bytes + 16383u) & ~(size_t)16383u;
+        size_t pmask = page_sz - 1u;
+        size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
         void *res = mmap(NULL, rsz, PROT_READ | PROT_WRITE | PROT_EXEC,
-                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
+                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, mmap_fd, 0);
+        if (res == MAP_FAILED && mmap_fd != -1)
+            res = mmap(NULL, rsz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
         if (res != MAP_FAILED) {
             pthread_jit_write_protect_np(1);
             jrt->arena_res_base = (uint8_t *)res;
@@ -1038,9 +1065,16 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     }
     if (mem == MAP_FAILED) {
         mem = mmap(NULL, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
-        if (mem == MAP_FAILED)
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, mmap_fd, 0);
+        if (mem == MAP_FAILED && mmap_fd != -1)
+            mem = mmap(NULL, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
+        if (mem == MAP_FAILED) {
+            if (errno == EPERM || errno == EACCES || errno == EINVAL)
+                jrt->enabled =
+                    0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
             return NULL;
+        }
         pthread_jit_write_protect_np(1);
     }
 #else

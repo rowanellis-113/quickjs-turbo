@@ -286,7 +286,6 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 "        JSValue _tjr;\n"
                 "        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, new_target, argc, argv, flags, &_tjr)))\n"
                 "            return _tjr;\n"
-                "        return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);\n"
                 "    }\n" + ci_flag_anchor,
                 1,
             )
@@ -317,7 +316,6 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             + "        JSValue _tjr;\n"
             + "        if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, JS_UNDEFINED, argc, argv, JS_CALL_FLAG_COPY_ARGV, &_tjr)))\n"
             + "            return _tjr;\n"
-            + "        return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);\n"
             + "    }\n",
             1,
         )
