@@ -30,6 +30,7 @@ typedef enum QJSTurboBackend {
     QJS_TURBO_BACKEND_MACOS_ARM64 = 5,
     QJS_TURBO_BACKEND_ANDROID_ARM64 = 6,
     QJS_TURBO_BACKEND_WASM32_TURBO = 7,
+    QJS_TURBO_BACKEND_ANDROID_X86_64 = 8,
 } QJSTurboBackend;
 
 /* Optional bitmask flags for QJSTurboOptions.flags (0 = leave setting unchanged).
@@ -76,7 +77,7 @@ typedef struct QJSTurboInfo {
     uint32_t api_version;    /* QJS_TURBO_API_VERSION */
     QJSTurboBackend backend; /* effective compiled backend */
     /* "LINUX_X86_64", "LINUX_AARCH64", "MACOS_X86_64", "WIN_X86_64",
-     * "MACOS_ARM64", "ANDROID_ARM64", "WASM32_TURBO", "C_FALLBACK" */
+     * "MACOS_ARM64", "ANDROID_ARM64", "WASM32_TURBO", "ANDROID_X86_64", "C_FALLBACK" */
     const char *backend_name;
     uint8_t native_vm_compiled; /* 1 if native ASM VM compiled in, 0 if C_FALLBACK */
     uint8_t
@@ -288,35 +289,41 @@ JS_EXTERN QJSGCIdleStatus QJS_RunGCIdle(JSRuntime *rt, uint64_t budget_us);
  * Requires the Turbo core overlay. */
 JS_EXTERN int QJS_DefineLazyGlobal(JSContext *ctx, JSAtom atom, JSValueConst loader, int flags);
 
-/* QBC lazy bytecode containers:
- * - Header magic 'Q','B','C','\0' + version 2 for scripts/functions or version 3 for modules.
- * - Functions and atoms stay in the mapped image until actually called/referenced.
+/* QBC v2 lazy bytecode container:
+ * - Header magic 'Q','B','C','\0' + version 2 (supports compiled classic scripts,
+ *   non-capturing bytecode closures, multi-entry bundles, and unevaluated ES modules).
+ * - Functions and atoms stay in the mapped/static image until actually called/referenced.
  * - JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) writes QBC v2 for compiled
- *   function bytecode while keeping default JS_WriteObject 100% QuickJS-NG wire-compatible.
- * - JS_ReadObject(..., JS_READ_OBJ_BYTECODE) reads legacy .qbc and both QBC versions
- *   (making a runtime-owned copy of QBC so callers may free buf immediately).
+ *   scripts, non-capturing functions, and eligible ES modules (falling back to standard .qbc
+ *   for modules with import attributes or non-bytecode objects), while keeping default
+ *   JS_WriteObject 100% QuickJS-NG wire-compatible.
+ * - QJS_WriteLazyBytecode() auto-detects compiled functions/closures vs unevaluated JS_TAG_MODULE.
+ *   Module dependencies are resolved by the reader's module loader (call JS_ResolveModule before
+ *   JS_EvalFunction); import attributes are rejected with TypeError.
+ * - JS_ReadObject(..., JS_READ_OBJ_BYTECODE) reads legacy .qbc and QBC v2 (including read-only
+ *   compatibility with turbo.4 version-3 module blobs), making a runtime-owned copy unless
+ *   QJS_READ_OBJ_STATIC_BUF is passed.
  * - QJS_ReadLazyBytecode() borrows a QBC buffer until release_fn runs and falls back to
  *   JS_ReadObject() for legacy .qbc (invoking release_fn once).
- * - Scope: QBC v2 supports compiled classic scripts (JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY)
- *   and non-capturing bytecode closures (closure_var_count == 0). Top-level ES Modules
- *   (JS_TAG_MODULE from JS_EVAL_TYPE_MODULE) are not wrapped in QBC v2: QJS_WriteLazyBytecode*
- *   rejects JS_TAG_MODULE by default, while JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE |
- *   QJS_WRITE_OBJ_LAZY) transparently falls back to standard QuickJS-NG .qbc (BC_VERSION).
  * - Intended for trusted local compilation caches (same trust boundary as JS_ReadObject);
  *   Function.prototype.toString() source text is stripped unless written with
  *   JS_WRITE_OBJ_SOURCE_OFFSETS against a QJS_SetImmutableSource() mapping. */
 #define QJS_WRITE_OBJ_LAZY (1 << 16)
 
-/* Only for QJS_WriteLazyBytecode. Write one unevaluated JS_TAG_MODULE as QBC v3.
- * Dependencies are resolved by the reader's module loader, not bundled. Import
- * attributes are unsupported. Call JS_ResolveModule before JS_EvalFunction.
- * QBC v2 readers reject v3. Use standard bytecode for older readers. */
-#define QJS_WRITE_OBJ_LAZY_MODULE (1 << 17)
+/* Deprecated no-op kept for source compatibility: QJS_WriteLazyBytecode() and
+ * JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) now auto-detect JS_TAG_MODULE
+ * and emit unified QBC v2 module images directly. */
+#define QJS_WRITE_OBJ_LAZY_MODULE 0
 
-/* Opt in at read time with QJS_ReadLazyBytecode or JS_ReadObject. Only affects
- * v3 modules. Trade first access time for less retained memory when many
- * non-capturing class methods go unused. The image must stay alive until release. */
+/* Opt in at read time with QJS_ReadLazyBytecode or JS_ReadObject. Applies to
+ * QBC v2 modules and scripts. Trade first access time for less retained memory
+ * when many non-capturing class methods go unused. The image must stay alive until release. */
 #define QJS_READ_OBJ_LAZY_METHODS (1 << 16)
+
+/* Opt in with JS_ReadObject(..., JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF) when buf points
+ * to immutable static storage (e.g. qjsc-generated C .rodata arrays) that outlives the JSRuntime,
+ * avoiding the internal heap copy and borrowing pc2line tables zero-copy. */
+#define QJS_READ_OBJ_STATIC_BUF (1 << 17)
 
 typedef void QJSBufferReleaseFunc(void *opaque, const uint8_t *buf, size_t len);
 
@@ -329,8 +336,7 @@ typedef struct QJSLazyBytecodeStats {
 
 typedef struct QJSLazyImage QJSLazyImage;
 
-/* Write a script or non-capturing closure as QBC v2, or a module as QBC v3
- * with QJS_WRITE_OBJ_LAZY_MODULE. The latter requires the Turbo core overlay.
+/* Write a compiled script, non-capturing closure, or unevaluated ES module as unified QBC v2.
  * The returned buffer is allocated via the runtime allocator (js_malloc); caller owns it
  * and MUST release it with js_free(ctx, buf) / js_free_rt(rt, buf) (never libc free()). */
 JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueConst obj,

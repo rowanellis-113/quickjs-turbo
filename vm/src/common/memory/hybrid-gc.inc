@@ -46,6 +46,16 @@ static void js_hybrid_gc_init(JSRuntime *rt, const JSMallocFunctions *mf)
     rt->startup_gc_prev_in_frame = 0;
     rt->hybrid_gc_full_pending = 0;
     rt->hybrid_draining_deferred = 0;
+    rt->hybrid_gc_last_minor_us = 0;
+    rt->arena_slab_pool = NULL;
+    rt->arena_slab_pool_ok = 0;
+#if (!defined(_WIN32) || defined(_WIN64)) && !defined(__wasi__) && !defined(__EMSCRIPTEN__) &&     \
+    !JS_ARENA_LARGE_BLOCKS_ONLY
+    if (mf && mf->js_malloc == js_def_malloc && mf->js_free == js_def_free &&
+        !getenv("QJS_DISABLE_ARENA_MMAP")) {
+        rt->arena_slab_pool_ok = 1;
+    }
+#endif
 }
 
 static void js_hybrid_unlink_boundary(JSRuntime *rt)
@@ -90,7 +100,8 @@ static void js_hybrid_on_free_runtime(JSRuntime *rt)
     }
 }
 
-static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
+static QJS_HYBRID_INLINE bool js_hybrid_try_arena_free(JSRuntime *rt, void *ptr, bool check_size,
+                                                       size_t *out_free_size)
 {
     if (likely(ptr != NULL)) {
         JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
@@ -102,14 +113,12 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
             JSArena *ar =
                 (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
             JSMallocState *s = &rt->malloc_state;
-            if (likely(free_size <= s->malloc_size &&
+            if (likely((!check_size || free_size <= s->malloc_size) &&
                        (ar->n_used_blocks > 1 || (rt->fast_pool_ok && !s->malloc_limit &&
                                                   ar->free_link.next == ar->free_link.prev)))) {
 #ifdef QJS_DEBUGGER
                 qjs_debug_on_heap_entity_free(rt, ptr);
 #endif
-                s->malloc_count--;
-                s->malloc_size -= free_size;
                 QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
                 b->u.free_next = ar->first_free_block;
                 ar->first_free_block = block_idx;
@@ -118,9 +127,21 @@ static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
                 if (unlikely(ar->n_used_blocks == ar->n_blocks))
                     list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
                 ar->n_used_blocks--;
-                return;
+                *out_free_size = free_size;
+                return true;
             }
         }
+    }
+    return false;
+}
+
+static inline void js_hybrid_free_rt_fast(JSRuntime *rt, void *ptr)
+{
+    size_t free_size;
+    if (likely(js_hybrid_try_arena_free(rt, ptr, true, &free_size))) {
+        rt->malloc_state.malloc_count--;
+        rt->malloc_state.malloc_size -= free_size;
+        return;
     }
     js_free_rt(rt, ptr);
 }
@@ -202,34 +223,11 @@ static QJS_HYBRID_INLINE void js_hybrid_free_rt_batched(JSRuntime *rt, void *ptr
                                                         JSGCObjectHeader **stack,
                                                         size_t *freed_count, size_t *freed_size)
 {
-    if (likely(ptr != NULL)) {
-        JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
-        if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
-            unsigned int block_idx = b->u.block_idx;
-            unsigned int block_size_idx = b->block_size_idx;
-            unsigned int block_size = arena_block_sizes[block_size_idx];
-            size_t free_size = (size_t)block_size - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
-            JSArena *ar =
-                (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
-            if (likely(ar->n_used_blocks > 1 ||
-                       (rt->fast_pool_ok && !rt->malloc_state.malloc_limit &&
-                        ar->free_link.next == ar->free_link.prev))) {
-#ifdef QJS_DEBUGGER
-                qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
-                QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
-                b->u.free_next = ar->first_free_block;
-                ar->first_free_block = block_idx;
-                QJS_ASAN_POISON_REGION(b->user_data,
-                                       (size_t)block_size - sizeof(JSMallocBlockHeader));
-                if (unlikely(ar->n_used_blocks == ar->n_blocks))
-                    list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
-                ar->n_used_blocks--;
-                (*freed_count)++;
-                (*freed_size) += free_size;
-                return;
-            }
-        }
+    size_t free_size;
+    if (likely(js_hybrid_try_arena_free(rt, ptr, false, &free_size))) {
+        (*freed_count)++;
+        (*freed_size) += free_size;
+        return;
     }
     js_hybrid_flush_malloc(rt, freed_count, freed_size);
     rt->hybrid_free_stack = *stack;
@@ -360,13 +358,6 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
                         }
                     }
                 }
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                if (prop && !qjs_inline_property_current(obj))
-                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
-#else
-                if (prop)
-                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
-#endif
 #ifdef QJS_PROPERTY_IC
                 {
                     int32_t sh_rc = --JS_REF_COUNT(sh);
@@ -396,15 +387,50 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
                         js_hybrid_drop_val_fast(rt, vals[j], &next_cur, &stack, &freed_count,
                                                 &freed_size);
                     }
+#if defined(QJS_TJIT_ARCH_OK)
+                    if (!obj->is_prototype && prop && vals &&
+                        tjit_try_recycle_fast_array(rt, obj, prop, vals)) {
+                        if (unlikely(report))
+                            fast_frees++;
+                        goto next_unlinked_node;
+                    }
+#endif
                     if (vals)
                         js_hybrid_free_rt_batched(rt, vals, &stack, &freed_count, &freed_size);
                 }
-
+#if defined(QJS_TJIT_ARCH_OK)
+                else if (cid == JS_CLASS_OBJECT && !obj->is_prototype && prop &&
+                         tjit_try_recycle_plain_obj(rt, obj, prop)) {
+                    if (unlikely(report))
+                        fast_frees++;
+                    goto next_unlinked_node;
+                }
+#endif
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+                if (prop && !qjs_inline_property_current(obj))
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#else
+                if (prop)
+                    js_hybrid_free_rt_batched(rt, prop, &stack, &freed_count, &freed_size);
+#endif
                 js_hybrid_free_rt_batched(rt, obj, &stack, &freed_count, &freed_size);
                 if (unlikely(report))
                     fast_frees++;
             } else if (likely(cid == JS_CLASS_BYTECODE_FUNCTION && !obj->first_weak_ref &&
                               !obj->u.func.home_object && !obj->is_prototype)) {
+#if defined(QJS_TJIT_ARCH_OK)
+                if (unlikely((obj->turbo_obj_flags & 0x48u) == 0x48u)) {
+                    js_hybrid_flush_malloc(rt, &freed_count, &freed_size);
+                    rt->hybrid_free_stack = stack;
+                    int _rec_cl = tjit_try_recycle_closure_unlinked(rt, obj);
+                    stack = rt->hybrid_free_stack;
+                    if (_rec_cl) {
+                        if (unlikely(report))
+                            fast_frees++;
+                        goto next_unlinked_node;
+                    }
+                }
+#endif
                 JSShape *sh;
                 JSShapeProperty *pr;
                 JSProperty *prop;
@@ -573,6 +599,9 @@ static no_inline QJS_HYBRID_HOT uint32_t js_hybrid_free_unlinked_loop(JSRuntime 
             stack = rt->hybrid_free_stack;
         }
 
+#if defined(QJS_TJIT_ARCH_OK)
+    next_unlinked_node:;
+#endif
         if (next_cur) {
             cur = next_cur;
             if (stack)
@@ -893,12 +922,16 @@ static no_inline void js_hybrid_full_scan(JSRuntime *rt)
     js_property_ic_gc_restore(rt);
     rt->property_ic_gc_mode &= ~JS_IC_GC_SCAN;
 #endif
+#ifdef QJS_PROPERTY_IC
     bool has_dead_shape = false;
+#endif
     list_for_each(el, &rt->tmp_obj_list)
     {
         p = list_entry(el, JSGCObjectHeader, link);
-        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE)
+#ifdef QJS_PROPERTY_IC
+        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE && js_property_ic_shape_refs((JSShape *)p) != 0)
             has_dead_shape = true;
+#endif
         js_hybrid_walk_full_scan2(rt, p);
     }
 #ifdef QJS_PROPERTY_IC
@@ -915,34 +948,11 @@ static no_inline void js_hybrid_full_scan(JSRuntime *rt)
 static QJS_HYBRID_INLINE void
 js_hybrid_free_rt_batched_cycle(JSRuntime *rt, void *ptr, size_t *freed_count, size_t *freed_size)
 {
-    if (likely(ptr != NULL)) {
-        JSMallocBlockHeader *b = container_of(ptr, JSMallocBlockHeader, user_data);
-        if (likely(b->u.block_idx != JS_ARENA_FREE_NIL)) {
-            unsigned int block_idx = b->u.block_idx;
-            unsigned int block_size_idx = b->block_size_idx;
-            unsigned int block_size = arena_block_sizes[block_size_idx];
-            size_t free_size = (size_t)block_size - sizeof(JSMallocBlockHeader) + MALLOC_OVERHEAD;
-            JSArena *ar =
-                (JSArena *)((uint8_t *)b - (size_t)block_size * block_idx - sizeof(JSArena));
-            if (likely(ar->n_used_blocks > 1 ||
-                       (rt->fast_pool_ok && !rt->malloc_state.malloc_limit &&
-                        ar->free_link.next == ar->free_link.prev))) {
-#ifdef QJS_DEBUGGER
-                qjs_debug_on_heap_entity_free(rt, ptr);
-#endif
-                QJS_ASAN_CHECK_NOT_POISONED(b->user_data);
-                b->u.free_next = ar->first_free_block;
-                ar->first_free_block = block_idx;
-                QJS_ASAN_POISON_REGION(b->user_data,
-                                       (size_t)block_size - sizeof(JSMallocBlockHeader));
-                if (unlikely(ar->n_used_blocks == ar->n_blocks))
-                    list_add(&ar->free_link, &rt->arena_state.free_arena_list[block_size_idx]);
-                ar->n_used_blocks--;
-                (*freed_count)++;
-                (*freed_size) += free_size;
-                return;
-            }
-        }
+    size_t free_size;
+    if (likely(js_hybrid_try_arena_free(rt, ptr, false, &free_size))) {
+        (*freed_count)++;
+        (*freed_size) += free_size;
+        return;
     }
     js_hybrid_flush_malloc(rt, freed_count, freed_size);
     js_free_rt(rt, ptr);
@@ -1271,12 +1281,16 @@ static no_inline void js_hybrid_gc_minor(JSRuntime *rt)
     rt->property_ic_gc_mode &= ~JS_IC_GC_SCAN;
 #endif
 
+#ifdef QJS_PROPERTY_IC
     bool has_dead_shape = false;
+#endif
     list_for_each(el, &rt->tmp_obj_list)
     {
         p = list_entry(el, JSGCObjectHeader, link);
-        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE)
+#ifdef QJS_PROPERTY_IC
+        if (JS_GC_TYPE(p) == JS_GC_OBJ_TYPE_SHAPE && js_property_ic_shape_refs((JSShape *)p) != 0)
             has_dead_shape = true;
+#endif
         js_hybrid_walk_minor_scan2(rt, p);
     }
 
@@ -1292,12 +1306,12 @@ static no_inline void js_hybrid_gc_minor(JSRuntime *rt)
 
     if (!list_empty(&rt->tmp_obj_list)) {
 #ifdef QJS_PROPERTY_IC
-        if (has_dead_shape || rt->property_ic_epoch == 0 ||
-            rt->property_ic_epoch != rt->hybrid_last_pruned_ic_epoch) {
+        if (has_dead_shape || rt->property_ic_epoch == 0) {
             rt->gc_phase = JS_GC_PHASE_REMOVE_CYCLES;
             js_property_ic_gc_prune(rt);
             rt->gc_phase = JS_GC_PHASE_NONE;
-            rt->hybrid_last_pruned_ic_epoch = rt->property_ic_epoch;
+            if (rt->property_ic_epoch == 0)
+                rt->hybrid_last_pruned_ic_epoch = 0;
         }
 #endif
         js_hybrid_free_cycles(rt);
@@ -1327,6 +1341,7 @@ static void js_hybrid_run_full_gc(JSRuntime *rt)
     rt->hybrid_gc_full_pending = 0;
     rt->hybrid_gc_full_malloc = rt->malloc_state.malloc_size;
     js_hybrid_link_boundary_tail(rt);
+    js_arena_backing_purge(rt);
 }
 
 static inline size_t js_hybrid_sat_add(size_t a, size_t b)
@@ -1334,10 +1349,27 @@ static inline size_t js_hybrid_sat_add(size_t a, size_t b)
     return (a > SIZE_MAX - b) ? SIZE_MAX : (a + b);
 }
 
+static inline size_t js_hybrid_full_cap(size_t base)
+{
+    if (base < (256u * 1024u))
+        base = 256u * 1024u;
+    size_t full_step = js_hybrid_sat_add(base >> 1, base >> 2);
+    if (full_step > (32u * 1024u * 1024u))
+        full_step = 32u * 1024u * 1024u;
+    size_t full_cap = js_hybrid_sat_add(base, full_step);
+    size_t min_full_cap = js_hybrid_sat_add(base, (512u * 1024u) + (256u * 1024u));
+    return full_cap < min_full_cap ? min_full_cap : full_cap;
+}
+
 static inline size_t js_hybrid_next_threshold(JSRuntime *rt, size_t after, size_t min_step)
 {
-    size_t base_next = js_hybrid_sat_add(after, after >> 1);
-    size_t next = (after >> 1) < min_step ? js_hybrid_sat_add(after, min_step) : base_next;
+    /* Cap the young-gen step on large heaps so dead cyclic subtrees are reclaimed
+     * while still cache-hot rather than ballooning RSS by 50+ MiB between GCs. */
+    size_t step = after >> 1;
+    if (step > (24u * 1024u * 1024u))
+        step = 24u * 1024u * 1024u;
+    size_t base_next = js_hybrid_sat_add(after, step);
+    size_t next = step < min_step ? js_hybrid_sat_add(after, min_step) : base_next;
     size_t lim = rt->malloc_state.malloc_limit;
     if (lim != 0 && next >= lim) {
         if (lim > js_hybrid_sat_add(after, 32u * 1024u)) {
@@ -1449,10 +1481,7 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
         bool small_old_gen = base < (1024u * 1024u);
         if (base < (256u * 1024u))
             base = 256u * 1024u;
-        size_t full_cap = js_hybrid_sat_add(js_hybrid_sat_add(base, base >> 1), base >> 2);
-        size_t min_full_cap = js_hybrid_sat_add(base, (512u * 1024u) + (256u * 1024u));
-        if (full_cap < min_full_cap)
-            full_cap = min_full_cap;
+        size_t full_cap = js_hybrid_full_cap(base);
         size_t emergency_cap = js_hybrid_sat_add(full_cap, full_cap >> 1);
         size_t min_emergency_cap = js_hybrid_sat_add(js_hybrid_sat_add(base, base), 1024u * 1024u);
         if (emergency_cap < min_emergency_cap)
@@ -1556,9 +1585,15 @@ static no_inline void js_hybrid_trigger_gc_slow(JSRuntime *rt)
                         next_thresh = full_cap;
                     rt->malloc_gc_threshold = next_thresh;
                 } else {
-                    size_t next_thresh = after + (after >> 2);
+                    size_t minor_step = after >> 2;
+                    if (minor_step > (16u * 1024u * 1024u))
+                        minor_step = 16u * 1024u * 1024u;
+                    size_t next_thresh = js_hybrid_sat_add(after, minor_step);
                     size_t cap_thresh = full_cap;
-                    size_t min_thresh = after + (after >> 3);
+                    size_t min_step_q = after >> 3;
+                    if (min_step_q > (8u * 1024u * 1024u))
+                        min_step_q = 8u * 1024u * 1024u;
+                    size_t min_thresh = js_hybrid_sat_add(after, min_step_q);
                     if (next_thresh > cap_thresh)
                         next_thresh = cap_thresh;
                     if (next_thresh < min_thresh)
@@ -1607,36 +1642,65 @@ static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us)
 
     /* Phase 2: Fast young-gen Minor GC if young objects exist and Full GC won't run right away.
      * Guard on elapsed <= budget_us / 2 so Phase 2 does not start right at the end of a tight
-     * VSync slice and overshoot budget_us. */
+     * VSync slice and overshoot budget_us. Under bounded 60 Hz VSync ticks (budget_us > 0),
+     * apply a young-gen hysteresis gate so continuous async workloads do not trigger 60 Hz
+     * premature promotions of in-flight temporary objects into Old Gen. */
     if ((rt->hybrid_gc_mode & JS_HYBRID_MODE_PARTIAL) && rt->hybrid_gc_boundary_linked &&
         rt->hybrid_gc_boundary.node.link.next != &rt->gc_obj_list) {
-        uint64_t elapsed = js_hybrid_now_us() - start_us;
-        if (budget_us == 0 || elapsed <= (budget_us >> 1)) {
+        bool run_minor = (budget_us == 0);
+        if (!run_minor) {
+            size_t cur_m = rt->malloc_state.malloc_size;
+            size_t full_cap = js_hybrid_full_cap(rt->hybrid_gc_full_malloc);
+            if (!rt->hybrid_gc_full_pending && cur_m >= full_cap) {
+                run_minor = true;
+            } else if (rt->malloc_gc_threshold != (size_t)-1 && cur_m >= rt->malloc_gc_threshold) {
+                run_minor = true;
+            } else if ((!rt->hybrid_gc_full_pending && rt->hybrid_gc_last_minor_us == 0) ||
+                       ((!rt->hybrid_gc_full_pending || budget_us >= 1000u) &&
+                        rt->hybrid_gc_last_minor_us != 0 &&
+                        (js_hybrid_now_us() - rt->hybrid_gc_last_minor_us) >= 1000000u)) {
+                run_minor = true;
+            }
+        }
+        uint64_t elapsed = run_minor ? (js_hybrid_now_us() - start_us) : 0;
+        if (run_minor && (budget_us == 0 || elapsed <= (budget_us >> 1))) {
             uint64_t rem = (budget_us == 0) ? UINT64_MAX : (budget_us - elapsed);
             uint64_t est = js_hybrid_estimate_full_gc_us(rt, budget_us);
             if (!rt->hybrid_gc_full_pending || (budget_us > 0 && est > rem)) {
                 uint8_t prev_minor_since = rt->hybrid_gc_minor_since_full;
                 js_hybrid_gc_minor(rt);
+                rt->hybrid_gc_last_minor_us = js_hybrid_now_us();
                 {
                     size_t after = rt->malloc_state.malloc_size;
                     size_t base = rt->hybrid_gc_full_malloc;
                     if (base < (256u * 1024u))
                         base = 256u * 1024u;
-                    /* Opportunistic 60 Hz VSync idle sweeps on flat/near-baseline frames must not
-                     * artificially inflate the 12-wave Old-Gen escalation counter. */
-                    if (after <= base + (base >> 3))
+                    /* Opportunistic VSync idle sweeps on flat/near-baseline heaps (< 1.25x base)
+                     * must not artificially inflate the 12-wave Old-Gen escalation counter. */
+                    if (after <= base + (base >> 2))
                         rt->hybrid_gc_minor_since_full = prev_minor_since;
-                    if (!rt->hybrid_gc_full_pending && rt->malloc_gc_threshold != (size_t)-1) {
-                        size_t full_cap =
-                            js_hybrid_sat_add(js_hybrid_sat_add(base, base >> 1), base >> 2);
-                        size_t min_full_cap =
-                            js_hybrid_sat_add(base, (512u * 1024u) + (256u * 1024u));
-                        if (full_cap < min_full_cap)
-                            full_cap = min_full_cap;
-                        size_t next_t = js_hybrid_next_threshold(rt, after, 256u * 1024u);
-                        if (next_t > full_cap)
-                            next_t = full_cap;
-                        rt->malloc_gc_threshold = next_t;
+                    if (rt->malloc_gc_threshold != (size_t)-1) {
+                        size_t full_cap = js_hybrid_full_cap(base);
+                        if (after >= full_cap) {
+                            bool dummy_full = false;
+                            size_t emergency_cap = js_hybrid_sat_add(full_cap, full_cap >> 1);
+                            size_t min_emergency =
+                                js_hybrid_sat_add(js_hybrid_sat_add(base, base), 1024u * 1024u);
+                            if (emergency_cap < min_emergency)
+                                emergency_cap = min_emergency;
+                            rt->hybrid_gc_full_pending = 1;
+                            size_t next_t = js_hybrid_frame_next_threshold(
+                                after, emergency_cap, rt->malloc_state.malloc_limit, &dummy_full);
+                            if (!dummy_full && next_t > rt->malloc_gc_threshold)
+                                rt->malloc_gc_threshold = next_t;
+                        } else {
+                            size_t next_t = js_hybrid_next_threshold(rt, after, 256u * 1024u);
+                            if (next_t > full_cap)
+                                next_t = full_cap;
+                            rt->malloc_gc_threshold = next_t;
+                            if (rt->hybrid_gc_full_pending && rt->hybrid_gc_minor_since_full < 12)
+                                rt->hybrid_gc_full_pending = 0;
+                        }
                     }
                 }
             }

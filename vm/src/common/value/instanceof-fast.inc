@@ -155,7 +155,10 @@ static inline int js_fast_instanceof_impl(JSContext *ctx, JSRuntime *rt, JSValue
     int result = 0;
     if (v_is_obj) {
         uint8_t pslot = e->proto_slot;
-        if (unlikely(pslot == 255u))
+        if (unlikely(pslot == 255u || pslot >= (uint32_t)cshape->prop_count))
+            return 0;
+        JSShapeProperty *ppr = &get_shape_prop(cshape)[pslot];
+        if (unlikely(ppr->atom != JS_ATOM_prototype || (ppr->flags & JS_PROP_TMASK) != 0))
             return 0;
         JSValue pv = ctor->prop[pslot].u.value;
         if (unlikely(!JS_IsObject(pv)))

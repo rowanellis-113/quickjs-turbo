@@ -8,6 +8,7 @@ the already-qualified prepared capsule; no binary object ABI or generated object
 import hashlib
 import json
 import re
+import sys
 from c_workers import module, replace_one
 
 
@@ -169,53 +170,10 @@ JSValue JS_FrameJSONToJSONProperty(JSContext *, JSValueConst, JSAtom, JSValueCon
     )
 
     base = source_text(source, "linux-json.inc")
-    stringify_guard = (
-        "    if ((mode & JSON_NO_STRINGIFY) || !JS_IsUndefined(replacer) || !JS_IsUndefined(space))\n"
-        "        goto original;"
-    )
-    if base.count(stringify_guard) != 2:
-        raise ValueError("ELF JSON stringify guard changed")
-    base = base.replace(
-        stringify_guard,
-        stringify_guard
-        + "\n    if (unlikely(qjs_json_decline_hit(ctx, obj)))\n"
-        + "        goto original;\n"
-        + "    if (JS_IsObject(obj)) {\n"
-        + "        JSValue fast_ret;\n"
-        + "        int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret);\n"
-        + "        if (likely(fast_r != 0))\n"
-        + "            return fast_r < 0 ? JS_EXCEPTION : fast_ret;\n"
-        + "        qjs_json_decline_set(ctx, obj);\n"
-        + "    }",
-    )
-    base = base.replace(
-        "    if (!r)\n        return string_buffer_end(&w.buffer);",
-        "    if (!r) {\n        qjs_json_decline_clear();\n        return string_buffer_end(&w.buffer);\n    }",
-    )
-    base = base.replace(
-        "    if (r < 0)\n        return JS_EXCEPTION;",
-        "    if (r < 0) {\n        qjs_json_decline_clear();\n        return JS_EXCEPTION;\n    }",
-    )
-    elf_orig = (
-        "original:\n"
-        "    if (!(mode & (JSON_NO_STRINGIFY | JSON_NO_CALLBACK)))\n"
-        "        return JS_FrameJSONCallbackStringify(ctx, obj, replacer, space);\n"
-        "    return JS_LegacyJSONStringify(ctx, obj, replacer, space);"
-    )
-    base = replace_one(
-        base,
-        elf_orig,
-        "original: {\n"
-        "    JSValue orig_ret;\n"
-        "    if (!(mode & (JSON_NO_STRINGIFY | JSON_NO_CALLBACK)))\n"
-        "        orig_ret = JS_FrameJSONCallbackStringify(ctx, obj, replacer, space);\n"
-        "    else\n"
-        "        orig_ret = JS_LegacyJSONStringify(ctx, obj, replacer, space);\n"
-        "    qjs_json_decline_clear();\n"
-        "    return orig_ret;\n"
-        "}",
-        "ELF JSON stringify original fallback decline clear",
-    )
+    sys.path.insert(0, str(source / "tools/common/backports"))
+    from json_patch import patch_json_stringify_fast_and_decline
+
+    base = patch_json_stringify_fast_and_decline(base, label="ELF", split_dual_branch=False)
     # Two typed parser fallback operands enter value->source->codeunit->core.
     count = len(re.findall(r"\bjs_json_parse\(", base))
     if count != 2:
@@ -290,18 +248,6 @@ JSValue JS_FrameJSONToJSONProperty(JSContext *, JSValueConst, JSAtom, JSValueCon
     groups.append(island(slot, "linux_json_slot_"))
     entries += ["JS_FrameJSONToJSONProperty", "JS_FrameJSONToJSONSlotState"]
     text = prefix + "\n" + "\n".join(groups)
-    text, n_strtod = re.subn(
-        r"\bvalue = strtod\(buf, NULL\);",
-        "#if defined(QJS_AARCH64_VM_INSTRUMENT) || defined(QJS_X86_VM_INSTRUMENT)\n"
-        "    { JSATODTempMem _atod_tm; value = js_atod(buf, NULL, 10, 0, &_atod_tm); }\n"
-        "#else\n"
-        "    { extern double JS_FrameAtod(const char *, const char **, int, int, JSATODTempMem *);"
-        " JSATODTempMem _atod_tm; value = JS_FrameAtod(buf, NULL, 10, 0, &_atod_tm); }\n"
-        "#endif",
-        text,
-    )
-    if n_strtod != 3:
-        raise ValueError(f"Review all 3 JSON strtod sites: {n_strtod}")
     architecture_record = {}
     if arch_adapt is not None:
         text, architecture_record = arch_adapt(source, output, text, adapter)

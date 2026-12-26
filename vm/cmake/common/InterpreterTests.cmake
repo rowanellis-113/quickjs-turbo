@@ -13,8 +13,12 @@ add_executable(interpreter-env-compat-test tests/common/native_env_compat.c)
 target_include_directories(interpreter-env-compat-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(interpreter-env-compat-test PRIVATE c_std_11)
 add_test(NAME interpreter-env-compat COMMAND interpreter-env-compat-test)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(QJS_USE_PREGEN_ASM)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+else()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_EXECUTABLE)
     add_test(NAME interpreter-target-runner
              COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_target_runner.py")
@@ -37,12 +41,14 @@ add_test(NAME interpreter-wire-interop-read COMMAND interpreter-test-wire_intero
 set_tests_properties(
     interpreter-wire-interop-read PROPERTIES FIXTURES_REQUIRED qjs-wire-local
                                              PASS_REGULAR_EXPRESSION "WIRE_INTEROP_OK read")
-add_test(
-    NAME interpreter-cmake-options-compat
-    COMMAND
-        "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_option_compat.py" --cmake
-        "${CMAKE_COMMAND}")
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-cmake-options-compat
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_option_compat.py" --cmake
+            "${CMAKE_COMMAND}")
+endif()
 foreach(
     instance_mode
     default
@@ -178,15 +184,17 @@ if(NOT QJS_BACKPORT_NATIVE_MODULES AND QJS_BACKPORT_PORTABLE_REGEXP)
     set_tests_properties(interpreter-portable-regexp-differential
                          PROPERTIES PASS_REGULAR_EXPRESSION "REGEXP_DIFFERENTIAL 251621 9b20c58d")
 endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-add_test(
-    NAME interpreter-source-layout
-    COMMAND
-        "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/validate_layout.py"
-        --source "${CMAKE_CURRENT_SOURCE_DIR}")
-add_test(NAME interpreter-c-source-match
-         COMMAND "${Python3_EXECUTABLE}" -B -O
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_c_source_match.py")
+if(Python3_EXECUTABLE)
+    add_test(
+        NAME interpreter-source-layout
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/validate_layout.py" --source
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME interpreter-c-source-match
+             COMMAND "${Python3_EXECUTABLE}" -B -O
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_c_source_match.py")
+endif()
 add_executable(interpreter-test-file_load tests/common/native_file_load.c)
 target_compile_features(interpreter-test-file_load PRIVATE c_std_11)
 target_compile_definitions(
@@ -558,6 +566,13 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
         PRIVATE ${qjs_defines} QJS_FRAME_REGEXP_PRIVATE_UNICODE=1
                 QJS_TEST_REGEXP_TRAILING_SCAN_COUNTER=1)
     target_compile_features(interpreter-test-regexp_trailing_prefilter PRIVATE c_std_11)
+    if(TARGET Threads::Threads
+       AND NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT ANDROID
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_libraries(interpreter-test-regexp_trailing_prefilter PRIVATE Threads::Threads)
+    endif()
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(interpreter-test-regexp_trailing_prefilter PRIVATE -UNDEBUG)
     elseif(WIN32)
@@ -604,7 +619,6 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_BACKPORT_PORTABLE_REGEXP)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_REGEXP_REPLACE_EMPTY=1")
 endif()
 if(QJS_PROPERTY_IC)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Public embedding contracts also run against shared/PORTABLE libraries.
     add_executable(interpreter-test-property_ic_public tests/common/native_property_ic_public.c)
     target_compile_features(interpreter-test-property_ic_public PRIVATE c_std_11)
@@ -623,9 +637,11 @@ if(QJS_PROPERTY_IC)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_IC_ADAPTIVE_WAYS=1")
     set_tests_properties(interpreter-property-ic-public-ic-off
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=1")
-    add_test(NAME interpreter-property-generator
-             COMMAND "${Python3_EXECUTABLE}" -B
-                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic_generator.py")
+    if(Python3_EXECUTABLE)
+        add_test(NAME interpreter-property-generator
+                 COMMAND "${Python3_EXECUTABLE}" -B
+                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic_generator.py")
+    endif()
     add_test(NAME interpreter-property-ic
              COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic.js")
     add_test(NAME interpreter-property-ic-c
@@ -651,6 +667,17 @@ if(QJS_PROPERTY_IC)
         add_test(NAME interpreter-property-ic-host-retain COMMAND interpreter-test-property_ic)
         set_tests_properties(interpreter-property-ic-host-retain
                              PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC_WEAK_PROTO=1")
+        foreach(_ic_wb_test interpreter-property-ic-host interpreter-property-ic-host-c
+                            interpreter-property-ic-host-retain)
+            set_property(
+                TEST ${_ic_wb_test}
+                APPEND
+                PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
+            set_property(
+                TEST ${_ic_wb_test}
+                APPEND
+                PROPERTY LABELS "interpreter-whitebox")
+        endforeach()
         add_executable(interpreter-test-property_ic_adaptive
                        tests/common/native_property_ic_adaptive.c)
         target_link_libraries(interpreter-test-property_ic_adaptive PRIVATE qjs)
@@ -757,6 +784,8 @@ if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         endif()
         set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
                              upstream-test-std PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+        set_tests_properties(upstream-tests-suite upstream-test-std PROPERTIES RESOURCE_LOCK
+                                                                               upstream_worktree)
         set_tests_properties(upstream-test-std PROPERTIES RUN_SERIAL TRUE)
     else()
         if(Python3_EXECUTABLE)
@@ -773,6 +802,7 @@ if(TARGET run-test262 AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
         endif()
         set_tests_properties(upstream-language upstream-builtins upstream-tests-suite
                              PROPERTIES WORKING_DIRECTORY "${QJS_UPSTREAM_DIR}")
+        set_tests_properties(upstream-tests-suite PROPERTIES RESOURCE_LOCK upstream_worktree)
     endif()
 endif()
 if(TARGET api-test)
@@ -1286,6 +1316,72 @@ if(Python3_EXECUTABLE
         interpreter-debugger-overlay-contract
         PROPERTIES PASS_REGULAR_EXPRESSION "DEBUGGER_OVERLAY_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
                    "Traceback|RuntimeError|ValueError")
+    if(QJS_BUILD_CLI
+       AND NOT CMAKE_CROSSCOMPILING
+       AND NOT QJS_DISABLE_PARSER)
+        if(QJS_ENABLE_TURBO_CORE_OVERLAY)
+            set(_qjs_expect_qbcv2 1)
+        else()
+            set(_qjs_expect_qbcv2 0)
+        endif()
+        add_test(
+            NAME interpreter-qjsc-qbc-v2-contract
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_qjsc_qbc_v2.py" --qjsc
+                "$<TARGET_FILE:qjsc>" --expect-qbc-v2 "${_qjs_expect_qbcv2}")
+        set_tests_properties(
+            interpreter-qjsc-qbc-v2-contract
+            PROPERTIES PASS_REGULAR_EXPRESSION "QJSC_QBC_V2_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
+                       "Traceback|RuntimeError|ValueError")
+
+        set(_qjs_e_fixture_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fixtures/qjsc_e")
+        set(_qjs_e_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/test-qjsc-e")
+        set(_qjs_e_app_c "${_qjs_e_gen_dir}/app.c")
+        set(_qjs_e_legacy_c "${_qjs_e_gen_dir}/app_legacy.c")
+
+        add_custom_command(
+            OUTPUT "${_qjs_e_app_c}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qjs_e_gen_dir}"
+            COMMAND "$<TARGET_FILE:qjsc>" -e -o "${_qjs_e_app_c}" main.mjs
+            WORKING_DIRECTORY "${_qjs_e_fixture_dir}"
+            DEPENDS qjsc "${_qjs_e_fixture_dir}/main.mjs" "${_qjs_e_fixture_dir}/dep.mjs"
+            COMMENT "Generate qjsc -e QBC v2 standalone C test (generated/test-qjsc-e/app.c)"
+            VERBATIM)
+        add_executable(interpreter-test-qjsc_e_qbcv2 "${_qjs_e_app_c}")
+        add_qjs_libc_if_needed(interpreter-test-qjsc_e_qbcv2)
+        target_include_directories(interpreter-test-qjsc_e_qbcv2
+                                   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+        target_compile_definitions(interpreter-test-qjsc_e_qbcv2 PRIVATE ${qjs_defines})
+        target_link_libraries(interpreter-test-qjsc_e_qbcv2 PRIVATE qjs)
+        add_test(
+            NAME interpreter-qjsc-e-qbc-v2
+            COMMAND interpreter-test-qjsc_e_qbcv2
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(interpreter-qjsc-e-qbc-v2 PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                  "QJSC_E_TWO_MODULE_OK 42")
+
+        add_custom_command(
+            OUTPUT "${_qjs_e_legacy_c}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qjs_e_gen_dir}"
+            COMMAND "$<TARGET_FILE:qjsc>" --legacy-bytecode -e -o "${_qjs_e_legacy_c}" main.mjs
+            WORKING_DIRECTORY "${_qjs_e_fixture_dir}"
+            DEPENDS qjsc "${_qjs_e_fixture_dir}/main.mjs" "${_qjs_e_fixture_dir}/dep.mjs"
+            COMMENT "Generate qjsc --legacy-bytecode -e C test (generated/test-qjsc-e/app_legacy.c)"
+            VERBATIM)
+        add_executable(interpreter-test-qjsc_e_legacy "${_qjs_e_legacy_c}")
+        add_qjs_libc_if_needed(interpreter-test-qjsc_e_legacy)
+        target_include_directories(interpreter-test-qjsc_e_legacy
+                                   PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${QJS_UPSTREAM_DIR}")
+        target_compile_definitions(interpreter-test-qjsc_e_legacy PRIVATE ${qjs_defines})
+        target_link_libraries(interpreter-test-qjsc_e_legacy PRIVATE qjs)
+        add_test(
+            NAME interpreter-qjsc-e-legacy
+            COMMAND interpreter-test-qjsc_e_legacy
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(interpreter-qjsc-e-legacy PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                  "QJSC_E_TWO_MODULE_OK 42")
+    endif()
 endif()
 if(QJS_DEBUGGER)
     add_executable(interpreter-test-debugger_core tests/common/test_debugger_core.c)
@@ -1373,6 +1469,14 @@ set_tests_properties(interpreter-p0-p2-host PROPERTIES PASS_REGULAR_EXPRESSION "
 
 add_test(NAME interpreter-platform-fastpaths
          COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
+    add_test(NAME interpreter-native-json-family
+             COMMAND qjs_exe
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js")
+    set_tests_properties(
+        interpreter-native-json-family
+        PROPERTIES FAIL_REGULAR_EXPRESSION "JSON_FAMILY_CHECK|Error:|Assertion failed" TIMEOUT 120)
+endif()
 add_test(NAME interpreter-platform-fastpaths-script
          COMMAND qjs_exe --script
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_platform_fastpaths.js")
@@ -1474,6 +1578,30 @@ if(TARGET qjs-core AND NOT BUILD_SHARED_LIBS)
                    INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
                    INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
 
+    if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
+        add_library(qjs-test-p0_p2_probe_re OBJECT src/common/regexp/libregexp.c)
+        if(qjs_probe_defs)
+            target_compile_definitions(qjs-test-p0_p2_probe_re PRIVATE ${qjs_probe_defs})
+        endif()
+        target_compile_definitions(qjs-test-p0_p2_probe_re PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1)
+        if(qjs_probe_inc)
+            target_include_directories(qjs-test-p0_p2_probe_re BEFORE PRIVATE ${qjs_probe_inc})
+        endif()
+        if(qjs_probe_opts)
+            target_compile_options(qjs-test-p0_p2_probe_re PRIVATE ${qjs_probe_opts})
+        endif()
+        if(qjs_probe_deps)
+            add_dependencies(qjs-test-p0_p2_probe_re ${qjs_probe_deps})
+        endif()
+        set_target_properties(
+            qjs-test-p0_p2_probe_re
+            PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF
+                       INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+                       INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF
+                       INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF
+                       INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF)
+    endif()
+
     add_executable(
         interpreter-test-p0_p2_probes
         tests/common/native_p0_p2_host.c $<TARGET_OBJECTS:qjs-test-p0_p2_probe_core>
@@ -1530,10 +1658,372 @@ target_compile_definitions(
     PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1 QJS_TEST_HAS_PROPERTY_IC=$<BOOL:${QJS_PROPERTY_IC}>
             QJS_TEST_VM_INSTRUMENT=$<BOOL:${qjs_test_vm_instrument}>)
 add_test(NAME interpreter-p0-p2-probes COMMAND interpreter-test-p0_p2_probes)
+set_tests_properties(interpreter-p0-p2-probes PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=0" LABELS
+                                                         "interpreter-whitebox")
 
-add_test(NAME interpreter-arch-boundaries
-         COMMAND "${Python3_EXECUTABLE}" -B
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_arch_boundaries.py")
+if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
+    if(TARGET qjs-test-p0_p2_probe_core AND TARGET qjs-test-p0_p2_probe_re)
+        add_executable(
+            tjit-test-unit
+            tests/common/test_tjit_unit.c $<TARGET_OBJECTS:qjs-test-p0_p2_probe_core>
+            $<TARGET_OBJECTS:qjs-test-p0_p2_probe_cfg> $<TARGET_OBJECTS:qjs-test-p0_p2_probe_re>)
+        target_link_libraries(tjit-test-unit PRIVATE quickjs-turbo::qjs)
+    elseif(TARGET qjs-test-p0_p2_probe_lib)
+        add_executable(tjit-test-unit tests/common/test_tjit_unit.c)
+        target_link_libraries(tjit-test-unit PRIVATE qjs-test-p0_p2_probe_lib)
+    else()
+        add_executable(tjit-test-unit tests/common/test_tjit_unit.c)
+        target_link_libraries(tjit-test-unit PRIVATE quickjs-turbo::qjs)
+    endif()
+    if(TARGET Threads::Threads
+       AND NOT WIN32
+       AND NOT EMSCRIPTEN
+       AND NOT ANDROID
+       AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+        target_link_libraries(tjit-test-unit PRIVATE Threads::Threads)
+    endif()
+    target_compile_features(tjit-test-unit PRIVATE c_std_11)
+    set(_tjit_asan_env "")
+    if(QJS_ENABLE_ASAN)
+        set(_tjit_asan_env ";ASAN_OPTIONS=detect_stack_use_after_return=0")
+    endif()
+    add_test(NAME tjit-unit-t16 COMMAND tjit-test-unit)
+    set_tests_properties(
+        tjit-unit-t16
+        PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=16${_tjit_asan_env}"
+                   TIMEOUT 240)
+    add_test(NAME tjit-unit-t1 COMMAND tjit-test-unit)
+    set_tests_properties(
+        tjit-unit-t1
+        PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1${_tjit_asan_env}"
+                   TIMEOUT 240)
+
+    option(QJS_LIBFUZZER
+           "Build tjit-test-fuzz-diff in coverage-guided LibFuzzer / SanitizerCoverage mode" OFF)
+    add_executable(tjit-test-fuzz-diff tests/common/fuzz_tjit_diff.c)
+    target_compile_features(tjit-test-fuzz-diff PRIVATE c_std_11)
+    target_link_libraries(tjit-test-fuzz-diff PRIVATE quickjs-turbo::qjs)
+    if(QJS_LIBFUZZER)
+        target_compile_definitions(tjit-test-fuzz-diff PRIVATE QJS_LIBFUZZER=1)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            if(TARGET qjs-core)
+                target_compile_options(qjs-core
+                                       PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize=fuzzer-no-link>")
+            endif()
+            target_compile_options(qjs PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize=fuzzer-no-link>")
+            target_compile_options(tjit-test-fuzz-diff PRIVATE -fsanitize=fuzzer)
+            target_link_options(tjit-test-fuzz-diff PRIVATE -fsanitize=fuzzer)
+        elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+            if(TARGET qjs-core)
+                target_compile_options(
+                    qjs-core PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize-coverage=trace-pc>")
+            endif()
+            target_compile_options(qjs
+                                   PRIVATE "$<$<COMPILE_LANGUAGE:C>:-fsanitize-coverage=trace-pc>")
+        endif()
+    else()
+        add_test(NAME tjit-fuzz-diff COMMAND tjit-test-fuzz-diff 300)
+        set_tests_properties(tjit-fuzz-diff PROPERTIES TIMEOUT 180 PASS_REGULAR_EXPRESSION
+                                                       "TJIT_FUZZ_DIFF_AND_OOM_PASS")
+        if(QJS_ENABLE_ASAN)
+            set_tests_properties(
+                tjit-fuzz-diff PROPERTIES ENVIRONMENT
+                                          "ASAN_OPTIONS=detect_stack_use_after_return=0")
+        endif()
+    endif()
+
+    add_executable(tjit-test-jit-gcstress tests/common/test_jit_gcstress.c)
+    target_compile_features(tjit-test-jit-gcstress PRIVATE c_std_11)
+    target_link_libraries(tjit-test-jit-gcstress PRIVATE quickjs-turbo::qjs)
+    add_test(NAME tjit-t1-jit-gcstress COMMAND tjit-test-jit-gcstress)
+    set_tests_properties(
+        tjit-t1-jit-gcstress
+        PROPERTIES PASS_REGULAR_EXPRESSION "JIT_GCSTRESS_OK .*live_allocs=0 live_bytes=0" LABELS
+                   "baseline-jit" TIMEOUT 180)
+    if(QJS_ENABLE_ASAN)
+        set_tests_properties(tjit-t1-jit-gcstress
+                             PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_stack_use_after_return=0")
+    endif()
+
+    if(TARGET run-test262 AND EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
+        add_test(NAME tjit-t1-test262-fast COMMAND run-test262 -m -c test262.conf -x
+                                                   test262-fast.conf -a)
+        set_tests_properties(
+            tjit-t1-test262-fast
+            PROPERTIES WORKING_DIRECTORY
+                       "${QJS_UPSTREAM_DIR}"
+                       ENVIRONMENT
+                       "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
+                       LABELS
+                       "baseline-jit;test262"
+                       TIMEOUT
+                       900)
+    endif()
+
+    if(QJS_DEBUGGER)
+        add_executable(tjit-test-debug-cdp tests/common/test_tjit_debug_cdp.c)
+        target_compile_features(tjit-test-debug-cdp PRIVATE c_std_11)
+        target_link_libraries(tjit-test-debug-cdp PRIVATE quickjs-turbo::qjs-cdp)
+        add_test(NAME tjit-debug-cdp COMMAND tjit-test-debug-cdp)
+        set_tests_properties(tjit-debug-cdp PROPERTIES TIMEOUT 120)
+        if(QJS_ENABLE_ASAN)
+            set_tests_properties(
+                tjit-debug-cdp PROPERTIES ENVIRONMENT
+                                          "ASAN_OPTIONS=detect_stack_use_after_return=0")
+        endif()
+    endif()
+    set_tests_properties(tjit-unit-t16 tjit-unit-t1 PROPERTIES LABELS "baseline-jit")
+    if(NOT QJS_LIBFUZZER)
+        set_property(
+            TEST tjit-fuzz-diff
+            APPEND
+            PROPERTY LABELS "baseline-jit")
+    endif()
+    if(TARGET tjit-test-debug-cdp)
+        set_property(
+            TEST tjit-debug-cdp
+            APPEND
+            PROPERTY LABELS "baseline-jit")
+    endif()
+    if(QJS_ENABLE_ASAN)
+        add_test(NAME tjit-unit-asan-poison-pools COMMAND tjit-test-unit)
+        set_tests_properties(
+            tjit-unit-asan-poison-pools
+            PROPERTIES
+                ENVIRONMENT
+                "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1;QJS_TJIT_ASAN_POISON_POOLS=1;ASAN_OPTIONS=detect_stack_use_after_return=0"
+                LABELS
+                "baseline-jit"
+                TIMEOUT
+                240)
+    endif()
+
+    # Comprehensive semantic, IC, GC, coroutine, RegExp, OOM & stability suites in Baseline JIT
+    foreach(_tjit_thr 16 1)
+        set(_tjit_pfx "tjit-t${_tjit_thr}")
+        set(_tjit_env "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=${_tjit_thr}")
+
+        add_test(NAME ${_tjit_pfx}-upstream-language COMMAND run-test262 -c tests.conf -f
+                                                             tests/test_language.js)
+        add_test(NAME ${_tjit_pfx}-upstream-builtins COMMAND run-test262 -c tests.conf -f
+                                                             tests/test_builtin.js)
+        set_tests_properties(
+            ${_tjit_pfx}-upstream-language ${_tjit_pfx}-upstream-builtins
+            PROPERTIES WORKING_DIRECTORY
+                       "${QJS_UPSTREAM_DIR}"
+                       ENVIRONMENT
+                       "${_tjit_env}"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        if(UNIX
+           AND DEFINED qjs_upstream_tests_conf_file
+           AND Python3_EXECUTABLE)
+            add_test(
+                NAME ${_tjit_pfx}-upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --max-nofile 256 --stream both --expect-regex "Result: 0/121 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    "${qjs_upstream_tests_conf_file}")
+            set_tests_properties(
+                ${_tjit_pfx}-upstream-tests-suite
+                PROPERTIES WORKING_DIRECTORY
+                           "${QJS_UPSTREAM_DIR}"
+                           ENVIRONMENT
+                           "${_tjit_env}"
+                           LABELS
+                           "baseline-jit"
+                           RESOURCE_LOCK
+                           upstream_worktree
+                           TIMEOUT
+                           300)
+        elseif(WIN32 AND Python3_EXECUTABLE)
+            add_test(
+                NAME ${_tjit_pfx}-upstream-tests-suite
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --stream both --expect-regex "Result: 0/122 errors" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:run-test262>" -t 1 -c
+                    tests.conf)
+            set_tests_properties(
+                ${_tjit_pfx}-upstream-tests-suite
+                PROPERTIES WORKING_DIRECTORY
+                           "${QJS_UPSTREAM_DIR}"
+                           ENVIRONMENT
+                           "${_tjit_env}"
+                           LABELS
+                           "baseline-jit"
+                           RESOURCE_LOCK
+                           upstream_worktree
+                           TIMEOUT
+                           300)
+        endif()
+
+        add_test(NAME ${_tjit_pfx}-upstream-api COMMAND api-test)
+        add_test(NAME ${_tjit_pfx}-semantics
+                 COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_semantics.js")
+        add_test(NAME ${_tjit_pfx}-p0-p2-opt
+                 COMMAND qjs_exe "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_interp_p0_p2.js")
+        add_test(NAME ${_tjit_pfx}-p0-p2-host COMMAND interpreter-test-p0_p2_host)
+        add_test(NAME ${_tjit_pfx}-bigint
+                 COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_bigint.js")
+        add_test(NAME ${_tjit_pfx}-string-key-numeric
+                 COMMAND qjs_exe
+                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+        add_test(NAME ${_tjit_pfx}-array-splice
+                 COMMAND qjs_exe -m
+                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_array_splice.js")
+        add_test(NAME ${_tjit_pfx}-realm-isolation COMMAND interpreter-test-realm_isolation)
+        add_test(NAME ${_tjit_pfx}-turbo-api COMMAND interpreter-test-turbo_api)
+        set_tests_properties(
+            ${_tjit_pfx}-upstream-api
+            ${_tjit_pfx}-semantics
+            ${_tjit_pfx}-p0-p2-opt
+            ${_tjit_pfx}-p0-p2-host
+            ${_tjit_pfx}-bigint
+            ${_tjit_pfx}-string-key-numeric
+            ${_tjit_pfx}-array-splice
+            ${_tjit_pfx}-realm-isolation
+            ${_tjit_pfx}-turbo-api
+            PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 240)
+
+        if(TARGET interpreter-test-property_store)
+            add_test(NAME ${_tjit_pfx}-property-store COMMAND interpreter-test-property_store)
+            set_tests_properties(
+                ${_tjit_pfx}-property-store PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                       "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-property_ic_public)
+            add_test(NAME ${_tjit_pfx}-property-ic-public
+                     COMMAND interpreter-test-property_ic_public)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-public PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                           "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-property-ic-public-adaptive-off
+                     COMMAND interpreter-test-property_ic_public)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-public-adaptive-off
+                PROPERTIES ENVIRONMENT "${_tjit_env};QJS_DISABLE_IC_ADAPTIVE_WAYS=1" LABELS
+                           "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-property_ic_adaptive)
+            add_test(NAME ${_tjit_pfx}-property-ic-adaptive
+                     COMMAND interpreter-test-property_ic_adaptive)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-adaptive PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                             "baseline-jit" TIMEOUT 180)
+            add_test(NAME ${_tjit_pfx}-property-ic-adaptive-off
+                     COMMAND interpreter-test-property_ic_adaptive)
+            set_tests_properties(
+                ${_tjit_pfx}-property-ic-adaptive-off
+                PROPERTIES ENVIRONMENT "${_tjit_env};QJS_DISABLE_IC_ADAPTIVE_WAYS=1" LABELS
+                           "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-string_concat)
+            add_test(NAME ${_tjit_pfx}-string-concat-host COMMAND interpreter-test-string_concat)
+            set_tests_properties(
+                ${_tjit_pfx}-string-concat-host PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                           "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-regexp_exec)
+            add_test(NAME ${_tjit_pfx}-regexp-exec-ownership COMMAND interpreter-test-regexp_exec)
+            set_tests_properties(
+                ${_tjit_pfx}-regexp-exec-ownership PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                              "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-coroutine_segments)
+            add_test(
+                NAME ${_tjit_pfx}-coroutine-segments
+                COMMAND
+                    qjs_exe --std -m
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_coroutine_native_segments.js")
+            add_test(NAME ${_tjit_pfx}-coroutine-segments-host
+                     COMMAND interpreter-test-coroutine_segments)
+            set_tests_properties(
+                ${_tjit_pfx}-coroutine-segments ${_tjit_pfx}-coroutine-segments-host
+                PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-promise_oom)
+            add_test(NAME ${_tjit_pfx}-promise-oom COMMAND interpreter-test-promise_oom)
+            set_tests_properties(
+                ${_tjit_pfx}-promise-oom
+                PROPERTIES ENVIRONMENT
+                           "${_tjit_env}"
+                           PASS_REGULAR_EXPRESSION
+                           "PROMISE_OOM_OK trials=[0-9]+ live=0"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           180)
+        endif()
+        if(QJS_HYBRID_GC
+           AND QJS_BACKPORT_CONTEXT_OOM
+           AND NOT QJS_BACKPORT_NATIVE_MODULES)
+            add_test(NAME ${_tjit_pfx}-hybrid-gc
+                     COMMAND qjs_exe --std
+                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
+            set_tests_properties(
+                ${_tjit_pfx}-hybrid-gc
+                PROPERTIES ENVIRONMENT
+                           "${_tjit_env}"
+                           PASS_REGULAR_EXPRESSION
+                           "HYBRID_GC_AB_TORTURE_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
+        endif()
+        if(QJS_BACKPORT_CONTEXT_OOM)
+            add_test(
+                NAME ${_tjit_pfx}-keyed-async-fastpaths
+                COMMAND qjs_exe --std
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
+            set_tests_properties(
+                ${_tjit_pfx}-keyed-async-fastpaths
+                PROPERTIES ENVIRONMENT
+                           "${_tjit_env}"
+                           PASS_REGULAR_EXPRESSION
+                           "KEYED_ASYNC_FASTPATHS_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           180)
+        endif()
+        if(TARGET interpreter-test-async_capability)
+            add_test(NAME ${_tjit_pfx}-async-ordinary-ownership
+                     COMMAND interpreter-test-async_capability ordinary)
+            add_test(NAME ${_tjit_pfx}-async-generator-ownership
+                     COMMAND interpreter-test-async_capability generator)
+            set_tests_properties(
+                ${_tjit_pfx}-async-ordinary-ownership ${_tjit_pfx}-async-generator-ownership
+                PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-hybrid_gc_wave1)
+            add_test(NAME ${_tjit_pfx}-hybrid-gc-wave1 COMMAND interpreter-test-hybrid_gc_wave1)
+            set_tests_properties(
+                ${_tjit_pfx}-hybrid-gc-wave1 PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                        "baseline-jit" TIMEOUT 180)
+        endif()
+        if(TARGET interpreter-test-gc_frame_scheduler)
+            add_test(NAME ${_tjit_pfx}-gc-frame-scheduler
+                     COMMAND interpreter-test-gc_frame_scheduler)
+            set_tests_properties(
+                ${_tjit_pfx}-gc-frame-scheduler PROPERTIES ENVIRONMENT "${_tjit_env}" LABELS
+                                                           "baseline-jit" TIMEOUT 180)
+        endif()
+    endforeach()
+endif()
+
+if(Python3_EXECUTABLE)
+    add_test(NAME interpreter-arch-boundaries
+             COMMAND "${Python3_EXECUTABLE}" -B
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_arch_boundaries.py")
+    set_tests_properties(interpreter-arch-boundaries PROPERTIES RESOURCE_LOCK upstream_worktree)
+endif()
 
 add_executable(interpreter-test-compiler_memory tests/common/native_compiler_memory.c)
 target_compile_features(interpreter-test-compiler_memory PRIVATE c_std_11)
@@ -1639,6 +2129,42 @@ foreach(entry IN LISTS qjs_stability_targets)
     else()
         add_test(NAME "${st_name}" COMMAND "${st_name}")
     endif()
+    if(QJS_BASELINE_JIT_EFFECTIVE
+       AND QJS_ENABLE_INTERP_FRAME
+       AND st_name
+           MATCHES
+           "^stability-(oom-sweep|soak-memory|fault-recovery|mt-runtime|bytecode-roundtrip|fuzz-bytecode-read|fuzz-regexp-json|fuzz-gc-graph)$"
+    )
+        foreach(_tjit_thr 16 1)
+            set(_st_tjit "tjit-t${_tjit_thr}-${st_name}")
+            if(Python3_EXECUTABLE)
+                add_test(
+                    NAME "${_st_tjit}"
+                    COMMAND
+                        "${Python3_EXECUTABLE}" -B
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                        --expect-regex "${st_regex}" -- ${CMAKE_CROSSCOMPILING_EMULATOR}
+                        "$<TARGET_FILE:${st_name}>")
+            else()
+                add_test(NAME "${_st_tjit}" COMMAND "${st_name}")
+            endif()
+            set(_st_tjit_env "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=${_tjit_thr}")
+            if(QJS_ENABLE_ASAN AND st_name STREQUAL "stability-oom-sweep")
+                list(APPEND _st_tjit_env "QJS_DISABLE_NATIVE_OWN_BYTECODE=1")
+            endif()
+            set_tests_properties("${_st_tjit}" PROPERTIES ENVIRONMENT "${_st_tjit_env}" LABELS
+                                                          "baseline-jit" TIMEOUT 240)
+            if(QJS_ENABLE_ASAN
+               AND QJS_ENABLE_INTERP_FRAME
+               AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_st_tjit}"
+                    APPEND
+                    PROPERTY ENVIRONMENT_MODIFICATION
+                             "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:")
+            endif()
+        endforeach()
+    endif()
 endforeach()
 
 # Native ASM VM backends require ASan fake-stack disabled so JS_GetStackPointer()
@@ -1681,6 +2207,206 @@ if(QJS_ENABLE_ASAN
                 APPEND
                 PROPERTY ENVIRONMENT_MODIFICATION
                          "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:")
+        endif()
+    endforeach()
+endif()
+
+# Talaria TBC AOT (`qjsc --aot -b` -> `.qbc`) parity across fuzz, upstream & VM JS suites
+if(_qjs_talaria_aot_ready
+   AND TARGET qjsc
+   AND TARGET qjs_exe
+   AND Python3_EXECUTABLE)
+    set(_qjs_aot_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/talaria-tests")
+    file(MAKE_DIRECTORY "${_qjs_aot_gen_dir}")
+    set(_qjs_aot_emu_joined "")
+    if(CMAKE_CROSSCOMPILING_EMULATOR)
+        string(JOIN "|" _qjs_aot_emu_joined ${CMAKE_CROSSCOMPILING_EMULATOR})
+    endif()
+    set(_qjs_aot_qbc_outputs)
+
+    macro(_qjs_build_aot_qbc out_var out_stem extra_qjsc_flags)
+        set(_aot_qbc "${_qjs_aot_gen_dir}/${out_stem}.qbc")
+        set(_aot_flags)
+        if(NOT "${extra_qjsc_flags}" STREQUAL "")
+            separate_arguments(_aot_flags NATIVE_COMMAND "${extra_qjsc_flags}")
+        endif()
+        add_custom_command(
+            OUTPUT "${_aot_qbc}"
+            COMMAND
+                "${CMAKE_COMMAND}" -E env "TALARIA_STRESS_ADMISSION=1"
+                "ASAN_OPTIONS=detect_stack_use_after_return=0:allocator_may_return_null=1"
+                ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjsc>" --aot -b ${_aot_flags} -o
+                "${_aot_qbc}" ${ARGN}
+            DEPENDS qjsc ${ARGN}
+            VERBATIM)
+        set(${out_var} "${_aot_qbc}")
+        list(APPEND _qjs_aot_qbc_outputs "${_aot_qbc}")
+    endmacro()
+
+    set(_aot_modes "tvm")
+    if(QJS_BASELINE_JIT_EFFECTIVE)
+        list(APPEND _aot_modes "tjit")
+    endif()
+
+    # 1. Grammar differential fuzzer compiling via zero-CC `qjsc --aot -b` (.qbc TBC)
+    if(NOT QJS_ENABLE_ASAN
+       AND NOT QJS_ENABLE_UBSAN
+       AND NOT QJS_ENABLE_TSAN
+       AND NOT QJS_ENABLE_GC_STRESS)
+        set(_aot_ediff_args --aot-qjsc "$<TARGET_FILE:qjsc>" --reference "$<TARGET_FILE:qjs_exe>"
+                            --count 24)
+        if(NOT _qjs_aot_emu_joined STREQUAL "")
+            list(APPEND _aot_ediff_args "--aot-emulator=${_qjs_aot_emu_joined}")
+        endif()
+        add_test(
+            NAME aot-fuzz-eval-diff
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fuzzing/fuzz_eval_diff.py"
+                ${_aot_ediff_args})
+        set_tests_properties(
+            aot-fuzz-eval-diff PROPERTIES PASS_REGULAR_EXPRESSION "FUZZ_EVAL_DIFF_OK" LABELS
+                                          "talaria-aot" TIMEOUT 240)
+    endif()
+
+    # 2. Zero-CC `.qbc` TBC builds for VM & upstream JS suites (run directly by `qjs`)
+    _qjs_build_aot_qbc(_aot_qbc_semantics aot_vm_semantics "-m"
+                       "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_semantics.js")
+    _qjs_build_aot_qbc(_aot_qbc_p0_p2 aot_vm_p0_p2 ""
+                       "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_interp_p0_p2.js")
+    _qjs_build_aot_qbc(_aot_qbc_bigint aot_vm_bigint "-m"
+                       "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_bigint.js")
+    _qjs_build_aot_qbc(_aot_qbc_str_key aot_string_key_numeric ""
+                       "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_string_key_numeric.js")
+    _qjs_build_aot_qbc(_aot_qbc_splice aot_vm_array_splice "-m"
+                       "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_array_splice.js")
+    set(_aot_qbc_coro "")
+    if(TARGET interpreter-test-coroutine_segments)
+        _qjs_build_aot_qbc(
+            _aot_qbc_coro aot_vm_coro "-m"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_coroutine_native_segments.js")
+    endif()
+    set(_aot_qbc_hybrid_gc "")
+    if(QJS_HYBRID_GC
+       AND QJS_BACKPORT_CONTEXT_OOM
+       AND NOT QJS_BACKPORT_NATIVE_MODULES)
+        _qjs_build_aot_qbc(_aot_qbc_hybrid_gc aot_hybrid_gc "-C"
+                           "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_hybrid_gc_ab.js")
+    endif()
+    set(_aot_qbc_keyed_async "")
+    if(QJS_BACKPORT_CONTEXT_OOM)
+        _qjs_build_aot_qbc(_aot_qbc_keyed_async aot_keyed_async ""
+                           "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
+    endif()
+    set(_aot_qbc_upstream_std "")
+    if(UNIX AND EXISTS "${QJS_UPSTREAM_DIR}/tests/test_std.js")
+        _qjs_build_aot_qbc(_aot_qbc_upstream_std aot_upstream_std "-m"
+                           "${QJS_UPSTREAM_DIR}/tests/test_std.js")
+    endif()
+
+    add_custom_target(aot-qbc-suites ALL DEPENDS ${_qjs_aot_qbc_outputs})
+
+    foreach(_amode IN LISTS _aot_modes)
+        set(_apfx "aot-${_amode}")
+        if(_amode STREQUAL "tjit")
+            set(_aenv "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1")
+        else()
+            set(_aenv "QJS_BASELINE_JIT=0")
+        endif()
+
+        add_test(NAME ${_apfx}-semantics COMMAND qjs_exe "${_aot_qbc_semantics}")
+        add_test(NAME ${_apfx}-p0-p2-opt COMMAND qjs_exe "${_aot_qbc_p0_p2}")
+        add_test(NAME ${_apfx}-bigint COMMAND qjs_exe "${_aot_qbc_bigint}")
+        add_test(NAME ${_apfx}-string-key-numeric COMMAND qjs_exe "${_aot_qbc_str_key}")
+        add_test(NAME ${_apfx}-array-splice COMMAND qjs_exe "${_aot_qbc_splice}")
+        set_tests_properties(
+            ${_apfx}-semantics ${_apfx}-bigint ${_apfx}-string-key-numeric ${_apfx}-array-splice
+            PROPERTIES ENVIRONMENT "${_aenv}" LABELS "talaria-aot" TIMEOUT 240)
+        set_tests_properties(
+            ${_apfx}-p0-p2-opt PROPERTIES ENVIRONMENT "${_aenv};TALARIA_REQUIRE_HITS=1" LABELS
+                                          "talaria-aot" TIMEOUT 240)
+
+        if(NOT _aot_qbc_coro STREQUAL "")
+            add_test(NAME ${_apfx}-coroutine-segments COMMAND qjs_exe "${_aot_qbc_coro}")
+            set_tests_properties(${_apfx}-coroutine-segments
+                                 PROPERTIES ENVIRONMENT "${_aenv}" LABELS "talaria-aot" TIMEOUT 180)
+        endif()
+        if(NOT _aot_qbc_hybrid_gc STREQUAL "")
+            add_test(NAME ${_apfx}-hybrid-gc COMMAND qjs_exe --std "${_aot_qbc_hybrid_gc}")
+            set_tests_properties(
+                ${_apfx}-hybrid-gc
+                PROPERTIES ENVIRONMENT
+                           "${_aenv};TALARIA_REQUIRE_HITS=1"
+                           PASS_REGULAR_EXPRESSION
+                           "HYBRID_GC_AB_TORTURE_OK"
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           240)
+        endif()
+        if(NOT _aot_qbc_keyed_async STREQUAL "")
+            add_test(NAME ${_apfx}-keyed-async-fastpaths COMMAND qjs_exe "${_aot_qbc_keyed_async}")
+            set_tests_properties(
+                ${_apfx}-keyed-async-fastpaths
+                PROPERTIES ENVIRONMENT
+                           "${_aenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "KEYED_ASYNC_FASTPATHS_OK"
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           180)
+        endif()
+        if(NOT _aot_qbc_upstream_std STREQUAL "")
+            add_test(
+                NAME ${_apfx}-upstream-test-std
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/stability/run_stability_test.py"
+                    --max-nofile 256 --stream both --expect-regex "^$" --max-retries 2
+                    --retry-on-regex "second pipe handler was not called" --
+                    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:qjs_exe>"
+                    "${_aot_qbc_upstream_std}")
+            set_tests_properties(
+                ${_apfx}-upstream-test-std
+                PROPERTIES WORKING_DIRECTORY
+                           "${QJS_UPSTREAM_DIR}"
+                           ENVIRONMENT
+                           "${_aenv};TALARIA_REQUIRE_HITS=1"
+                           RESOURCE_LOCK
+                           upstream_worktree
+                           RUN_SERIAL
+                           TRUE
+                           LABELS
+                           "talaria-aot"
+                           TIMEOUT
+                           180)
+        endif()
+    endforeach()
+
+    # Propagate ASan fake-stack & shared-lib runtime search paths to all talaria-aot CTests
+    get_directory_property(_all_dir_tests TESTS)
+    foreach(_dt IN LISTS _all_dir_tests)
+        get_test_property("${_dt}" LABELS _dt_labels)
+        if(_dt_labels MATCHES "(^|;)talaria-aot(;|$)")
+            if(QJS_ENABLE_ASAN AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_dt}"
+                    APPEND
+                    PROPERTY
+                        ENVIRONMENT_MODIFICATION
+                        "ASAN_OPTIONS=string_prepend:detect_stack_use_after_return=0:allocator_may_return_null=1:"
+                )
+            endif()
+            if(WIN32
+               AND QJS_LIB_TYPE STREQUAL "SHARED_LIBRARY"
+               AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(
+                    TEST "${_dt}"
+                    APPEND
+                    PROPERTY ENVIRONMENT_MODIFICATION
+                             "PATH=path_list_prepend:$<TARGET_FILE_DIR:qjs>")
+            endif()
         endif()
     endforeach()
 endif()

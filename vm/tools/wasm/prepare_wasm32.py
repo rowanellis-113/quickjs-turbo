@@ -28,7 +28,8 @@ def sha256_bytes(data: bytes) -> str:
 
 def put_text(path: Path, text: str) -> None:
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        path.write_text(text, encoding="utf-8", newline="\n")
+        with path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
 
 
 def build_cold_step_function(call_lines: list[str]) -> str:
@@ -118,7 +119,152 @@ def build_cold_step_function(call_lines: list[str]) -> str:
     )
 
 
-def build_wasm_entry_function(prologue_lines: list[str]) -> str:
+def build_portable_wjit_loop(call_lines: list[str]) -> str:
+    """Wrap the verbatim overlaid SWITCH(pc) loop as qjs_wasm_hot_loop() with WJIT OSR hooks."""
+    sw_idx = next(
+        i
+        for i, l in enumerate(call_lines)
+        if "SWITCH(pc)" in l and "{" in l and not l.lstrip().startswith("#")
+    )
+    exc_idx = next(
+        i for i in range(sw_idx, len(call_lines)) if re.match(r"^\s*exception:", call_lines[i])
+    )
+    switch_block_lines = list(call_lines[sw_idx:exc_idx])
+    while switch_block_lines and not switch_block_lines[-1].strip():
+        switch_block_lines.pop()
+    if switch_block_lines and switch_block_lines[-1].strip() == "}":
+        switch_block_lines.pop()
+
+    switch_body = "\n".join(switch_block_lines)
+    poll_re = re.compile(r"if \(unlikely\(js_poll_interrupts\(ctx\)\)\)\s*\n\s*goto exception;")
+    poll_replacement = (
+        "if (unlikely(--ctx->interrupt_counter <= 0)) {\n"
+        "                sf->cur_pc = (pc < b->byte_code_buf + b->byte_code_len) ? pc + 1 : pc;\n"
+        "                if (unlikely(__js_poll_interrupts(ctx))) {\n"
+        "                    pc = sf->cur_pc;\n"
+        "                    goto exception;\n"
+        "                }\n"
+        "                if (unlikely(b->wjit_state != 1u /* QJS_WJIT_DECLINED */))\n"
+        "                    goto do_wjit_osr;\n"
+        "            }"
+    )
+    switch_body, n_polls = poll_re.subn(poll_replacement, switch_body)
+    if n_polls == 0:
+        dbg_poll_re = re.compile(
+            r"if \(unlikely\(qjs_debug_poll_interrupts_at\(ctx, sf, dbg_pc_\)\)\)\s*\n\s*goto exception;"
+        )
+        dbg_poll_replacement = (
+            "if (unlikely(--ctx->interrupt_counter <= 0)) {\n"
+            "                uint8_t *_wjit_saved_pc = sf->cur_pc;\n"
+            "                uint8_t *_wjit_poll_pc = unlikely(qjs_debug_session_active(rt))\n"
+            "                    ? (uint8_t *)(uintptr_t)dbg_pc_\n"
+            "                    : ((pc < b->byte_code_buf + b->byte_code_len) ? pc + 1 : pc);\n"
+            "                sf->cur_pc = _wjit_poll_pc;\n"
+            "                if (unlikely(__js_poll_interrupts(ctx))) {\n"
+            "                    pc = sf->cur_pc;\n"
+            "                    goto exception;\n"
+            "                }\n"
+            "                if (sf->cur_pc == _wjit_poll_pc)\n"
+            "                    sf->cur_pc = _wjit_saved_pc;\n"
+            "                if (unlikely(b->wjit_state != 1u /* QJS_WJIT_DECLINED */ &&\n"
+            "                             !qjs_debug_session_active(rt) && !qjs_debug_use_debug_interp(rt)))\n"
+            "                    goto do_wjit_osr;\n"
+            "            }"
+        )
+        switch_body, n_polls = dbg_poll_re.subn(dbg_poll_replacement, switch_body)
+    if n_polls < 7:
+        raise RuntimeError(
+            f"prepare_wasm32.py (--portable-wjit): expected >=7 branch poll sites, got {n_polls}"
+        )
+
+    return (
+        "static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf)\n"
+        "{\n"
+        "    JSRuntime *rt = wf->rt;\n"
+        "    JSContext *ctx = wf->ctx;\n"
+        "    JSContext *caller_ctx = wf->caller_ctx;\n"
+        "    JSFunctionBytecode *b = wf->b;\n"
+        "    JSStackFrame *sf = wf->sf;\n"
+        "    JSValue *local_buf = wf->local_buf;\n"
+        "    JSValue *stack_buf = wf->stack_buf;\n"
+        "    JSValue *var_buf = wf->var_buf;\n"
+        "    JSValue *arg_buf = wf->arg_buf;\n"
+        "    JSVarRef **var_refs = wf->var_refs;\n"
+        "    JSValueConst *argv = wf->argv;\n"
+        "    JSValueConst func_obj = wf->func_obj;\n"
+        "    JSValue this_obj = wf->this_obj;\n"
+        "    JSValue new_target = wf->new_target;\n"
+        "    int argc = wf->argc;\n"
+        "    int flags = wf->flags;\n"
+        "    JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);\n"
+        "    uint8_t *pc = wf->cur_pc;\n"
+        "    JSValue *sp = wf->cur_sp;\n"
+        "    int opcode = 0, i = 0, call_argc = 0;\n"
+        "    JSValue ret_val = JS_UNDEFINED, *pval = NULL, *call_argv = NULL;\n"
+        "    (void)rt; (void)ctx; (void)caller_ctx; (void)b; (void)sf;\n"
+        "    (void)local_buf; (void)stack_buf; (void)var_buf; (void)arg_buf;\n"
+        "    (void)var_refs; (void)argv; (void)func_obj; (void)this_obj;\n"
+        "    (void)new_target; (void)argc; (void)flags; (void)p; (void)i;\n"
+        "    (void)call_argc; (void)ret_val; (void)pval; (void)call_argv;\n"
+        "#undef SWITCH\n"
+        "#undef CASE\n"
+        "#undef DEFAULT\n"
+        "#undef BREAK\n"
+        "#define SWITCH(pc_) switch (opcode = *(pc_)++)\n"
+        "#define CASE(op_) case op_\n"
+        "#define DEFAULT default\n"
+        "#define BREAK break\n"
+        "restart:\n"
+        "    for (;;) {\n" + switch_body + "\n"
+        "    }\n"
+        "do_wjit_osr:\n"
+        "    {\n"
+        "        wf->cur_pc = pc;\n"
+        "        wf->cur_sp = sp;\n"
+        "        int _wrc = qjs_wjit_dispatch_cold(wf, (uint32_t)(pc - b->byte_code_buf));\n"
+        "        if (_wrc >= 0) {\n"
+        "            if (likely(_wrc == 0 /* QJS_WJIT_RET_DONE */)) {\n"
+        "                ret_val = wf->ret_val;\n"
+        "                sp = wf->cur_sp;\n"
+        "                goto done;\n"
+        "            }\n"
+        "            pc = wf->cur_pc;\n"
+        "            sp = wf->cur_sp;\n"
+        "            if (unlikely(_wrc == 2 /* QJS_WJIT_RET_EXC */))\n"
+        "                goto exception;\n"
+        "        }\n"
+        "        if (unlikely(b->wjit_state == 0u /* QJS_WJIT_COLD */ && ctx->interrupt_counter > 64))\n"
+        "            ctx->interrupt_counter = 64;\n"
+        "        goto restart;\n"
+        "    }\n"
+        "exception:\n"
+        "    wf->cur_pc = pc;\n"
+        "    wf->cur_sp = sp;\n"
+        "    if (qjs_wasm_cold_exception(wf) == QJS_WASM_STEP_RETURN)\n"
+        "        return qjs_wasm_next_wf->ret_val;\n"
+        "    return JS_UNINITIALIZED;\n"
+        "done_generator:\n"
+        "    sf->cur_pc = pc;\n"
+        "    sf->cur_sp = sp;\n"
+        "    rt->current_stack_frame = sf->prev_frame;\n"
+        "    wf->ret_val = ret_val;\n"
+        "    qjs_wasm_next_wf = wf;\n"
+        "    return ret_val;\n"
+        "done:\n"
+        "    wf->cur_pc = pc;\n"
+        "    wf->cur_sp = sp;\n"
+        "    if (qjs_wasm_cold_done(wf, ret_val) == QJS_WASM_STEP_RETURN)\n"
+        "        return qjs_wasm_next_wf->ret_val;\n"
+        "    return JS_UNINITIALIZED;\n"
+        "#undef SWITCH\n"
+        "#undef CASE\n"
+        "#undef DEFAULT\n"
+        "#undef BREAK\n"
+        "}\n"
+    )
+
+
+def build_wasm_entry_function(prologue_lines: list[str], *, portable_wjit: bool = False) -> str:
     """Build the WASM32_TURBO JS_CallInternal entry wrapper preserving prologue & fallback."""
     body_start = next(
         i
@@ -194,18 +340,28 @@ def build_wasm_entry_function(prologue_lines: list[str]) -> str:
     )
 
     fallback_guard = (
-        "    if (unlikely(!qjs_wasm_frame_active(rt)))\n"
-        "        return JS_CallInternalPortableFallback(caller_ctx, func_obj, this_obj, "
-        "new_target, argc, argv, flags);\n"
+        ""
+        if portable_wjit
+        else (
+            "    if (unlikely(!qjs_wasm_frame_active(rt)))\n"
+            "        return JS_CallInternalPortableFallback(caller_ctx, func_obj, this_obj, "
+            "new_target, argc, argv, flags);\n"
+        )
     )
     if "qjs_debug_use_debug_interp(rt)" in rest:
-        rest = re.sub(
-            r"(if \(unlikely\(qjs_debug_use_debug_interp\(rt\)\)\)[^\n]+\n)",
-            r"\1" + fallback_guard,
-            rest,
-            count=1,
+        if fallback_guard:
+            rest = re.sub(
+                r"(if \(unlikely\(qjs_debug_use_debug_interp\(rt\)\)\)[^\n]+\n)",
+                r"\1" + fallback_guard,
+                rest,
+                count=1,
+            )
+        rest = rest.replace(
+            "if (unlikely(argc < b->arg_count || (flags & JS_CALL_FLAG_COPY_ARGV)))",
+            "if (unlikely(argc < b->arg_count || (flags & JS_CALL_FLAG_COPY_ARGV) || qjs_debug_session_active(rt)))",
+            1,
         )
-    else:
+    elif fallback_guard:
         rest = fallback_guard + rest
 
     wf_launch = """    (void)opcode;
@@ -244,13 +400,87 @@ def build_wasm_entry_function(prologue_lines: list[str]) -> str:
     return prefix + "\n" + rest + "\n" + wf_launch
 
 
-def generate(source_root: Path, build_root: Path, output_dir: Path, *, debug_build: bool) -> dict:
+def generate(
+    source_root: Path,
+    build_root: Path,
+    output_dir: Path,
+    *,
+    debug_build: bool,
+    portable_wjit: bool = False,
+) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
     backport_core = build_root / "generated/backports/quickjs.c"
     if not backport_core.is_file():
         raise FileNotFoundError(f"Missing backported core input: {backport_core}")
 
     raw_text = backport_core.read_text(encoding="utf-8")
+
+    if portable_wjit:
+        wjit_macro_hdr = (
+            "\n#if defined(QJS_WASM_JIT) && QJS_WASM_JIT\n"
+            "#define QJS_WASM_JIT_ACTIVE 1\n"
+            "#else\n"
+            "#define QJS_WASM_JIT_ACTIVE 0\n"
+            "#endif\n"
+        )
+    else:
+        wjit_macro_hdr = (
+            "\n#if defined(QJS_WASM_JIT) && QJS_WASM_JIT && "
+            "!((defined(QJS_WASM_FALLBACK_PORTABLE) && QJS_WASM_FALLBACK_PORTABLE) || "
+            "(defined(QJS_WASM_TAILCALL) && !QJS_WASM_TAILCALL))\n"
+            "#define QJS_WASM_JIT_ACTIVE 1\n"
+            "#else\n"
+            "#define QJS_WASM_JIT_ACTIVE 0\n"
+            "#endif\n"
+        )
+
+    bc_field_old = "    uint8_t backtrace_barrier : 1; /* stop backtrace on this function */"
+    bc_field_new = (
+        "    uint8_t backtrace_barrier : 1; "
+        "uint8_t wjit_state : 4; uint16_t wjit_slot; /* 0-byte padding WJIT slot */"
+    )
+    if raw_text.count(bc_field_old) != 1:
+        raise RuntimeError("prepare_wasm32.py: unexpected JSFunctionBytecode bitfield anchor")
+    raw_text = raw_text.replace(bc_field_old, bc_field_new, 1)
+
+    bc_end_old = "} JSFunctionBytecode;"
+    bc_end_new = (
+        "} JSFunctionBytecode;\n"
+        "_Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) == sizeof(JSGCObjectHeader) + 4, "
+        '"WASM-JIT bitfield adds 0 bytes to JSFunctionBytecode");'
+        + wjit_macro_hdr
+        + "#if QJS_WASM_JIT_ACTIVE\n"
+        "static void qjs_wjit_free_func(JSRuntime *rt, JSFunctionBytecode *b);\n"
+        "static void qjs_wjit_free_runtime(JSRuntime *rt);\n"
+        "#endif"
+    )
+    if raw_text.count(bc_end_old) != 1:
+        raise RuntimeError("prepare_wasm32.py: unexpected JSFunctionBytecode end anchor")
+    raw_text = raw_text.replace(bc_end_old, bc_end_new, 1)
+
+    free_rt_old = "    qjs_runtime_drain_fast_pools(rt);\n    JS_RunGC(rt);"
+    free_rt_new = (
+        "    qjs_runtime_drain_fast_pools(rt);\n    JS_RunGC(rt);\n"
+        "#if QJS_WASM_JIT_ACTIVE\n"
+        "    qjs_wjit_free_runtime(rt);\n"
+        "#endif"
+    )
+    if raw_text.count(free_rt_old) != 1:
+        raise RuntimeError("prepare_wasm32.py: unexpected JS_FreeRuntime JS_RunGC anchor")
+    raw_text = raw_text.replace(free_rt_old, free_rt_new, 1)
+
+    free_bc_old = "static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)\n{"
+    free_bc_new = (
+        "static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)\n{\n"
+        "#if QJS_WASM_JIT_ACTIVE\n"
+        "    if (unlikely(b->wjit_state >= 2))\n"
+        "        qjs_wjit_free_func(rt, b);\n"
+        "#endif"
+    )
+    if raw_text.count(free_bc_old) != 1:
+        raise RuntimeError("prepare_wasm32.py: unexpected free_function_bytecode anchor")
+    raw_text = raw_text.replace(free_bc_old, free_bc_new, 1)
+
     lines = raw_text.splitlines()
 
     start = next(
@@ -267,6 +497,44 @@ def generate(source_root: Path, build_root: Path, output_dir: Path, *, debug_bui
         if "SWITCH(pc)" in l and "{" in l and not l.lstrip().startswith("#")
     )
     prologue = call_lines[:sw_idx]
+
+    if portable_wjit:
+        wasm_parts = [
+            "/* Generated by vm/tools/wasm/prepare_wasm32.py --portable-wjit; do not edit directly. */",
+            '#include "src/wasm/wasm32-runtime.inc"',
+            "",
+            build_portable_wjit_loop(call_lines),
+            "",
+            build_wasm_entry_function(prologue, portable_wjit=True),
+        ]
+        out_core = output_dir / "quickjs-wasm32-portable.c"
+        out_text = (
+            "\n".join(
+                [
+                    *lines[:start],
+                    "\n".join(wasm_parts),
+                    *lines[end + 1 :],
+                    "",
+                    "#if QJS_WASM_JIT_ACTIVE",
+                    '#include "src/wasm/wjit-ir.inc"',
+                    '#include "src/wasm/wjit-wasm-emit.inc"',
+                    "#endif",
+                ]
+            )
+            + "\n"
+        )
+        put_text(out_core, out_text)
+        receipt = {
+            "schema": 1,
+            "backend": "PORTABLE",
+            "architecture": "portable-wjit",
+            "backport_core_sha256": sha256_bytes(backport_core.read_bytes()),
+            "wasm_core_sha256": sha256_bytes(out_core.read_bytes()),
+            "debug_build": debug_build,
+        }
+        put_text(output_dir / "WASM-PORTABLE-WJIT.json", json.dumps(receipt, indent=2) + "\n")
+        print(f"WASM32_PORTABLE_WJIT_GENERATED debug={debug_build}")
+        return receipt
 
     fallback_lines = [
         call_lines[0].replace("JS_CallInternal(", "JS_CallInternalPortableFallback(", 1),
@@ -303,6 +571,10 @@ def generate(source_root: Path, build_root: Path, output_dir: Path, *, debug_bui
                 "",
                 "#if !((defined(QJS_WASM_FALLBACK_PORTABLE) && QJS_WASM_FALLBACK_PORTABLE) || "
                 "(defined(QJS_WASM_TAILCALL) && !QJS_WASM_TAILCALL))",
+                "#if QJS_WASM_JIT_ACTIVE",
+                '#include "src/wasm/wjit-ir.inc"',
+                '#include "src/wasm/wjit-wasm-emit.inc"',
+                "#endif",
                 '#include "src/wasm/wasm32-hot-ops.inc"',
                 "#endif",
             ]
@@ -361,12 +633,18 @@ def main() -> int:
     ap.add_argument("--build", type=Path, required=True, help="Path to CMake build directory")
     ap.add_argument("--output", type=Path, required=True, help="Output generated/wasm32-vm dir")
     ap.add_argument("--debug-build", action="store_true", help="Emit Debug (24 B JSString) ABI")
+    ap.add_argument(
+        "--portable-wjit",
+        action="store_true",
+        help="Emit PORTABLE WASM32 core with adaptive L1+L2 WJIT hooks (no WASM32_TURBO TVM)",
+    )
     args = ap.parse_args()
     generate(
         args.source.resolve(),
         args.build.resolve(),
         args.output.resolve(),
         debug_build=args.debug_build,
+        portable_wjit=args.portable_wjit,
     )
     return 0
 

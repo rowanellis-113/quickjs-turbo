@@ -131,8 +131,10 @@ ALLOWLISTED_COMMON = frozenset(
         "tools/common/format/native-frozen.json",
         "tools/common/format/js-frozen.json",
         "cmake/common/InterpreterOptions.cmake",
+        "cmake/common/Backports.cmake",
         "tests/common/validate_layout.py",
         "tests/common/test_arch_boundaries.py",
+        "tests/common/test_qjsc_talaria_aot.py",
     }
 )
 
@@ -245,6 +247,7 @@ def main() -> int:
                     ":!.devcontainer",
                     ":!perf-site",
                     ":!CMakeLists.txt",
+                    ":!.gitignore",
                     ":!docs/docs/intro.md",
                     ":!docs/docs/quickjs-turbo.md",
                 ],
@@ -281,6 +284,7 @@ def main() -> int:
         parts = p.relative_to(ROOT).parts
         if (
             parts[0] in {"build", ".git", ".ruff_cache", "node_modules", "ci", "docs"}
+            or "node_modules" in parts
             or "__pycache__" in parts
         ):
             continue

@@ -40,65 +40,13 @@ static unsigned char js_generator_capability_get_mode(void)
     return mode;
 }
 
+#include "src/common/promise/non-thenable-common.h"
+
 /* A proof, not a cache: no allocation/callback/getter and no borrowed metadata
  * survives an allocation. Object/prototype changes are re-read at commit. */
 static bool js_ready_await_non_thenable(JSValueConst value)
 {
-    JSObject *object;
-    unsigned depth = 0;
-    switch (JS_VALUE_GET_TAG(value)) {
-    case JS_TAG_INT:
-    case JS_TAG_BOOL:
-    case JS_TAG_NULL:
-    case JS_TAG_UNDEFINED:
-    case JS_TAG_FLOAT64:
-    case JS_TAG_STRING:
-    case JS_TAG_SYMBOL:
-    case JS_TAG_BIG_INT:
-        return true;
-    case JS_TAG_OBJECT:
-        break;
-    default:
-        return false;
-    }
-    object = JS_VALUE_GET_OBJ(value);
-    if (object->class_id == JS_CLASS_OBJECT && !object->is_exotic) {
-        JSShape *sh = object->shape;
-        if (sh->prop_count == 2) {
-            JSShapeProperty *prs = get_shape_prop(sh);
-            if (prs[0].atom == JS_ATOM_value && prs[1].atom == JS_ATOM_done) {
-                object = sh->proto;
-                depth = 1;
-            }
-        }
-    } else if ((object->class_id == JS_CLASS_DATAVIEW ||
-                object->class_id == JS_CLASS_ARRAY_BUFFER || object->class_id == JS_CLASS_MAP ||
-                object->class_id == JS_CLASS_SET) &&
-               !object->is_exotic) {
-        /* non-exotic built-in container */
-    } else if ((object->class_id == JS_CLASS_ARRAY ||
-                (object->class_id >= JS_CLASS_UINT8C_ARRAY &&
-                 object->class_id <= JS_CLASS_FLOAT64_ARRAY)) &&
-               object->fast_array) {
-        /* JS_ATOM_then is never a numeric index */
-    } else {
-        return false;
-    }
-    while (object) {
-        JSProperty *property;
-        JSShapeProperty *shape_property;
-        if (++depth > 8)
-            return false;
-        if (depth > 1 && !((object->class_id == JS_CLASS_OBJECT && !object->is_exotic) ||
-                           (object->class_id == JS_CLASS_ARRAY && object->fast_array)))
-            return false;
-        shape_property = find_own_property(&property, object, JS_ATOM_then);
-        if (shape_property)
-            return (shape_property->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
-                   JS_IsUndefined(property->u.value);
-        object = object->shape->proto;
-    }
-    return true;
+    return js_promise_value_non_thenable(value);
 }
 
 static JSValue js_ready_generator_resume_job(JSContext *ctx, int argc, JSValueConst *argv)
@@ -118,18 +66,7 @@ static JSValue js_ready_generator_resume_job(JSContext *ctx, int argc, JSValueCo
 
 static inline bool js_ready_gen_promise_ctor_std(JSContext *ctx)
 {
-    JSObject *proto;
-    JSProperty *prop;
-    JSShapeProperty *sp;
-    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE]) ||
-                 !JS_IsObject(ctx->promise_ctor)))
-        return false;
-    proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_PROMISE]);
-    if (unlikely(proto->is_exotic))
-        return false;
-    sp = find_own_property(&prop, proto, JS_ATOM_constructor);
-    return sp && (sp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
-           js_same_value(ctx, prop->u.value, ctx->promise_ctor);
+    return js_promise_proto_ctor_std(ctx);
 }
 
 /* 1 published,0 original path,-1 allocation error. The current caller owns

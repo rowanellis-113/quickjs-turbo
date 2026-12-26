@@ -279,7 +279,7 @@
       "arm_status": "qualified-current-source-natural-route-and-whole-corpus",
       "implemented": "Pinned common overlays, bounded compiler plan/projector, allocator and full native scalar base",
       "source_sha256": {
-        "tools/common/backports/backport-core.py": "50e3576497ff33da4c176a64ea05183d9f81787c66ab038756fc292e10789bf4",
+        "tools/common/backports/backport-core.py": "dbaa9e5d19debb760193bdf1d0db856c551f207d529b623a6aea22d32619c86f",
         "src/bytecode/compiler-plan.c": "be2cd9a61f18e9168f1c8445c86034c3eb3a4410096225e6c42832990aa91fea",
         "tools/arm64/numeric_workers.py": "b1115c19799f2a8f65a02966833cecfaa1d6b7a2adcc1a79f78d8f9e46937bb5",
         "asm/arm64/common/register-scalar-ops.inc": "4e1e2ddb1058e8b1b64e7ac17c512fed601eb7b3c643b67edacb6913cb3f544e"

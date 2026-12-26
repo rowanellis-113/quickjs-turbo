@@ -388,6 +388,28 @@ int main(void)
         "generator_home_object_super_check.js");
     assert(r6_async == 44);
 
+    /* Regression (B-WASM-1): dynamic new RegExp(pat, flags) cache hits & >16-slot eviction. */
+    int32_t r7 =
+        eval_i32(ctx,
+                 "(function() {"
+                 "  let hits = 0;"
+                 "  for (let round = 0; round < 3; round++) {"
+                 "    for (let i = 0; i < 24; i++) {"
+                 "      const p = 'tok_' + i + '_([0-9]+)';"
+                 "      const re1 = new RegExp(p, 'i');"
+                 "      const re2 = new RegExp(p, 'i');"
+                 "      const m1 = re1.exec('TOK_' + i + '_987');"
+                 "      const m2 = re2.exec('tok_' + i + '_123');"
+                 "      if (m1 && m1[1] === '987' && m2 && m2[1] === '123') hits++;"
+                 "      const re3 = new RegExp(p, 'g');"
+                 "      if (re3.test('tok_' + i + '_45') && !re3.test('TOK_' + i + '_45')) hits++;"
+                 "    }"
+                 "  }"
+                 "  return hits;"
+                 "})();",
+                 "wasi_lre_compile_cache.js");
+    assert(r7 == 144);
+
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     assert(stats.live_allocs == 0 && stats.live_bytes == 0);

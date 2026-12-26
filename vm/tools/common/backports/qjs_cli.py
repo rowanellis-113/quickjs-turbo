@@ -25,16 +25,147 @@ def compiler_input(root, build):
         raise ValueError("upstream qjs.c changed: review the CLI inspector overlay")
     text = data.decode("utf-8")
 
-    # 1. Include debugger header (when enabled) and CLI inspector helpers.
+    # 1. Include debugger header (when enabled), zero-copy mmap QBC loader, and CLI inspector helpers.
     text = _replace_once(
         text,
         '#include "quickjs-libc.h"\n',
         '#include "quickjs-libc.h"\n'
+        "#if !defined(_WIN32) && !defined(EMSCRIPTEN) && !defined(__wasi__)\n"
+        "#include <sys/mman.h>\n"
+        "#include <sys/stat.h>\n"
+        "#include <unistd.h>\n"
+        "#endif\n"
         "#ifdef QJS_DEBUGGER\n"
         '#include "quickjs-turbo-debug.h"\n'
         "#endif\n"
-        '#include "src/common/debug/qjs-cli-inspect.inc"\n',
+        '#include "src/common/debug/qjs-cli-inspect.inc"\n'
+        "JS_EXTERN JSValue QJS_ReadLazyBytecode(JSContext *ctx, const uint8_t *buf, size_t buf_len,\n"
+        "                                       void (*release_fn)(void *, const uint8_t *, size_t),\n"
+        "                                       void *opaque, int flags);\n"
+        "static void qjs_cli_free_qbc_buf(void *opaque, const uint8_t *b, size_t len)\n"
+        "{\n"
+        "    (void)len;\n"
+        "    js_free_rt((JSRuntime *)opaque, (void *)b);\n"
+        "}\n"
+        "#if !defined(_WIN32) && !defined(EMSCRIPTEN) && !defined(__wasi__)\n"
+        "static void qjs_cli_munmap_qbc_buf(void *opaque, const uint8_t *b, size_t len)\n"
+        "{\n"
+        "    (void)opaque;\n"
+        "    if (b && len > 0)\n"
+        "        munmap((void *)b, len);\n"
+        "}\n"
+        "static int qjs_cli_try_mmap_qbc(const char *filename, const uint8_t **out_buf, size_t *out_len)\n"
+        "{\n"
+        "    int fd;\n"
+        "    struct stat st;\n"
+        "    uint8_t hdr[4];\n"
+        "    void *m;\n"
+        "    int is_qbc_ext;\n"
+        "    if (!filename)\n"
+        "        return 0;\n"
+        '    is_qbc_ext = js__has_suffix(filename, ".qbc") || js__has_suffix(filename, ".hbc");\n'
+        "    fd = open(filename, O_RDONLY);\n"
+        "    if (fd < 0)\n"
+        "        return 0;\n"
+        "    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 32) {\n"
+        "        close(fd);\n"
+        "        return 0;\n"
+        "    }\n"
+        "    if (!is_qbc_ext) {\n"
+        "        if (read(fd, hdr, 4) != 4 ||\n"
+        "            hdr[0] != 'Q' || hdr[1] != 'B' || hdr[2] != 'C' || hdr[3] != '\\0') {\n"
+        "            close(fd);\n"
+        "            return 0;\n"
+        "        }\n"
+        "    }\n"
+        "    m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);\n"
+        "    close(fd);\n"
+        "    if (m == MAP_FAILED)\n"
+        "        return 0;\n"
+        "    *out_buf = (const uint8_t *)m;\n"
+        "    *out_len = (size_t)st.st_size;\n"
+        "    return 1;\n"
+        "}\n"
+        "#endif\n"
+        "static int qjs_cli_qbc_read_flags(void)\n"
+        "{\n"
+        '    const char *dlm = getenv("QJS_DISABLE_LAZY_METHODS");\n'
+        "    if (dlm && dlm[0] != '\\0' && dlm[0] != '0')\n"
+        "        return 0;\n"
+        "    return (1 << 16); /* QJS_READ_OBJ_LAZY_METHODS */\n"
+        "}\n"
+        "static int qjs_cli_exec_qbc_obj(JSContext *ctx, JSValue qobj)\n"
+        "{\n"
+        "    JSValue qval;\n"
+        "    int ret;\n"
+        "    if (JS_IsException(qobj)) {\n"
+        "        js_std_dump_error(ctx);\n"
+        "        return -1;\n"
+        "    }\n"
+        "    if (JS_VALUE_GET_TAG(qobj) == JS_TAG_MODULE) {\n"
+        "        if (JS_ResolveModule(ctx, qobj) < 0) {\n"
+        "            JS_FreeValue(ctx, qobj);\n"
+        "            js_std_dump_error(ctx);\n"
+        "            return -1;\n"
+        "        }\n"
+        "        if (js_module_set_import_meta(ctx, qobj, false, true) < 0) {\n"
+        "            JS_FreeValue(ctx, qobj);\n"
+        "            js_std_dump_error(ctx);\n"
+        "            return -1;\n"
+        "        }\n"
+        "        qval = JS_EvalFunction(ctx, qobj);\n"
+        "        qval = js_std_await(ctx, qval);\n"
+        "    } else {\n"
+        "        qval = JS_EvalFunction(ctx, qobj);\n"
+        "    }\n"
+        "    if (JS_IsException(qval)) {\n"
+        "        js_std_dump_error(ctx);\n"
+        "        ret = -1;\n"
+        "    } else {\n"
+        "        ret = 0;\n"
+        "    }\n"
+        "    JS_FreeValue(ctx, qval);\n"
+        "    return ret;\n"
+        "}\n",
         "qjs.c header includes",
+    )
+
+    # 1b. Zero-copy mmap .qbc when available on POSIX, with fallback to heap buffer QBC execution.
+    text = _replace_once(
+        text,
+        "    buf = js_load_file(ctx, &buf_len, filename);\n",
+        "#if !defined(_WIN32) && !defined(EMSCRIPTEN) && !defined(__wasi__)\n"
+        "    {\n"
+        "        const uint8_t *mm_buf = NULL;\n"
+        "        size_t mm_len = 0;\n"
+        "        if (qjs_cli_try_mmap_qbc(filename, &mm_buf, &mm_len)) {\n"
+        "            JSValue qobj = QJS_ReadLazyBytecode(\n"
+        "                ctx, mm_buf, mm_len, qjs_cli_munmap_qbc_buf, NULL, qjs_cli_qbc_read_flags());\n"
+        "            return qjs_cli_exec_qbc_obj(ctx, qobj);\n"
+        "        }\n"
+        "    }\n"
+        "#endif\n"
+        "    buf = js_load_file(ctx, &buf_len, filename);\n",
+        "qjs.c eval_file mmap QBC fastpath",
+    )
+
+    text = _replace_once(
+        text,
+        "    if (module < 0) {\n"
+        '        module = (js__has_suffix(filename, ".mjs") ||\n'
+        "                  JS_DetectModule((const char *)buf, buf_len));\n"
+        "    }\n",
+        "    if ((buf_len >= 4 && buf[0] == 'Q' && buf[1] == 'B' && buf[2] == 'C' && buf[3] == '\\0') ||\n"
+        '        js__has_suffix(filename, ".qbc") || js__has_suffix(filename, ".hbc")) {\n'
+        "        JSValue qobj = QJS_ReadLazyBytecode(\n"
+        "            ctx, buf, buf_len, qjs_cli_free_qbc_buf, JS_GetRuntime(ctx), qjs_cli_qbc_read_flags());\n"
+        "        return qjs_cli_exec_qbc_obj(ctx, qobj);\n"
+        "    }\n"
+        "    if (module < 0) {\n"
+        '        module = (js__has_suffix(filename, ".mjs") ||\n'
+        "                  JS_DetectModule((const char *)buf, buf_len));\n"
+        "    }\n",
+        "qjs.c eval_file QBC direct execution",
     )
 
     # 2. Document --inspect / --inspect-brk / --inspect-wait in help() when QJS_DEBUGGER=ON.

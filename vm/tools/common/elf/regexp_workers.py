@@ -24,6 +24,7 @@ OWNERS = (
     "src/common/regexp/split.inc",
     "src/common/regexp/replace-empty.inc",
     "src/common/regexp/flag-atoms.inc",
+    "src/common/internal/fast-tls.h",
     "src/common/kernel/regexp-replace.inc",
     "src/common/kernel/regexp-flags.inc",
 )

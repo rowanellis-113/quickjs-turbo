@@ -41,11 +41,13 @@ def main():
     args = ap.parse_args()
     build_dir = Path(args.build_dir)
 
-    # 1. shared-source.inc must stay registered in sources.json and Backports.cmake.
+    # 1. shared-source.inc and arena-pool.inc must stay registered in sources.json and Backports.cmake.
     sources = json.loads((VM_ROOT / "src/sources.json").read_text(encoding="utf-8"))
     assert sources.get("shared-source.inc") == "src/common/memory/shared-source.inc"
+    assert sources.get("arena-pool.inc") == "src/common/memory/arena-pool.inc"
     backports_cmake = (VM_ROOT / "cmake/common/Backports.cmake").read_text(encoding="utf-8")
     assert "src/common/memory/shared-source.inc" in backports_cmake
+    assert "src/common/memory/arena-pool.inc" in backports_cmake
 
     # 2. Verify required own-bytecode receipts explicitly, plus any generated in build_dir.
     checked_paths = set()

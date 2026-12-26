@@ -266,7 +266,7 @@ int main(int argc, char **argv)
     assert(JS_SetPropertyStr(caller, slot, "base", JS_NewInt32(caller, 11)) == 1);
     functions[8] = checked(foreign, JS_NewCFunctionData(foreign, data, 3, 73, 1, &slot));
     JS_FreeValue(caller, slot);
-    JSClassID id;
+    JSClassID id = 0;
     JS_NewClassID(rt, &id);
     JSClassDef definition = {0};
     definition.class_name = "ArmCallable";

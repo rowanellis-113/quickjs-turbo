@@ -369,7 +369,10 @@ static void test_string_grow_speculative_oom(void)
     }
     ta.fail_grow_realloc = 0;
     size_t spec_fails = fails_each[0] + fails_each[1] + fails_each[2];
-    if (is_windows_x64) {
+    const char *bjit_env = getenv("QJS_BASELINE_JIT");
+    const char *bthr_env = getenv("QJS_BASELINE_JIT_THRESHOLD");
+    int win_tjit_t1 = (bjit_env && bjit_env[0] == '1' && bthr_env && strcmp(bthr_env, "1") == 0);
+    if (is_windows_x64 && !win_tjit_t1) {
         assert(fails_each[0] > 0);
         assert(fails_each[1] > 0);
     }

@@ -1,0 +1,690 @@
+name: Talaria qjsc --aot CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*-turbo.*"
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "15 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target platform leg to run
+        type: choice
+        default: all
+        options:
+          - all
+          - linux-x86_64
+          - linux-x86_64-nojit
+          - linux-x86_64-sanitizers
+          - linux-x86_64-tsan
+          - linux-x86_64-gc-stress
+          - linux-arm64
+          - linux-arm64-cross-qemu
+          - macos-intel
+          - macos-arm64
+          - portable-linux
+          - linux-x86_64-shared
+          - macos-arm64-shared
+          - windows-msvc-md
+          - windows-msvc-mt
+          - windows-mingw
+          - windows-portable-msvc
+          - windows-msvc-shared
+          - windows-mingw-shared
+          - wasm32-wasi
+          - android-ndk
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qjsc-aot-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  contracts:
+    name: Talaria LOC Budget, Receipts, DAG & ABI Contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify Pure-C QBC-AOT layout & Zero-Sidecar LOC budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          assert not Path("vm/src/talaria").exists(), "Sidecar vm/src/talaria must not exist"
+          aot_inc = Path("vm/src/common/wire/qbc-aot.inc")
+          assert aot_inc.is_file(), "Missing vm/src/common/wire/qbc-aot.inc"
+          lines = len(aot_inc.read_text(encoding="utf-8").splitlines())
+          print(f"  {aot_inc}: {lines} LOC")
+          assert 500 <= lines <= 4500, f"Unexpected qbc-aot.inc LOC: {lines}"
+          PY
+
+      - name: Verify source receipts, DAG boundaries, Mach-O & CMake option contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B vm/tools/common/format/contracts.py
+          python3 -B vm/tests/common/test_arch_boundaries.py
+          python3 -B vm/tests/x86/macos/test_macho_x86.py
+          python3 -B vm/tests/arm64/test_macho_arm64.py
+          python3 -B vm/tests/common/test_vm_option_compat.py --cmake "$(command -v cmake)"
+          python3 -B vm/ci/test_ci_helpers.py
+
+  unix-aot:
+    name: ${{ matrix.label }}
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      (inputs.target != 'wasm32-wasi' && inputs.target != 'android-ndk' && !startsWith(inputs.target, 'windows-'))
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: linux-x86_64
+            label: Linux x86-64 (LINUX_X86_64 + TJIT + AOT Parity)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_BUILD_WERROR=ON"
+          - slug: linux-x86_64-nojit
+            label: Linux x86-64 (LINUX_X86_64 TVM No-JIT + AOT)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=OFF -DQJS_BUILD_WERROR=ON"
+          - slug: linux-x86_64-sanitizers
+            label: Linux x86-64 (ASan + UBSan + LSan)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_X86_64
+            build_type: RelWithDebInfo
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_SANITIZE_NATIVE_VM=ON -DQJS_ENABLE_ASAN=ON -DQJS_ENABLE_UBSAN=ON"
+          - slug: linux-x86_64-tsan
+            label: Linux x86-64 (TSan Multi-Runtime & Lazy QBC AOT)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: RelWithDebInfo
+            extra_cmake: "-DQJS_ENABLE_TSAN=ON"
+          - slug: linux-x86_64-gc-stress
+            label: Linux x86-64 (Compile-Time QJS_ENABLE_GC_STRESS=ON)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: "-DQJS_ENABLE_GC_STRESS=ON"
+          - slug: linux-arm64
+            label: Linux ARM64 (LINUX_AARCH64 + ARM64 TJIT + AOT)
+            os: ubuntu-24.04-arm
+            cc: gcc-13
+            cxx: g++-13
+            backend: LINUX_AARCH64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON"
+          - slug: linux-arm64-cross-qemu
+            label: Linux ARM64 Cross + QEMU (aarch64-linux-gnu-gcc + qemu-aarch64)
+            os: ubuntu-24.04
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            backend: LINUX_AARCH64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;/usr/aarch64-linux-gnu"
+          - slug: macos-intel
+            label: macOS Intel (MACOS_X86_64 + TJIT + AOT)
+            os: macos-15-intel
+            cc: clang
+            cxx: clang++
+            backend: MACOS_X86_64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON -DQJS_BUILD_WERROR=ON"
+          - slug: macos-arm64
+            label: macOS Apple Silicon (MACOS_ARM64 + ARM64 TJIT + AOT)
+            os: macos-15
+            cc: clang
+            cxx: clang++
+            backend: MACOS_ARM64
+            build_type: Release
+            extra_cmake: "-DQJS_BASELINE_JIT=ON"
+          - slug: portable-linux
+            label: Linux x86-64 (PORTABLE C Fallback + AOT)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: ""
+          - slug: linux-x86_64-shared
+            label: Linux x86-64 (BUILD_SHARED_LIBS=ON libqjs.so)
+            os: ubuntu-24.04
+            cc: gcc-13
+            cxx: g++-13
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: "-DBUILD_SHARED_LIBS=ON"
+          - slug: macos-arm64-shared
+            label: macOS Apple Silicon (BUILD_SHARED_LIBS=ON libqjs.dylib)
+            os: macos-15
+            cc: clang
+            cxx: clang++
+            backend: PORTABLE
+            build_type: Release
+            extra_cmake: "-DBUILD_SHARED_LIBS=ON"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux toolchain
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          pkgs=(gcc-13 g++-13 binutils cmake ninja-build pkg-config)
+          if [[ "${{ matrix.slug }}" == "linux-arm64-cross-qemu" ]]; then
+            pkgs+=(gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user)
+          fi
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+
+      - name: Ensure macOS Ninja & architecture match
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          command -v pkg-config >/dev/null 2>&1 || brew install pkgconf
+          if [[ "${{ matrix.backend }}" == "MACOS_ARM64" ]]; then
+            test "$(uname -m)" = "arm64"
+          elif [[ "${{ matrix.backend }}" == "MACOS_X86_64" ]]; then
+            test "$(uname -m)" = "x86_64"
+          fi
+
+      - name: Configure & build Talaria AOT test suites (${{ matrix.backend }})
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+          EXPECTED_BACKEND: ${{ matrix.backend }}
+          EXTRA_CMAKE: ${{ matrix.extra_cmake }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ -n "${EXTRA_CMAKE}" ]]; then
+            read -r -a extra_args <<< "${EXTRA_CMAKE}"
+          fi
+          cmake -S vm -B "build/${{ matrix.slug }}" -G Ninja \
+            -DCMAKE_BUILD_TYPE="${{ matrix.build_type }}" \
+            -DQJS_FRAME_BACKEND="${EXPECTED_BACKEND}" \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BACKPORT_CONTEXT_OOM=ON \
+            ${extra_args[@]+"${extra_args[@]}"}
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          bdir = Path("build/${{ matrix.slug }}")
+          info = json.loads((bdir / "interpreter-backend.json").read_text(encoding="utf-8"))
+          assert info["effective"] == os.environ["EXPECTED_BACKEND"], info
+          print("Verified effective backend:", info["effective"])
+          PY
+          cmake --build "build/${{ matrix.slug }}" --parallel 4
+          test -s "build/${{ matrix.slug }}/generated/cli/qjsc.c"
+
+      - name: Run TBC AOT fuzz, upstream & VM suites via talaria-aot CTest
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug
+        shell: bash
+        env:
+          ASAN_OPTIONS: ${{ runner.os == 'Linux' && 'detect_stack_use_after_return=0:allocator_may_return_null=1:detect_leaks=1:halt_on_error=1' || 'detect_stack_use_after_return=0:allocator_may_return_null=1:halt_on_error=1' }}
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.slug }}" == "linux-x86_64-tsan" ]]; then
+            ctest --test-dir "build/${{ matrix.slug }}" \
+              -L talaria-aot \
+              -R "aot-.*(semantics|unit)" \
+              --no-tests=error \
+              --output-on-failure \
+              --parallel 4
+          elif [[ "${{ matrix.slug }}" == "linux-x86_64-gc-stress" ]]; then
+            ctest --test-dir "build/${{ matrix.slug }}" \
+              -L talaria-aot \
+              -E "aot-(tvm|tjit)-hybrid-gc$" \
+              --no-tests=error \
+              --output-on-failure \
+              --parallel 4
+          else
+            ctest --test-dir "build/${{ matrix.slug }}" \
+              -L talaria-aot \
+              --no-tests=error \
+              --output-on-failure \
+              --parallel 4
+          fi
+
+      - name: Verify installed SDK consumer
+        if: >-
+          (github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug) &&
+          (matrix.slug == 'linux-x86_64' ||
+          matrix.slug == 'linux-arm64' ||
+          matrix.slug == 'macos-intel' ||
+          matrix.slug == 'macos-arm64')
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_dir="$(pwd)/build/${{ matrix.slug }}-sdk"
+          rm -rf "${sdk_dir}"
+          cmake --install "build/${{ matrix.slug }}" --prefix "${sdk_dir}"
+          CC="${{ matrix.cc }}" CXX="${{ matrix.cxx }}" \
+            cmake -S vm/tests/common/consumer -B "build/${{ matrix.slug }}-consumer" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_PREFIX_PATH="${sdk_dir}"
+          cmake --build "build/${{ matrix.slug }}-consumer" --parallel 2
+          ctest --test-dir "build/${{ matrix.slug }}-consumer" --output-on-failure
+
+      - name: Upload CTest logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qjsc-aot-logs-${{ matrix.slug }}
+          path: build/${{ matrix.slug }}/Testing/Temporary/
+          if-no-files-found: ignore
+
+  windows-aot:
+    name: ${{ matrix.label }}
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      startsWith(inputs.target, 'windows-')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: windows-msvc-md
+            label: Windows x64 (WIN_X86_64 MSVC /MD + AOT Suites + SDK Consumer)
+            toolchain: msvc
+            backend: WIN_X86_64
+            runtime: MultiThreadedDLL
+            shared: false
+          - slug: windows-msvc-mt
+            label: Windows x64 (WIN_X86_64 MSVC /MT + AOT Suites)
+            toolchain: msvc
+            backend: WIN_X86_64
+            runtime: MultiThreaded
+            shared: false
+          - slug: windows-mingw
+            label: Windows x64 (WIN_X86_64 MinGW GCC 13.1 + AOT Suites)
+            toolchain: mingw
+            backend: WIN_X86_64
+            runtime: ""
+            shared: false
+          - slug: windows-portable-msvc
+            label: Windows x64 (PORTABLE MSVC /MD + AOT Suites)
+            toolchain: msvc
+            backend: PORTABLE
+            runtime: MultiThreadedDLL
+            shared: false
+          - slug: windows-msvc-shared
+            label: Windows x64 (BUILD_SHARED_LIBS=ON MSVC qjs.dll)
+            toolchain: msvc
+            backend: PORTABLE
+            runtime: MultiThreadedDLL
+            shared: true
+          - slug: windows-mingw-shared
+            label: Windows x64 (BUILD_SHARED_LIBS=ON MinGW libqjs.dll)
+            toolchain: mingw
+            backend: PORTABLE
+            runtime: ""
+            shared: true
+    steps:
+      - name: Configure Git LF endings before checkout
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw "Failed to configure core.autocrlf" }
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned Win64 MinGW GCC 13.1.0 toolchain
+        if: matrix.toolchain == 'mingw'
+        id: mingw
+        shell: pwsh
+        run: |
+          python -B vm/ci/install_win64_mingw.py --github-output $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE -ne 0) { throw "Failed to install Win64 MinGW toolchain" }
+
+      - name: Build & run talaria-aot CTest suites (${{ matrix.label }})
+        if: >-
+          github.event_name != 'workflow_dispatch' ||
+          inputs.target == 'all' ||
+          inputs.target == matrix.slug
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = "build/${{ matrix.slug }}"
+          $toolchain = '${{ matrix.toolchain }}'
+          $expectedBackend = '${{ matrix.backend }}'
+
+          $cmakeArgs = @(
+            '-S', 'vm',
+            '-B', $buildDir,
+            '-G', 'Ninja',
+            '-DCMAKE_BUILD_TYPE=Release',
+            "-DQJS_FRAME_BACKEND=$expectedBackend",
+            '-DQJS_FRAME_BUILD_TESTS=ON',
+            '-DQJS_ENABLE_TALARIA_AOT=ON',
+            '-DQJS_BUILD_CLI=ON',
+            '-DQJS_PROPERTY_IC=ON',
+            '-DQJS_BACKPORT_CONTEXT_OOM=ON'
+          )
+          if ('${{ matrix.shared }}' -eq 'true') {
+            $cmakeArgs += '-DBUILD_SHARED_LIBS=ON'
+          }
+
+          if ($toolchain -eq 'mingw') {
+            $cmake = '${{ steps.mingw.outputs.cmake }}'
+            $ninja = '${{ steps.mingw.outputs.ninja }}'
+            $ctest = Join-Path (Split-Path -Parent $cmake) 'ctest.exe'
+            $activeCc = '${{ steps.mingw.outputs.gcc }}'
+            $env:Path = "${{ steps.mingw.outputs.mingw_bin }};$env:Path"
+            $cmakeArgs += @(
+              "-DCMAKE_MAKE_PROGRAM=$ninja",
+              "-DCMAKE_C_COMPILER=$activeCc"
+            )
+          } else {
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vsPath) { throw "MSVC installation not found" }
+            Import-Module (Join-Path $vsPath 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+            Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+            $cmake = 'cmake'
+            $ctest = 'ctest'
+            $rt = '${{ matrix.runtime }}'
+            if ($rt) {
+              $cmakeArgs += "-DCMAKE_MSVC_RUNTIME_LIBRARY=$rt"
+            }
+          }
+
+          & $cmake @cmakeArgs
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+          & $cmake --build $buildDir --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
+          & $ctest --test-dir $buildDir -L talaria-aot --no-tests=error --output-on-failure --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "CTest talaria-aot failed" }
+
+          if ('${{ matrix.slug }}' -eq 'windows-msvc-md') {
+            $sdkDir = Join-Path (Get-Location) "build/${{ matrix.slug }}-sdk"
+            & $cmake --install $buildDir --prefix $sdkDir
+            if ($LASTEXITCODE -ne 0) { throw "CMake install failed" }
+            & $cmake -S vm/tests/common/consumer -B "build/${{ matrix.slug }}-consumer" -G Ninja `
+              -DCMAKE_BUILD_TYPE=Release `
+              "-DCMAKE_PREFIX_PATH=$sdkDir"
+            if ($LASTEXITCODE -ne 0) { throw "Consumer configure failed" }
+            & $cmake --build "build/${{ matrix.slug }}-consumer" --parallel 2
+            if ($LASTEXITCODE -ne 0) { throw "Consumer build failed" }
+            & $ctest --test-dir "build/${{ matrix.slug }}-consumer" --output-on-failure
+            if ($LASTEXITCODE -ne 0) { throw "Consumer CTest failed" }
+          }
+
+      - name: Upload CTest logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qjsc-aot-logs-${{ matrix.slug }}
+          path: build/${{ matrix.slug }}/Testing/Temporary/
+          if-no-files-found: ignore
+
+  wasm32-wasi-aot:
+    name: WebAssembly 32-bit WASI (WASM32_TURBO + Pregen + PORTABLE WJIT + AOT)
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == 'wasm32-wasi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install host GCC, WASI SDK 34 & Wasmtime 48.0.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 g++-13 cmake ninja-build xz-utils
+          TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
+          mkdir -p "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C "$TOOLS_DIR"
+          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Build host self-hosted qjsc & verify WASI WASM32_TURBO + Pregen + PORTABLE WJIT AOT
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/host-qjsc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/host-qjsc --parallel 4 --target qjsc
+
+          cmake -S . -B build/wasi-aot-turbo -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON
+          python3 -c 'import json; d = json.load(open("build/wasi-aot-turbo/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "WASM32_TURBO", d'
+          cmake --build build/wasi-aot-turbo --parallel 4 --target qjs_exe
+
+          for CASE in standalone-e esm-multi-module library-no-e qbc-tbc-comprehensive; do
+            python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+              --host-qjsc \
+              --qjsc "$PWD/build/host-qjsc/qjsc" \
+              --qjs "$PWD/build/wasi-aot-turbo/vm/qjs" \
+              --libqjs "$PWD/build/wasi-aot-turbo/vm/libqjs.a" \
+              --libqjs-libc "$PWD/build/wasi-aot-turbo/vm/libqjs-libc.a" \
+              --cc "$WASI_SDK/bin/clang" \
+              --cc-id Clang \
+              --system-name WASI \
+              --emulator "$WASMTIME|--dir=/" \
+              --upstream-dir "$PWD" \
+              --vm-dir "$PWD/vm" \
+              --work-dir "$RUNNER_TEMP/wasi-turbo-aot" \
+              --case "$CASE"
+          done
+
+          python3 -B vm/tools/common/export-pregen.py \
+            --source vm --build build/wasi-aot-turbo/vm --output out/pregen-wasi-aot
+          cmake -S . -B build/wasi-aot-pregen -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi-aot" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+          cmake --build build/wasi-aot-pregen --parallel 4 --target qjs_exe
+          cmp -s build/wasi-aot-turbo/vm/qjs build/wasi-aot-pregen/vm/qjs
+          python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+            --host-qjsc \
+            --qjsc "$PWD/build/host-qjsc/qjsc" \
+            --qjs "$PWD/build/wasi-aot-pregen/vm/qjs" \
+            --libqjs "$PWD/build/wasi-aot-pregen/vm/libqjs.a" \
+            --libqjs-libc "$PWD/build/wasi-aot-pregen/vm/libqjs-libc.a" \
+            --cc "$WASI_SDK/bin/clang" \
+            --cc-id Clang \
+            --system-name WASI \
+            --emulator "$WASMTIME|--dir=/" \
+            --upstream-dir "$PWD" \
+            --vm-dir "$PWD/vm" \
+            --work-dir "$RUNNER_TEMP/wasi-pregen-aot" \
+            --case qbc-tbc-comprehensive
+
+          cmake -S . -B build/wasi-aot-pwjit -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_BASELINE_JIT=ON \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/wasi-aot-pwjit --parallel 4 --target qjs_exe
+          python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+            --host-qjsc \
+            --qjsc "$PWD/build/host-qjsc/qjsc" \
+            --qjs "$PWD/build/wasi-aot-pwjit/vm/qjs" \
+            --libqjs "$PWD/build/wasi-aot-pwjit/vm/libqjs.a" \
+            --libqjs-libc "$PWD/build/wasi-aot-pwjit/vm/libqjs-libc.a" \
+            --cc "$WASI_SDK/bin/clang" \
+            --cc-id Clang \
+            --system-name WASI \
+            --emulator "$WASMTIME|--dir=/" \
+            --upstream-dir "$PWD" \
+            --vm-dir "$PWD/vm" \
+            --work-dir "$RUNNER_TEMP/wasi-pwjit-aot" \
+            --case qbc-tbc-comprehensive
+
+  android-ndk-aot:
+    name: Android NDK (ANDROID_ARM64 + ANDROID_X86_64 + 32-bit PORTABLE + Pregen + QEMU AOT)
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == 'android-ndk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install host GCC, Ninja & QEMU user-mode emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-13 g++-13 cmake ninja-build qemu-user
+
+      - name: Build Android NDK (4 ABIs + Pregen + ELF/16KB/TLS) & execute AOT suites under QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          test -d "${NDK_DIR}" || { echo "Android NDK not found on runner" >&2; exit 1; }
+          LLVM_BIN="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          CC=gcc-13 CXX=g++-13 cmake -S vm -B build/host-qjsc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_FRAME_BACKEND=PORTABLE \
+            -DQJS_ENABLE_TALARIA_AOT=ON \
+            -DQJS_BUILD_CLI=ON
+          cmake --build build/host-qjsc --parallel 4 --target qjsc
+
+          python3 -B vm/ci/build_android_ndk.py \
+            --ndk "${NDK_DIR}" \
+            --build build/android-aot \
+            --out out/sdk-android-aot \
+            --abis arm64-v8a,armeabi-v7a,x86_64,x86 \
+            --api 29 \
+            --debugger OFF \
+            --build-cli \
+            --build-static-bench-cli \
+            --export-pregen \
+            --verify-pregen \
+            --verify-consumer \
+            --verify-elf \
+            --jobs 4
+
+          for ITEM in \
+            "arm64-v8a|${LLVM_BIN}/aarch64-linux-android29-clang|qemu-aarch64|-ffixed-x18" \
+            "x86_64|${LLVM_BIN}/x86_64-linux-android29-clang|qemu-x86_64|"
+          do
+            IFS='|' read -r ABI CLANG QEMU EXTRA_CF <<< "$ITEM"
+            for CASE in standalone-e esm-multi-module library-no-e qbc-tbc-comprehensive; do
+              python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+                --host-qjsc \
+                --qjsc "$PWD/build/host-qjsc/qjsc" \
+                --qjs "$PWD/out/sdk-android-aot/${ABI}/bin/qjs-static-bionic" \
+                --libqjs "$PWD/build/android-aot/${ABI}/libqjs.a" \
+                --libqjs-libc "$PWD/build/android-aot/${ABI}/libqjs-libc.a" \
+                --cc "${CLANG}" \
+                --cc-id Clang \
+                --system-name Android \
+                --extra-cflags="${EXTRA_CF}" \
+                --extra-ldflags="-static -Wl,-z,max-page-size=16384" \
+                --emulator "${QEMU}" \
+                --upstream-dir "$PWD" \
+                --vm-dir "$PWD/vm" \
+                --work-dir "$RUNNER_TEMP/android-aot-${ABI}" \
+                --case "$CASE"
+            done
+          done
+
+          # Verify zero-Python Pregen ANDROID_ARM64 archive also executes AOT C/QBC suites under QEMU
+          python3 -B vm/tests/common/test_qjsc_talaria_aot.py \
+            --host-qjsc \
+            --qjsc "$PWD/build/host-qjsc/qjsc" \
+            --qjs "$PWD/out/sdk-android-aot/arm64-v8a/bin/qjs-static-bionic" \
+            --libqjs "$PWD/build/android-aot/arm64-v8a-pregen/libqjs.a" \
+            --cc "${LLVM_BIN}/aarch64-linux-android29-clang" \
+            --cc-id Clang \
+            --system-name Android \
+            --extra-cflags="-ffixed-x18" \
+            --extra-ldflags="-static -Wl,-z,max-page-size=16384" \
+            --emulator "qemu-aarch64" \
+            --upstream-dir "$PWD" \
+            --vm-dir "$PWD/vm" \
+            --work-dir "$RUNNER_TEMP/android-aot-arm64-pregen" \
+            --case qbc-tbc-comprehensive

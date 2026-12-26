@@ -257,13 +257,16 @@ def main():
         verify_pure_code_section(macho, "__qjs_icext", label="extended IC code")
 
     defined_symbols = {s["name"]: s for s in macho.symbols() if s["defined"]}
+    fast_opt_leaves = tuple(
+        s for s in FAST_OPT_LEAVES if layout.get("property_ic") or s != "JS_FastPutVarInitCell"
+    )
     required = [
         vm["private_entry"],
         *vm["helper_mapping"].values(),
         *vm.get("extra_native_functions", []),
         *vm.get("extra_vm_functions", []),
         *vm.get("returning_forward_functions", []),
-        *FAST_OPT_LEAVES,
+        *fast_opt_leaves,
         "JS_FastNullProto",
         "JS_Call",
         "JS_FrameCallEntryDispatch",
@@ -295,7 +298,7 @@ def main():
     require_in_section(
         defined_symbols, "JS_LinuxVirtualArgumentsStep", varg_section, "__TEXT,__qjs_varg"
     )
-    for leaf_sym in (*FAST_OPT_LEAVES, "JS_FastNullProto"):
+    for leaf_sym in (*fast_opt_leaves, "JS_FastNullProto"):
         require_in_section(defined_symbols, leaf_sym, opt_section, "__TEXT,__qjs_opt")
     for opt_asm_sym in opt_asm_syms:
         if vm.get("native_c_invoke") or ("_" + opt_asm_sym) in defined_symbols:
@@ -370,11 +373,19 @@ def main():
         "_JS_CVMResumeEntry" in defined_symbols and "_JS_CVMResumeInternal" in defined_symbols
     )
     debugger_enabled = "_QJS_DebugAttach" in defined_symbols
+    backports_path = build / "generated/backports/BACKPORTS.json"
+    if backports_path.is_file():
+        baseline_jit_enabled = bool(
+            json.loads(backports_path.read_text(encoding="utf-8")).get("baseline_jit")
+        )
+    else:
+        baseline_jit_enabled = layout.get("offsets", {}).get("JSRuntime.tjit_rt") is not None
     record = dict(
         status="built-normal-CMake-macos-x86_64-native-backend",
         register_vm=True,
         cvm_asm_linked=True,
         cvm_fast_segments=cvm_c_enabled,
+        baseline_jit=baseline_jit_enabled,
         debugger=debugger_enabled,
         internal_quota=True,
         internal_entry_routed=True,
