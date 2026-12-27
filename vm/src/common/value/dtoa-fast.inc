@@ -688,9 +688,9 @@ static const char qjs_digit_pairs[201] = "00010203040506070809101112131415161718
                                          "6061626364656667686970717273747576777879"
                                          "8081828384858687888990919293949596979899";
 
-static inline int qjs_u64_to_digits(char *digits, uint64_t v)
+/* Return the digit count and borrow the initialized suffix of tmp. */
+static inline int qjs_u64_to_digits(char tmp[24], uint64_t v, const char **start)
 {
-    char tmp[24];
     int pos = 24;
     while (v >= 100u) {
         uint64_t q = v / 100u;
@@ -705,9 +705,17 @@ static inline int qjs_u64_to_digits(char *digits, uint64_t v)
     } else {
         tmp[--pos] = (char)('0' + (uint32_t)v);
     }
-    int len = 24 - pos;
-    memcpy(digits, tmp + pos, (size_t)len);
-    return len;
+    *start = tmp + pos;
+    return 24 - pos;
+}
+
+static inline int qjs_u64_write_digits(char *dst, uint64_t v)
+{
+    char tmp[24];
+    const char *digits;
+    int n = qjs_u64_to_digits(tmp, v, &digits);
+    memcpy(dst, digits, (size_t)n);
+    return n;
 }
 
 static inline uint64_t qjs_schub_rop(uint64_t g1, uint64_t g0, uint64_t cp)
@@ -756,7 +764,7 @@ static int qjs_dtoa_fast_free10(char *buf, double d)
         uint32_t shift = 1075u - b_exp;
         uint64_t mask = shift ? ((UINT64_C(1) << shift) - 1u) : 0u;
         if ((c & mask) == 0u) {
-            int n = qjs_u64_to_digits(q, c >> shift);
+            int n = qjs_u64_write_digits(q, c >> shift);
             q += n;
             *q = '\0';
             return (int)(q - buf);
@@ -828,8 +836,9 @@ format_dec:
         k += 1;
     }
 
-    char digits[24];
-    int P = qjs_u64_to_digits(digits, sig_dec);
+    char storage[24];
+    const char *digits;
+    int P = qjs_u64_to_digits(storage, sig_dec, &digits);
     int E = P + k;
     if (E <= -6 || E > 21) {
         *q++ = digits[0];

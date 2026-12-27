@@ -654,6 +654,17 @@ function* cvmTypedArrayWriteGen(ta, selfObj) {
     eq((0).toLocaleString(), "0", "num toLocaleString");
   }
   eq((-0).toString(), "0", "neg zero toString");
+  eq((9007199254740991).toString(), "9007199254740991", "exact integer digits");
+  eq((0.00000125).toString(), "0.00000125", "decimal leading zeros");
+  eq((1.25e-7).toString(), "1.25e-7", "small exponent digits");
+  eq(Number.MIN_VALUE.toString(), "5e-324", "subnormal digits");
+  eq((-12.0625).toFixed(7), "-12.0625000", "fraction padding");
+  eq((9.999).toFixed(2), "10.00", "fraction carry");
+  eq((1.25).toFixed(1), "1.3", "halfway rounding");
+  eq((0.125).toPrecision(17), "0.12500000000000000", "significant zeros");
+  eq((999.75).toPrecision(3), "1.00e+3", "precision carry into exponent");
+  eq((-0.03125).toExponential(4), "-3.1250e-2", "signed exponent digits");
+  eq((0.125).toFixed(20), "0.12500000000000000000", "long fraction fallback");
   eq(NaN.toString(), "NaN", "NaN toString");
   eq(Infinity.toString(), "Infinity", "Inf toString");
   let badRadix = false;
