@@ -688,7 +688,7 @@ def _patch_default_string_sort(text):
     e = text.find(end_marker)
     if s < 0 or e < 0 or e <= s:
         raise ValueError("Expected default-string-sort block in quickjs-linux-arrays.h")
-    return text[:s] + '#include "src/arm64/macos/default-string-sort.inc"\n\n' + text[e:]
+    return text[:s] + '#include "src/common/macho/default-string-sort.inc"\n\n' + text[e:]
 
 
 def _patch_builtin_header(text):
@@ -740,7 +740,7 @@ def _patch_core(text):
     text = replace_exact(
         text,
         old_concat,
-        '#include "src/arm64/macos/string-concat-fast.inc"',
+        '#include "src/common/macho/string-concat-fast.inc"',
         "js_string_concat copy loop in quickjs-aarch64.c",
     )
     old_free_str = (
@@ -757,7 +757,7 @@ def _patch_core(text):
         "            js_free_rt(rt, strv(str));\n"
         "            break;\n"
         "        }\n"
-        '#include "src/arm64/macos/free-string-arena-fast.inc"',
+        '#include "src/common/macho/free-string-arena-fast.inc"',
         "js_free_string0 tail in quickjs-aarch64.c",
     )
 
@@ -948,7 +948,7 @@ def adapt_c_tree(source, output):
         elif rel_path == "src/common/value/dtoa-fast.inc":
             transformed = (
                 adapt_c_text(raw, inline_counts=inline_counts)
-                + '\n#include "src/arm64/macos/dtoa-fixed10.inc"\n'
+                + '\n#include "src/common/macho/dtoa-fixed10.inc"\n'
             )
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         else:

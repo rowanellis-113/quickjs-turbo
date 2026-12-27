@@ -966,17 +966,21 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
     target_sources(qjs PRIVATE "${_qjs_macos_arm64_lib_abi_check}")
     include(cmake/arm64/macos/CompileOptionsCheck.cmake)
     qjs_macos_arm64_register_flag_checks()
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND NOT QJS_USE_PREGEN_ASM)
-    set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
-    file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
-    string(CONCAT _qjs_macos_x86_abi_src "#ifndef NDEBUG\n"
-                  "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n" "#endif\n")
-    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
-         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
-    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"
-         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_lib;\n")
-    target_sources(qjs-core PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c")
-    target_sources(qjs PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
+    if(NOT QJS_USE_PREGEN_ASM)
+        set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
+        file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
+        string(CONCAT _qjs_macos_x86_abi_src "#ifndef NDEBUG\n"
+                      "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n" "#endif\n")
+        file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
+             "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
+        file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"
+             "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_lib;\n")
+        target_sources(qjs-core PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c")
+        target_sources(qjs PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c")
+    endif()
+    include(cmake/x86/macos/CompileOptionsCheck.cmake)
+    qjs_macos_x86_register_flag_checks()
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64" AND NOT QJS_USE_PREGEN_ASM)
     set(_qjs_android_x86_abi_chk_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/android-x86-abi")
     file(MAKE_DIRECTORY "${_qjs_android_x86_abi_chk_dir}")
@@ -1556,6 +1560,13 @@ if(QJS_BUILD_CLI)
             TARGET qjs_exe
             APPEND
             PROPERTY LINK_DEPENDS "${qjs_macos_arm64_order_file}")
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
+        set(qjs_macos_x86_order_file "${CMAKE_CURRENT_SOURCE_DIR}/cmake/x86/macos/hot-order.txt")
+        target_link_options(qjs_exe PRIVATE "LINKER:-order_file,${qjs_macos_x86_order_file}")
+        set_property(
+            TARGET qjs_exe
+            APPEND
+            PROPERTY LINK_DEPENDS "${qjs_macos_x86_order_file}")
     endif()
     if(qjs_cli_source STREQUAL qjs_cli_gen OR QJS_DEBUGGER)
         target_include_directories(qjs_exe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -32,6 +32,13 @@ elseif(_qjs_macos_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enu
        OR (NOT _qjs_san_native_ok AND _qjs_macos_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable
         "macOS native backend does not admit ABI-altering or sanitizer/fuzz flags")
+elseif(
+    _qjs_macos_all_flags
+    MATCHES
+    "(^|[ \t])(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities)($|[ \t])"
+)
+    set(frame_unavailable
+        "MACOS_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics")
 endif()
 foreach(required REGISTER_ABI INTERNAL_ENTRY)
     if(DEFINED QJS_INTERP_FRAME_${required} AND NOT QJS_INTERP_FRAME_${required})

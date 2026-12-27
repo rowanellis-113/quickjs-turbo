@@ -432,7 +432,8 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
         JSRuntime *rt = ctx->rt;
         TJitRuntime *jrt = rt->tjit_rt;
         int key_ok = (ktag == JS_TAG_SYMBOL)
-                         ? (str != NULL)
+                         ? (str != NULL && (str->atom_type == JS_ATOM_TYPE_SYMBOL ||
+                                            str->atom_type == JS_ATOM_TYPE_GLOBAL_SYMBOL))
                          : (str->atom_type == JS_ATOM_TYPE_STRING && !str->is_wide_char &&
                             !(str->len > 0 && (uint32_t)(str8(str)[0] - (uint8_t)'0') <= 9u));
         if (likely(!p->is_exotic && jrt != NULL && key_ok)) {
@@ -441,10 +442,11 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
                     (JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_OBJECT]) == JS_TAG_OBJECT)
                         ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
                         : NULL;
-                int can_istr = ((sh->is_hashed & 1u) != 0) ||
-                               (sh->prop_count == 0 && oproto_ic != NULL &&
-                                sh->proto == oproto_ic && !oproto_ic->is_exotic &&
-                                oproto_ic->shape != NULL && oproto_ic->shape->proto == NULL);
+                int norm_empty_oproto =
+                    (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic &&
+                     !oproto_ic->is_exotic && oproto_ic->shape != NULL &&
+                     oproto_ic->shape->proto == NULL);
+                int can_istr = ((sh->is_hashed & 1u) != 0) || norm_empty_oproto;
                 TJitIStrPropEntry *ic_tbl = can_istr ? tjit_ensure_istr_cache(jrt) : NULL;
                 if (likely(ic_tbl != NULL)) {
                     JSShape *istr_ksh =
@@ -475,7 +477,9 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
                             return 0;
                         }
                     }
-                    JSAtom atom = js_get_atom_index(rt, str);
+                    JSAtom atom = (ktag == JS_TAG_SYMBOL && str->atom_type == JS_ATOM_TYPE_SYMBOL)
+                                      ? (JSAtom)str->hash_next
+                                      : js_get_atom_index(rt, (JSAtomStruct *)str);
                     if (likely(atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(atom))) {
                         JSProperty *pr = NULL;
                         JSShapeProperty *prs = find_own_property(&pr, p, atom);
@@ -1727,7 +1731,8 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int aloc)
             sp[-1] = JS_DupValue(ctx, st->argv[k]);
             return 0;
         }
-        if (k >= 0 && !(aloc >= 0 && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)) {
+        if (k >= 0 && (uint32_t)k <= JS_ATOM_MAX_INT &&
+            !(aloc >= 0 && st->var_buf && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)) {
             JSObject *op = JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])
                                ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
                                : NULL;
@@ -1742,14 +1747,15 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int aloc)
     }
     JSValue aobj;
     int cached = 0;
-    if (aloc >= 0 && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT) {
+    if (aloc >= 0 && aloc < st->b->var_count && st->var_buf &&
+        JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT) {
         aobj = st->var_buf[aloc];
         cached = 1;
     } else {
         aobj = js_build_arguments(ctx, st->argc, st->argv);
         if (unlikely(JS_IsException(aobj)))
             return 1;
-        if (aloc >= 0) {
+        if (aloc >= 0 && aloc < st->b->var_count && st->var_buf) {
             JS_FreeValue(ctx, st->var_buf[aloc]);
             st->var_buf[aloc] = aobj;
             cached = 1;

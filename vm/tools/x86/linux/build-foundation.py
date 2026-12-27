@@ -295,8 +295,11 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                 ci_disp_anchor,
                 "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
                 "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-                "        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+                "        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
                 "            _hb->tjit_hotness++;\n"
+                "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
+                "                _hb->realm->interrupt_counter = 1531;\n"
+                "        }\n"
                 "    }\n" + ci_disp_anchor,
                 1,
             )
@@ -328,8 +331,11 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
             pf_disp_anchor,
             "    if (unlikely(ctx->rt->tjit_rt != NULL)) {\n"
             "        JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (_hb->func_kind == JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt))\n"
+            "        if (_hb->func_kind == JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
             "            _hb->tjit_hotness++;\n"
+            "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
+            "                _hb->realm->interrupt_counter = 1531;\n"
+            "        }\n"
             "    }\n" + pf_disp_anchor,
             1,
         )

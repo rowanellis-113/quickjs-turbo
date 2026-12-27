@@ -104,6 +104,19 @@ def sanitize_binary_path(path: Path, repo_root: Path) -> str:
         return resolved.name
 
 
+def detect_binary_machine(binary_path: Path) -> str:
+    try:
+        out = subprocess.check_output(
+            ["lipo", "-archs", str(binary_path)], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        toks = out.split()
+        if len(toks) == 1:
+            return toks[0]
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return platform.machine()
+
+
 def detect_host_label() -> str:
     def sysctl_str(key: str, fallback: str = "") -> str:
         try:
@@ -965,12 +978,6 @@ def run_cohort_main(
         started_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
         date_started = datetime.datetime.now().strftime("%Y-%m-%d")
         host_label = args.host_label or detect_host_label()
-        tjit_bin = Path(runtime_engines["turbo_tjit"]["path"])
-        try:
-            lipo_out = subprocess.check_output(["lipo", "-archs", str(tjit_bin)], text=True).strip()
-            receipt_machine = lipo_out.split()[0] if lipo_out else platform.machine()
-        except Exception:
-            receipt_machine = platform.machine()
         receipt = dict(
             platform=platform_slug,
             tag=args.tag,
@@ -978,7 +985,7 @@ def run_cohort_main(
             started_utc=started_utc,
             finished_utc="",
             os=platform.platform(),
-            machine=receipt_machine,
+            machine=detect_binary_machine(runtime_engines["turbo-tjit"]["exec_path"]),
             affinity_cpu=affinity_label,
             host=host_label,
             memory_definition="peak RSS (maximum resident set size in bytes / 1024) from Darwin /usr/bin/time -l",

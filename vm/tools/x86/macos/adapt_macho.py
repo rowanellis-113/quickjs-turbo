@@ -19,12 +19,55 @@ from common.macho.c_adapt import (
     expose_hidden_static_functions,
     map_c_section as _common_map_c_section,
     parse_alias_match,
+    replace_exact,
     rewrite_attr_block,
     rewrite_includes,
     sha,
 )
 
-HOT_INLINE_REWRITES = COMMON_HOT_INLINE_REWRITES
+# x86-64 macOS extends the common hot inline rewrites by isolating stack-buffer
+# cold paths out of qjs_int_to_string_fast and qjs_number_to_string_int64_fast
+# so hot interpreter/JIT frames stay free of stack protector canaries.
+HOT_INLINE_REWRITES = tuple(
+    (
+        (
+            "qjs_int_to_string_fast",
+            "static inline JSValue qjs_int_to_string_fast(",
+            "static __attribute__((noinline)) JSValue qjs_int_to_string_i32toa_slow(JSContext *ctx, int32_t v)\n"
+            "{\n"
+            "    char buf[16];\n"
+            "    int len = (int)i32toa(buf, v);\n"
+            "    return js_new_string8_len(ctx, buf, len);\n"
+            "}\n"
+            "static inline __attribute__((always_inline)) JSValue qjs_int_to_string_fast(",
+            entry[3],
+        )
+        if entry[0] == "qjs_int_to_string_fast"
+        else entry
+    )
+    for entry in COMMON_HOT_INLINE_REWRITES
+) + (
+    (
+        "qjs_int_to_string_fast_slow_call",
+        "    char buf[16];\n"
+        "    int len = (int)i32toa(buf, v);\n"
+        "    return js_new_string8_len(ctx, buf, len);\n"
+        "}\n"
+        "\n"
+        "static void qjs_runtime_drain_fast_pools(",
+        "    return qjs_int_to_string_i32toa_slow(ctx, v);\n"
+        "}\n"
+        "\n"
+        "static void qjs_runtime_drain_fast_pools(",
+        1,
+    ),
+    (
+        "qjs_number_to_string_int64_fast_noinline",
+        "static JSValue qjs_number_to_string_int64_fast(",
+        "static __attribute__((noinline)) JSValue qjs_number_to_string_int64_fast(",
+        2,
+    ),
+)
 
 ASM_SECTION_MAP = {
     ".text.qjs_linux_vm": "__TEXT,__qjs_vm,regular,pure_instructions",
@@ -149,6 +192,94 @@ def adapt_c_text(
     return text
 
 
+def _patch_default_string_sort(text):
+    start_marker = "typedef struct JSDefaultStringSortTask {"
+    end_marker = "\nLINUX_ARRAY_CODE void JS_ArrayDefaultStringSortDispatch("
+    s = text.find(start_marker)
+    e = text.find(end_marker)
+    if s < 0 or e < 0 or e <= s:
+        raise ValueError("Expected default-string-sort block in quickjs-linux-arrays.h")
+    return text[:s] + '#include "src/common/macho/default-string-sort.inc"\n\n' + text[e:]
+
+
+def _patch_builtin_header(text):
+    old_num_int = (
+        "    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {\n"
+        "        char buf[70];\n"
+        "        int len = i64toa_radix(buf, JS_VALUE_GET_INT(val), 10);\n"
+        "        *out = js_new_string8_len(ctx, buf, len);\n"
+        "        return;\n"
+        "    }"
+    )
+    if text.count(old_num_int) == 1:
+        return text.replace(
+            old_num_int,
+            "    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {\n"
+            "        *out = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(val));\n"
+            "        return;\n"
+            "    }",
+            1,
+        )
+    return text
+
+
+def _patch_foundation(text):
+    old_dtoa = (
+        "if (likely(radix == 10 && n_digits == 0 && flags == JS_DTOA_FORMAT_FREE)) "
+        "{ len = qjs_dtoa_fast_free10(static_buf, d); return js_new_string8_len(ctx, static_buf, len); }"
+    )
+    text = replace_exact(
+        text,
+        old_dtoa,
+        old_dtoa
+        + "\n    if (likely(radix == 10)) { len = qjs_dtoa_fast_fixed10(static_buf, d, n_digits, flags); "
+        + "if (likely(len >= 0)) return js_new_string8_len(ctx, static_buf, len); }",
+        "js_dtoa2 fast hook in quickjs-linux-foundation.c",
+    )
+    old_concat = (
+        "    d = strv(q);\n"
+        "    n = p->len << is_wide_char;\n"
+        "    memcpy(d, strv(p), n);\n"
+        "    d += n;\n"
+        "    for (i = 0; i < argc; i++) {\n"
+        "        p = JS_VALUE_GET_STRING(argv[i]);\n"
+        "        n = p->len << is_wide_char;\n"
+        "        memcpy(d, strv(p), n);\n"
+        "        d += n;\n"
+        "    }"
+    )
+    text = replace_exact(
+        text,
+        old_concat,
+        '#include "src/common/macho/string-concat-fast.inc"',
+        "js_string_concat copy loop in quickjs-linux-foundation.c",
+    )
+    old_free_str = (
+        "        case JS_STRING_KIND_INDIRECT:\n"
+        "            js_free_rt(rt, strv(str));\n"
+        "            break;\n"
+        "        }\n"
+        "        js_free_rt(rt, str);"
+    )
+    return replace_exact(
+        text,
+        old_free_str,
+        "        case JS_STRING_KIND_INDIRECT:\n"
+        "            js_free_rt(rt, strv(str));\n"
+        "            break;\n"
+        "        }\n"
+        '#include "src/common/macho/free-string-arena-fast.inc"',
+        "js_free_string0 tail in quickjs-linux-foundation.c",
+    )
+
+
+OUTPUT_FILE_PATCHERS = {
+    "quickjs-linux-arrays.h": _patch_default_string_sort,
+    "quickjs-linux-builtin.h": _patch_builtin_header,
+    "quickjs-linux-foundation.c": _patch_foundation,
+}
+
+
 def adapt_c_tree(source, output):
     """Adapt generated C/headers and transitively copy+adapt included ELF .inc files."""
     inc_root = output / "macos-inc"
@@ -168,7 +299,13 @@ def adapt_c_tree(source, output):
         raw = src_path.read_text(encoding="utf-8")
         # Reserve slot before recursing to avoid cycles
         adapted_inc[rel_path] = None
-        transformed = adapt_c_text(raw, inline_counts=inline_counts)
+        if rel_path == "src/common/value/dtoa-fast.inc":
+            transformed = (
+                adapt_c_text(raw, inline_counts=inline_counts)
+                + '\n#include "src/common/macho/dtoa-fixed10.inc"\n'
+            )
+        else:
+            transformed = adapt_c_text(raw, inline_counts=inline_counts)
         transformed = _rewrite_includes(transformed, src_path.parent)
         if transformed == raw:
             return None
@@ -200,6 +337,9 @@ def adapt_c_tree(source, output):
             require_fast_slow_op=(is_foundation and require_fast_slow_op),
             inline_counts=inline_counts,
         )
+        patcher = OUTPUT_FILE_PATCHERS.get(path.name)
+        if patcher is not None:
+            new_text = patcher(new_text)
         new_text = _rewrite_includes(new_text, None)
         if new_text != raw:
             path.write_text(new_text, encoding="utf-8")

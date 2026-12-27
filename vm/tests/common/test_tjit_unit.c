@@ -9337,6 +9337,177 @@ static int test_u86_audit_aab26937_regressions(void)
     return 0;
 }
 
+/* U87: Parity regression tests for HOF elide_rest Tier-2 deopt safety, arrow ...rest HOF trailing
+ * array preservation, istr_cache negative prototype-chain invalidation (cold mega_cache & 8-hop
+ * chain), Symbol in-cache population, elide_args prototype-getter `this` identity, non-loop
+ * arguments apply forwarding, and guarded toFixed/toPrecision/toExponential + string sort/concat. */
+static int test_u87_dual_arch_audit_parity(void)
+{
+    static const char *src =
+        "(function () {\n"
+        "  'use strict';\n"
+        "  const out = [];\n"
+        "\n"
+        "  /* 1) P1-2: Fresh runtime (no prior mega_cache) + 8-level prototype chain */\n"
+        "  const p0 = {};\n"
+        "  let cur = p0;\n"
+        "  for (let i = 0; i < 8; i++) cur = Object.create(cur);\n"
+        "  const deepChild = Object.create(cur);\n"
+        "  const shallowProto = {};\n"
+        "  const shallowChild = Object.create(shallowProto);\n"
+        "  function probeIn(o, k) { return k in o; }\n"
+        "  function probeGet(o, k) { return o[k]; }\n"
+        "  let preIn = 0, preGet = 0;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    if (probeIn(shallowChild, 'lateKey')) preIn++;\n"
+        "    if (probeIn(deepChild, 'deepLate')) preIn++;\n"
+        "    if (probeGet(shallowChild, 'lateVal') !== undefined) preGet++;\n"
+        "    if (probeGet(deepChild, 'deepVal') !== undefined) preGet++;\n"
+        "  }\n"
+        "  shallowProto.lateKey = 1;\n"
+        "  shallowProto.lateVal = 11;\n"
+        "  p0.deepLate = 2;\n"
+        "  p0.deepVal = 22;\n"
+        "  const postRes = [probeIn(shallowChild, 'lateKey'), probeIn(deepChild, 'deepLate'),\n"
+        "                   probeGet(shallowChild, 'lateVal'), probeGet(deepChild, 'deepVal')].join(',');\n"
+        "  out.push(preIn + ',' + preGet + ',' + postRes);\n"
+        "\n"
+        "  /* 2) P2-3: Symbol in-cache populated directly by OP_in (before any obj[sym]) */\n"
+        "  const symA = Symbol('u86A');\n"
+        "  const symB = Symbol.for('u86B');\n"
+        "  const symObj = { [symA]: 1 };\n"
+        "  let symCnt = 0;\n"
+        "  for (let i = 0; i < 100; i++) {\n"
+        "    if (probeIn(symObj, symA)) symCnt += 1;\n"
+        "    if (probeIn(symObj, symB)) symCnt += 1000;\n"
+        "  }\n"
+        "  symObj[symB] = 2;\n"
+        "  out.push(symCnt + ',' + probeIn(symObj, symB));\n"
+        "\n"
+        "  /* 3) P0-1: HOF resident frame with elide_rest upgrading to Tier-2 and deopting */\n"
+        "  function hofDeoptSink(x, idx, arr) { return (x.v | 0) + idx + arr.length; }\n"
+        "  function hofRestCb(el, ...rest) {\n"
+        "    const y = el.v + 1;\n"
+        "    return y ? hofDeoptSink(el, ...rest) : 0;\n"
+        "  }\n"
+        "  const objs = [];\n"
+        "  for (let i = 0; i < 120; i++) objs.push({ v: i });\n"
+        "  objs[110] = { v: 'trigger_deopt' };\n"
+        "  let hofSum = 0;\n"
+        "  objs.forEach(function (el, ...rest) { hofSum += hofRestCb(el, ...rest) | 0; });\n"
+        "  const mapped = objs.slice(0, 60).map(hofRestCb);\n"
+        "  out.push(hofSum + ',' + mapped[59]);\n"
+        "\n"
+        "  /* 4) P1-1: Arrow ...rest callback in HOF must receive trailing array argument */\n"
+        "  function inspectArgs(a, b, c, d) {\n"
+        "    return (Array.isArray(c) ? c.length : -1) + (Array.isArray(d) ? d.length * 100 : 0);\n"
+        "  }\n"
+        "  const arrowMap = (...rest) => inspectArgs(...rest);\n"
+        "  const arrowRed = (...rest) => {\n"
+        "    const tail = inspectArgs(...rest);\n"
+        "    return rest[0] + rest[1] + tail;\n"
+        "  };\n"
+        "  const a3 = [10, 20, 30];\n"
+        "  let arrowRes = 0;\n"
+        "  for (let i = 0; i < 60; i++) {\n"
+        "    const m = a3.map(arrowMap);\n"
+        "    arrowRes += m[0] + m[1] + m[2];\n"
+        "    arrowRes += a3.reduce(arrowRed, 0);\n"
+        "  }\n"
+        "  out.push(String(arrowRes));\n"
+        "\n"
+        "  /* 5) P1-4 + P2-3: Non-loop arguments apply + elide_args prototype getter `this` identity */\n"
+        "  function add3(a, b, c) { return a + b * 2 + c * 3; }\n"
+        "  function fwdApply() { return add3.apply(null, arguments); }\n"
+        "  let fwdSum = 0;\n"
+        "  for (let i = 0; i < 120; i++) fwdSum += fwdApply(1, 2, i);\n"
+        "  function checkOobIdentity(a) { return arguments[5] === arguments[5]; }\n"
+        "  function checkOobUndef(a) { return arguments[9]; }\n"
+        "  let oobUndefOk = true;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    if (checkOobUndef(i) !== undefined) oobUndefOk = false;\n"
+        "  }\n"
+        "  let idOk = true;\n"
+        "  Object.defineProperty(Object.prototype, 5, {\n"
+        "    get() { return this; },\n"
+        "    configurable: true,\n"
+        "  });\n"
+        "  try {\n"
+        "    for (let i = 0; i < 80; i++) {\n"
+        "      if (!checkOobIdentity(i)) idOk = false;\n"
+        "    }\n"
+        "  } finally {\n"
+        "    delete Object.prototype[5];\n"
+        "  }\n"
+        "  out.push(fwdSum + ',' + oobUndefOk + ',' + idOk);\n"
+        "\n"
+        "  /* 6) P2-5: toFixed/toPrecision/toExponential + default 8-bit string sort + concat */\n"
+        "  const fRes = [(123.456).toFixed(2), (-0.005).toFixed(2), (1.005).toFixed(2),\n"
+        "                (0.00001234).toPrecision(3), (12345.6).toExponential(4)].join('/');\n"
+        "  const asc = [], desc = [], rnd = [];\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    const s = 'k' + String(100 + i);\n"
+        "    asc.push(s);\n"
+        "    desc.push('k' + String(179 - i));\n"
+        "    rnd.push('p' + String(((i * 37) % 80) + 100));\n"
+        "  }\n"
+        "  asc.sort(); desc.sort(); rnd.sort();\n"
+        "  const cat = 'a'.concat('b', 'cd', 'efghijklm') + 'z'.concat('\\u03b1');\n"
+        "  out.push(fRes + ',' + asc[0] + ':' + desc[79] + ':' + rnd[0] + ':' + rnd[79] + ',' + cat);\n"
+        "\n"
+        "  return out.join('|');\n"
+        "})();\n";
+
+    char ref_buf[512];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        CHECK(rt != NULL, "u86 rt");
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u86 ctx");
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u86>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U86 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf(
+        "U87 HOF elide_rest/arrow, istr_cache proto/Symbol, elide_args & dtoa/sort parity: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -9509,6 +9680,8 @@ int main(void)
     if (test_u85_short_recursion_and_interrupt() != 0)
         return 1;
     if (test_u86_audit_aab26937_regressions() != 0)
+        return 1;
+    if (test_u87_dual_arch_audit_parity() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

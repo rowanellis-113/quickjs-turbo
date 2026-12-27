@@ -7163,10 +7163,10 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
             return 0;
     }
     if (can_neg) {
-        int can_istr_unset =
-            ((sh->is_hashed & 1) != 0) ||
+        int norm_empty_oproto =
             (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic &&
              !oproto_ic->is_exotic && oproto_ic->shape != NULL && oproto_ic->shape->proto == NULL);
+        int can_istr_unset = ((sh->is_hashed & 1) != 0) || norm_empty_oproto;
         if (str->atom_type == JS_ATOM_TYPE_STRING && can_istr_unset && jrt) {
             (void)tjit_ensure_mega_cache(jrt);
             tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, NULL, 0);

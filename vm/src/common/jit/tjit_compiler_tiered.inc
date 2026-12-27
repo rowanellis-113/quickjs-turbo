@@ -886,7 +886,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         if (bkt < 0 || !tjit_ensure_folded_prologues(jrt) || !jrt->folded_shared_epilogue_stub)
             return;
         int32_t b_stk = 0, b_pad = 0, b_var = 0, b_cst = 0, b_sub = 0;
-        tjit_folded_bucket_layout(bkt, 0, 216, &b_stk, &b_pad, &b_var, &b_cst, &b_sub);
+        tjit_folded_bucket_layout(bkt, 0, 232, &b_stk, &b_pad, &b_var, &b_cst, &b_sub);
         cu->has_folded_entry = 1;
         cu->folded_bkt = (uint8_t)(bkt + 1);
         cu->folded_cst_off = b_cst;
@@ -905,7 +905,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     const int32_t sf_bytes =
         (int32_t)((sizeof(JSStackFrame) + (need_vrefs ? 64u : 0u) + 15u) & ~(size_t)15u);
     const int32_t cst_off = var_off + var_bytes + sf_bytes;
-    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 488 : 216);
+    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 488 : 232);
     int32_t stk_margin = ((fold_sub + 1024 + 511) & ~511) * TJIT_STACK_MARGIN_SCALE;
     if (stk_margin < 1536 * TJIT_STACK_MARGIN_SCALE)
         stk_margin = 1536 * TJIT_STACK_MARGIN_SCALE;
@@ -966,6 +966,9 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_mov_mr(c, X_RBX, 480, X_RBP);
         x_lea(c, X_RBP, X_RBX, 480);
         x_mov32_mi32(c, X_RBP, -64, 0);
+    } else {
+        x_mov_mr(c, X_RBX, 224, X_RBP);
+        x_lea(c, X_RBP, X_RBX, 224);
     }
     x_mov_rr(c, X_RAX, X_RSP);
     x_alu64_ri(c, 6, X_RAX, -1);
@@ -1126,6 +1129,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_mov_mr(c, X_RBX, 176, X_R15);
         x_mov_mr(c, X_RBX, 184, X_RDI);
         x_mov_mr(c, X_RBX, 192, X_RCX);
+        x_mov_mr(c, X_RBX, 224, X_RBP);
+        x_lea(c, X_RBP, X_RBX, 224);
 
         x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitState, func_obj));
         x_mov_mr(c, X_RBX, offsetof(TJitState, func_obj), X_RAX);
@@ -1216,7 +1221,6 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             } else {
                 x_lea(c, X_RAX, X_RBX, -cst_off + var_off);
                 x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_RAX);
-                x_mov_mr(c, X_RBX, 168, X_R14);
             }
             x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
             x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
@@ -1377,6 +1381,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_store_jsval(c, X_R15, -16, X_RAX, X_RDX);
             x_mov_rr(c, X_R13, X_R15);
             x_mov_mi32(c, X_RBX, 208, 0);
+            x_mov_rm(c, X_RBP, X_RBP, 0);
             if (b->var_count > 0)
                 x_mov_rm(c, X_R14, X_RBX, 168);
             x_mov_rm(c, X_R15, X_RBX, 176);
@@ -1411,8 +1416,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_store_jsval(c, X_R9, -16, X_RAX, X_RDX);
         x_mov_rr(c, X_R13, X_R9);
         x_mov_mi32(c, X_RBX, 208, 0);
-        if (cu->max_inl_slots > 0)
-            x_mov_rm(c, X_RBP, X_RBX, 200);
+        x_mov_rm(c, X_RBP, X_RBP, 0);
         x_mov_rm(c, X_R14, X_RBX, 168);
         x_mov_rm(c, X_R15, X_RBX, 176);
         x_mov_rm(c, X_RBX, X_RBX, 184);
@@ -1438,8 +1442,6 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     /* M3 & S1/S4: Fast Inline Folded Epilogue routing RC == 1 / overflow directly to folded_shared_epilogue_stub */
     tb_bind(c, cu->folded_epilogue_lbl);
     if (!can_fast_ep) {
-        if (cu->max_inl_slots > 0)
-            x_mov_rm(c, X_RBP, X_RBX, 200);
         x_mov_ri32(c, X_RCX, fold_sub);
         x_jmp_stub(c, jrt, sh_ep);
     } else {
@@ -1621,8 +1623,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             tb_bind(c, sf_u_dn);
         }
         x_mov_mi32(c, X_RBX, 208, 0);
-        if (cu->max_inl_slots > 0)
-            x_mov_rm(c, X_RBP, X_RBX, 200);
+        x_mov_rm(c, X_RBP, X_RBP, 0);
         x_mov_rm(c, X_R14, X_RBX, 168);
         x_mov_rm(c, X_R15, X_RBX, 176);
         x_mov_rm(c, X_RBX, X_RBX, 184);
@@ -1680,8 +1681,6 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         }
 
         tb_bind(c, go_tail);
-        if (cu->max_inl_slots > 0)
-            x_mov_rm(c, X_RBP, X_RBX, 200);
         x_mov_ri32(c, X_RCX, fold_sub);
         x_jmp_stub(c, jrt, sh_ep);
     }
@@ -1750,7 +1749,7 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     uint16_t poly_pic_init_cnt = 0;
 #ifdef QJS_PROPERTY_IC
     const int allow_t2 = (b->func_kind == JS_FUNC_NORMAL || b->func_kind == JS_FUNC_GENERATOR);
-    const uint32_t max_t2_bc = cu->is_coro ? 12288u : 6144u;
+    const uint32_t max_t2_bc = cu->is_coro ? 12288u : (cu->has_loop_backedge ? 16384u : 6144u);
     if (cu->tier == 1 && allow_t2 && bc_len <= max_t2_bc && ctx->rt->property_ic_mode == 1 &&
         b->property_ic != JS_IC_DISABLED) {
         if (js_property_ic_is_ptr(b->property_ic)) {
@@ -1769,14 +1768,14 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         }
         if (!cu->has_loop_backedge && bc_len > ((cu->call_ic_cnt >= 4u) ? 2560u : 1536u))
             uninit_pic_cnt = 0;
-        if (cu->has_loop_backedge && bc_len > 4096)
+        if (cu->has_loop_backedge && bc_len > 16384u)
             uninit_pic_cnt = 0;
         if (!cu->has_loop_backedge && uninit_pic_cnt < 2u && bc_len > 16u)
             uninit_pic_cnt = 0;
     }
 #endif
-    const uint32_t loop_dfg_cap = 3072u;
-    const uint32_t loop_poly_cap = 3072u;
+    const uint32_t loop_dfg_cap = 16384u;
+    const uint32_t loop_poly_cap = 16384u;
     int track_poly_growth =
         (cu->tier == 1 && allow_t2 && cu->has_loop_backedge && bc_len <= loop_poly_cap &&
          ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED);
@@ -1837,7 +1836,9 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     cu->jc->bytecode_len = bc_len;
     cu->jc->flags = (cu->has_loop_backedge ? TJIT_FLAG_HAS_LOOP : 0) |
                     (cu->has_fclosure ? TJIT_FLAG_HAS_FCLOSURE : 0) |
-                    (!cu->has_arg_mut ? TJIT_FLAG_NO_PUT_ARG : 0) |
+                    ((!cu->has_arg_mut && !(cu->elide_rest_loc >= 0 && cu->elide_rest_kind == 1))
+                         ? TJIT_FLAG_NO_PUT_ARG
+                         : 0) |
                     (cu->force_no_spec ? TJIT_FLAG_NO_SPEC : 0) |
                     (dfg_t2_cand ? TJIT_FLAG_DFG_T2_CAND : 0) |
                     (dfg_loop_arith ? TJIT_FLAG_DFG_LOOP_ARITH : 0);

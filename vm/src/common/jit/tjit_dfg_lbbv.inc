@@ -2560,7 +2560,7 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
     if (qjs_debug_script_registry(ctx->rt) != NULL)
         return 0;
 #endif
-    if (!tc->can_borrow_base || bc_len == 0 || bc_len > (tc->is_coro_fn ? 512u : 4096u) ||
+    if (!tc->can_borrow_base || bc_len == 0 || bc_len > (tc->is_coro_fn ? 512u : 16384u) ||
         b->stack_size > 128)
         return 0;
     uint16_t slot_ok = 0;
@@ -2697,8 +2697,7 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
     const uint32_t spec_max_bc = has_call_or_ctor ? (any_dense_gf ? 576u : 384u) : 640u;
     if (!tc->is_coro_fn && tier == 1 &&
         (bc_len <= 320u || (any_dense_gf && bc_len <= 576u) ||
-         (!has_call_or_ctor && bc_len <= 640u) ||
-         (b->closure_var_count > 0 && has_loop_arith && bc_len <= 1536u)) &&
+         (!has_call_or_ctor && bc_len <= 640u) || (has_loop_arith && bc_len <= 16384u)) &&
         (any_multi_gf || has_loop_arith)) {
         out->has_t2_cand = 1u;
         out->has_loop_arith = (uint8_t)has_loop_arith;

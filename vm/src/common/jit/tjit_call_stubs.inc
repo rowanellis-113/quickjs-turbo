@@ -4161,6 +4161,7 @@ static __maybe_unused uint8_t *tjit_ensure_folded_ret_tail_stub(TJitRuntime *jrt
     tb_bind(c, res_dn);
     x_mov_rm(c, X_RCX, X_RBX, 208);
     x_mov_mi32(c, X_RBX, 208, 0);
+    x_mov_rm(c, X_RBP, X_RBP, 0);
     x_mov_rm(c, X_R14, X_RBX, 168);
     x_mov_rm(c, X_R15, X_RBX, 176);
     x_mov_rm(c, X_RBX, X_RBX, 184);
@@ -4218,6 +4219,7 @@ static __maybe_unused uint8_t *tjit_ensure_folded_ret_tail_stub(TJitRuntime *jrt
     x_add64_rr(c, X_R13, X_RAX);
     x_mov_rm(c, X_RCX, X_RBX, 208);
     x_mov_mi32(c, X_RBX, 208, 0);
+    x_mov_rm(c, X_RBP, X_RBP, 0);
     x_mov_rm(c, X_R14, X_RBX, 168);
     x_mov_rm(c, X_R15, X_RBX, 176);
     x_mov_rm(c, X_RBX, X_RBX, 184);
@@ -4441,6 +4443,7 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     tb_bind(c, ret_done);
     x_mov_rm(c, X_RCX, X_RBX, 208);
     x_mov_mi32(c, X_RBX, 208, 0);
+    x_mov_rm(c, X_RBP, X_RBP, 0);
     x_mov_rm(c, X_R14, X_RBX, 168);
     x_mov_rm(c, X_R15, X_RBX, 176);
     x_mov_rm(c, X_RBX, X_RBX, 184);
@@ -4585,7 +4588,7 @@ static __maybe_unused uint8_t *tjit_ensure_folded_prologues(TJitRuntime *jrt)
 
     for (int bkt = 0; bkt < 4; bkt++) {
         int32_t stk_off = 0, pad_off = 0, var_off = 0, cst_off = 0, fold_sub = 0;
-        tjit_folded_bucket_layout(bkt, 0, 216, &stk_off, &pad_off, &var_off, &cst_off, &fold_sub);
+        tjit_folded_bucket_layout(bkt, 0, 232, &stk_off, &pad_off, &var_off, &cst_off, &fold_sub);
         (void)stk_off;
         int32_t stk_margin = ((fold_sub + 1024 + 511) & ~511) * TJIT_STACK_MARGIN_SCALE;
         if (stk_margin < 1536 * TJIT_STACK_MARGIN_SCALE)
@@ -4634,6 +4637,8 @@ static __maybe_unused uint8_t *tjit_ensure_folded_prologues(TJitRuntime *jrt)
         x_mov_mr(c, X_RBX, 176, X_R15);
         x_mov_mr(c, X_RBX, 184, X_RDI);
         x_mov_mr(c, X_RBX, 192, X_RCX);
+        x_mov_mr(c, X_RBX, 224, X_RBP);
+        x_lea(c, X_RBP, X_RBX, 224);
         x_mov_rr(c, X_RAX, X_RSP);
         x_alu64_ri(c, 6, X_RAX, -1);
         x_mov_mr(c, X_RBX, 208, X_RAX);
