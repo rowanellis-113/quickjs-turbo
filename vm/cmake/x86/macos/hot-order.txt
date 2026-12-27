@@ -2,10 +2,11 @@
 # Co-locates hot TVM/CVM leaves, __qjs_opt fast-resume leaves, and core runtime allocators/GC/IC.
 
 # Hot __TEXT,__qjs_text / __TEXT,__qjs_cvm cluster
-_JS_FastConstructCall
-_JS_FastCompoundLeaf
-_JS_FastInstanceOf
-_JS_FastGetField
+_JS_FastConstructTry
+_JS_FrameSlowDirectTryInstanceOfLeaf
+_JS_LinuxInstanceOfLeaf
+_JS_FrameInterpHostDirectShared
+_JS_LinuxHostExtraFast
 _JS_CVMRunFastSegment
 _JS_CVMResumeInternal
 _JS_RunFrame

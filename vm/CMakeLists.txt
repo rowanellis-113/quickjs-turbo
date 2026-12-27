@@ -970,8 +970,15 @@ elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
     if(NOT QJS_USE_PREGEN_ASM)
         set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
         file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
-        string(CONCAT _qjs_macos_x86_abi_src "#ifndef NDEBUG\n"
-                      "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n" "#endif\n")
+        string(
+            CONCAT
+                _qjs_macos_x86_abi_src
+                "#ifndef NDEBUG\n"
+                "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n"
+                "#endif\n"
+                "#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)\n"
+                "#error MACOS_X86_64 requires IEEE double arithmetic without fast-math\n"
+                "#endif\n")
         file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
              "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
         file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"

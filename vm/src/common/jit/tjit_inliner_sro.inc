@@ -3906,7 +3906,8 @@ static void tc_prescan_inline_sites(
 {
     (void)rt;
     if ((b->func_kind == JS_FUNC_NORMAL || b->func_kind == JS_FUNC_GENERATOR) && ctx == b->realm &&
-        b->stack_size <= 128 && bc_len <= (is_coro ? 12288u : 6144u)) {
+        b->stack_size <= 128 &&
+        bc_len <= (is_coro ? 12288u : (has_loop_backedge ? 16384u : 6144u))) {
         (*p_sp_h) = (int16_t *)malloc(bc_len * sizeof(int16_t));
         if ((*p_sp_h)) {
             (*p_sp_valid) = 1;

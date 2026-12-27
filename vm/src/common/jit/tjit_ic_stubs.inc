@@ -3483,6 +3483,8 @@ static __maybe_unused void tjit_mega_cache_fill(JSContext *ctx, JSShape *rec_sh,
     const int max_hops = (holder == NULL) ? 16 : 5;
     JSObject *cur = rec_sh->proto;
     int reached = (cur == holder);
+    if (reached && cur != NULL)
+        cur->is_prototype = true;
     for (int hops = 0; cur && !reached && hops < max_hops; hops++) {
         cur->is_prototype = true;
         cur = cur->shape->proto;
@@ -4941,7 +4943,14 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
             x_mov_rm(c, X_RDI, X_RDI, oproto_off2);
             x_cmp64_mr(c, X_R10, offsetof(JSShape, proto), X_RDI);
             x_jcc(c, X_CC_NE, istr_unset_chk_hashed);
+            const TJitBitfieldLayout *bf_u = tjit_bf_layout();
+            x_test8_mi(c, X_RDI, (int32_t)bf_u->obj_exotic_off, bf_u->obj_exotic_mask);
+            x_jcc(c, X_CC_NE, istr_proto_fill);
+            x_test8_mi(c, X_RDI, (int32_t)bf_u->obj_proto_off, bf_u->obj_proto_mask);
+            x_jcc(c, X_CC_E, istr_proto_fill);
             x_mov_rm(c, X_RCX, X_RDI, offsetof(JSObject, shape));
+            x_test64_rr(c, X_RCX, X_RCX);
+            x_jcc(c, X_CC_E, istr_proto_fill);
             x_cmp64_mi32(c, X_RCX, offsetof(JSShape, proto), 0);
             x_jcc(c, X_CC_NE, istr_proto_fill);
             x_mov_rr(c, X_R10, X_RDI);
@@ -4950,8 +4959,10 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
             x_shr64_ri(c, X_RCX, 5);
             x_jmp(c, istr_unset_ksh_ok);
             tb_bind(c, istr_unset_chk_hashed);
-            x_test8_mi(c, X_R10, offsetof(JSShape, is_hashed), 1);
-            x_jcc(c, X_CC_E, istr_proto_fill);
+            x_movzx8_rm(c, X_RDI, X_R10, offsetof(JSShape, is_hashed));
+            x_and32_ri(c, X_RDI, 1 | JS_IC_MEGA_CACHED | JS_IC_PROTO_WEAK);
+            x_cmp32_ri(c, X_RDI, 1 | JS_IC_MEGA_CACHED);
+            x_jcc(c, X_CC_NE, istr_proto_fill);
             tb_bind(c, istr_unset_ksh_ok);
         }
         x_mov_rr(c, X_RDI, X_RSI);
@@ -4976,6 +4987,8 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         x_jmp(c, skip_istr_fill);
 
         tb_bind(c, istr_proto_fill);
+        x_mov_rr(c, X_RCX, X_R10);
+        x_shr64_ri(c, X_RCX, 5);
         x_mov_ri32(c, X_R11, -1);
 
         tb_bind(c, istr_write_hm);
@@ -7220,12 +7233,15 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
         JSObject *p0 = JS_VALUE_GET_OBJ(obj);
         JSShape *sh0 = p0->shape;
         JSShape *ksh0 = sh0;
+        JSObject *oproto_sym = NULL;
         int norm_empty_oproto = 0;
         if (sh0 && sh0->prop_count == 0 && JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])) {
             JSObject *oproto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
             if (sh0->proto == oproto) {
+                oproto_sym = oproto;
                 ksh0 = (JSShape *)((uintptr_t)oproto | 1u);
-                norm_empty_oproto = (oproto->shape && oproto->shape->proto == NULL);
+                norm_empty_oproto =
+                    (!oproto->is_exotic && oproto->shape && oproto->shape->proto == NULL);
             }
         }
         TJitIStrPropEntry *ic_tbl = (!p0->is_exotic && jrt) ? tjit_ensure_istr_cache(jrt) : NULL;
@@ -7299,10 +7315,13 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
             hops++;
         }
         if (cur == NULL) {
-            if (!p0->is_exotic || p0->class_id == JS_CLASS_ARRAY)
+            if (!p0->is_exotic || p0->class_id == JS_CLASS_ARRAY) {
+                if (jrt)
+                    (void)tjit_ensure_mega_cache(jrt);
                 tjit_mega_cache_fill(ctx, sh0, (uint32_t)sym_atom, NULL, 0);
+            }
             if (ic_tbl && sh0 && !p0->is_exotic && rt->property_ic_mega_epoch != 0 &&
-                (norm_empty_oproto ||
+                ((norm_empty_oproto && oproto_sym && oproto_sym->is_prototype) ||
                  ((sh0->is_hashed & JS_IC_MEGA_CACHED) && !(sh0->is_hashed & JS_IC_PROTO_WEAK)))) {
                 uint32_t ni = (uint32_t)((((uintptr_t)ksh0 >> 5) ^ ((uintptr_t)sym_s >> 4)) &
                                          (TJIT_ISTR_CACHE_SIZE - 1u));

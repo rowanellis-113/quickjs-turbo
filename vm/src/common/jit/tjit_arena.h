@@ -988,12 +988,10 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
         if (res == MAP_FAILED && mmap_fd != -1 && errno != EPERM && errno != EACCES)
             res = mmap(NULL, rsz, PROT_NONE, mmap_flags, -1, 0);
-        if (res == MAP_FAILED && (errno == EPERM || errno == EACCES)) {
-            jrt->enabled = 0;
+        if (res == MAP_FAILED && (errno == EPERM || errno == EACCES || errno == EINVAL)) {
+            jrt->enabled = 0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
             return NULL;
         }
-        if (res == MAP_FAILED && errno == EINVAL)
-            res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
         if (res != MAP_FAILED) {
 #if defined(__ANDROID__) || defined(__linux__)
@@ -1019,12 +1017,10 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
         if (mem == MAP_FAILED && mmap_fd != -1 && errno != EPERM && errno != EACCES)
             mem = mmap(NULL, sz, PROT_NONE, mmap_flags, -1, 0);
-        if (mem == MAP_FAILED && (errno == EPERM || errno == EACCES)) {
-            jrt->enabled = 0;
+        if (mem == MAP_FAILED && (errno == EPERM || errno == EACCES || errno == EINVAL)) {
+            jrt->enabled = 0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
             return NULL;
         }
-        if (mem == MAP_FAILED && errno == EINVAL)
-            mem = mmap(NULL, sz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #endif
         if (mem == MAP_FAILED)
             return NULL;

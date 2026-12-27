@@ -202,27 +202,6 @@ def _patch_default_string_sort(text):
     return text[:s] + '#include "src/common/macho/default-string-sort.inc"\n\n' + text[e:]
 
 
-def _patch_builtin_header(text):
-    old_num_int = (
-        "    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {\n"
-        "        char buf[70];\n"
-        "        int len = i64toa_radix(buf, JS_VALUE_GET_INT(val), 10);\n"
-        "        *out = js_new_string8_len(ctx, buf, len);\n"
-        "        return;\n"
-        "    }"
-    )
-    if text.count(old_num_int) == 1:
-        return text.replace(
-            old_num_int,
-            "    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {\n"
-            "        *out = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(val));\n"
-            "        return;\n"
-            "    }",
-            1,
-        )
-    return text
-
-
 def _patch_foundation(text):
     old_dtoa = (
         "if (likely(radix == 10 && n_digits == 0 && flags == JS_DTOA_FORMAT_FREE)) "
@@ -275,7 +254,6 @@ def _patch_foundation(text):
 
 OUTPUT_FILE_PATCHERS = {
     "quickjs-linux-arrays.h": _patch_default_string_sort,
-    "quickjs-linux-builtin.h": _patch_builtin_header,
     "quickjs-linux-foundation.c": _patch_foundation,
 }
 

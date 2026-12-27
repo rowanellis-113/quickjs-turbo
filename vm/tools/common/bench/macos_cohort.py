@@ -105,6 +105,7 @@ def sanitize_binary_path(path: Path, repo_root: Path) -> str:
 
 
 def detect_binary_machine(binary_path: Path) -> str:
+    host = platform.machine()
     try:
         out = subprocess.check_output(
             ["lipo", "-archs", str(binary_path)], text=True, stderr=subprocess.DEVNULL
@@ -112,9 +113,13 @@ def detect_binary_machine(binary_path: Path) -> str:
         toks = out.split()
         if len(toks) == 1:
             return toks[0]
+        if host in toks:
+            return host
+        if toks:
+            return min(toks, key=len)
     except (OSError, subprocess.CalledProcessError):
         pass
-    return platform.machine()
+    return host
 
 
 def detect_host_label() -> str:

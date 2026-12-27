@@ -9455,6 +9455,33 @@ static int test_u87_dual_arch_audit_parity(void)
         "  const cat = 'a'.concat('b', 'cd', 'efghijklm') + 'z'.concat('\\u03b1');\n"
         "  out.push(fRes + ',' + asc[0] + ':' + desc[79] + ':' + rnd[0] + ':' + rnd[79] + ',' + cat);\n"
         "\n"
+        "  /* 7) P1-2: 1-hop prototype hit -> delete + redefine as getter must invalidate mega_cache */\n"
+        "  const h1Proto = { pval: 101 };\n"
+        "  const h1Child = Object.create(h1Proto);\n"
+        "  function readProtoKey(o, k) { return o[k]; }\n"
+        "  let h1Sum = 0;\n"
+        "  for (let i = 0; i < 60; i++) h1Sum += readProtoKey(h1Child, 'pval');\n"
+        "  delete h1Proto.pval;\n"
+        "  const h1AfterDel = readProtoKey(h1Child, 'pval');\n"
+        "  let h1GetterCnt = 0;\n"
+        "  Object.defineProperty(h1Proto, 'pval', {\n"
+        "    get() { h1GetterCnt++; return 777; },\n"
+        "    configurable: true,\n"
+        "  });\n"
+        "  const h1AfterGet = readProtoKey(h1Child, 'pval');\n"
+        "  out.push(h1Sum + ',' + h1AfterDel + ',' + h1AfterGet + ',' + h1GetterCnt);\n"
+        "\n"
+        "  /* 8) P1-3: Large (>4KB) looped function promoted through Tier-2 */\n"
+        "  const bigLines = ['let acc = 0; for (let i = 0; i < n; i++) {'];\n"
+        "  for (let j = 0; j < 280; j++) {\n"
+        "    bigLines.push('acc = (acc + ((i ^ ' + j + ') & 7)) | 0;');\n"
+        "  }\n"
+        "  bigLines.push('} return acc;');\n"
+        "  const bigLoopFn = new Function('n', bigLines.join('\\n'));\n"
+        "  let bigLoopSum = 0;\n"
+        "  for (let i = 0; i < 80; i++) bigLoopSum = (bigLoopSum + bigLoopFn(16)) | 0;\n"
+        "  out.push(String(bigLoopSum));\n"
+        "\n"
         "  return out.join('|');\n"
         "})();\n";
 
@@ -9477,10 +9504,10 @@ static int test_u87_dual_arch_audit_parity(void)
             else
                 unsetenv("QJS_BASELINE_JIT");
         }
-        CHECK(rt != NULL, "u86 rt");
+        CHECK(rt != NULL, "u87 rt");
         JSContext *ctx = JS_NewContext(rt);
-        CHECK(ctx != NULL, "u86 ctx");
-        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u86>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(ctx != NULL, "u87 ctx");
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u87>", JS_EVAL_TYPE_GLOBAL);
         int bad = 0;
         if (JS_IsException(rv)) {
             bad = 1;
@@ -9491,7 +9518,7 @@ static int test_u87_dual_arch_audit_parity(void)
             } else if (mode == 0) {
                 snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
             } else if (strcmp(cs, ref_buf) != 0) {
-                fprintf(stderr, "U86 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
+                fprintf(stderr, "U87 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
                 bad = 1;
             }
             if (cs)
@@ -9503,8 +9530,57 @@ static int test_u87_dual_arch_audit_parity(void)
         if (bad)
             return 1;
     }
+
+    /* P1-1: Under JS_SetMemoryLimit (mega_cache_fill early-return), negative istr_cache must NOT
+     * populate unprotected (oproto|1) or un-MEGA_CACHED shapes for string or Symbol lookups. */
+    {
+        static const char *lim_src =
+            "(function () {\n"
+            "  'use strict';\n"
+            "  const empty = {};\n"
+            "  const shaped = { a: 1 };\n"
+            "  const sym = Symbol('u87_lim');\n"
+            "  function getK(o, k) { return o[k]; }\n"
+            "  let pre = 0;\n"
+            "  for (let i = 0; i < 80; i++) {\n"
+            "    if (getK(empty, '__u87_lim_str') !== undefined) pre++;\n"
+            "    if (getK(shaped, '__u87_lim_str') !== undefined) pre++;\n"
+            "    if (getK(empty, sym) !== undefined) pre++;\n"
+            "    if (getK(shaped, sym) !== undefined) pre++;\n"
+            "  }\n"
+            "  Object.prototype.__u87_lim_str = 42;\n"
+            "  Object.prototype[sym] = 99;\n"
+            "  let r = '';\n"
+            "  try {\n"
+            "    r = [pre, getK(empty, '__u87_lim_str'), getK(shaped, '__u87_lim_str'),\n"
+            "         getK(empty, sym), getK(shaped, sym)].join(',');\n"
+            "  } finally {\n"
+            "    delete Object.prototype.__u87_lim_str;\n"
+            "    delete Object.prototype[sym];\n"
+            "  }\n"
+            "  return r;\n"
+            "})();\n";
+        JSRuntime *rt = JS_NewRuntime();
+        CHECK(rt != NULL, "u87 memlimit rt");
+        JS_SetMemoryLimit(rt, 64u * 1024u * 1024u);
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u87 memlimit ctx");
+        JSValue lv = JS_Eval(ctx, lim_src, strlen(lim_src), "<u87-lim>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(lv), "u87 memlimit eval");
+        const char *ls = JS_ToCString(ctx, lv);
+        CHECK(ls != NULL, "u87 memlimit cstr");
+        int lok = (strcmp(ls, "0,42,42,99,99") == 0);
+        if (!lok)
+            fprintf(stderr, "U87 memlimit negative istr_cache mismatch: got '%s'\n", ls);
+        JS_FreeCString(ctx, ls);
+        JS_FreeValue(ctx, lv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        CHECK(lok, "u87 memlimit negative istr_cache invalidation");
+    }
+
     printf(
-        "U87 HOF elide_rest/arrow, istr_cache proto/Symbol, elide_args & dtoa/sort parity: PASS\n");
+        "U87 HOF elide_rest/arrow, istr_cache proto/Symbol/memlimit, elide_args & dtoa/sort parity: PASS\n");
     return 0;
 }
 

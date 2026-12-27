@@ -1859,7 +1859,9 @@ static __maybe_unused int tjit_materialize_elided_args(TJitState *st, int32_t al
     JSContext *ctx = st->ctx;
     st->pc = st->b->byte_code_buf + pc_off;
     tjit_ensure_leaf_sf_pc(st, 0);
-    if (aloc >= 0 && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)
+    if (unlikely(aloc < 0 || aloc >= st->b->var_count || !st->var_buf))
+        return 1;
+    if (JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)
         return 0;
     JSValue aobj = js_build_arguments(ctx, st->argc, st->argv);
     if (unlikely(JS_IsException(aobj)))

@@ -2633,8 +2633,7 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
     }
 
     int has_loop_arith = 0;
-    if (tier == 1 && (bc_len <= 640u || (b->closure_var_count > 0 && bc_len <= 1536u)) &&
-        n_nga > 0u) {
+    if (tier == 1 && bc_len <= 16384u && n_nga > 0u) {
         for (uint32_t p = 0; p < bc_len && !has_loop_arith;) {
             int op = bc[p], sz = tc_opcode_size(op);
             {

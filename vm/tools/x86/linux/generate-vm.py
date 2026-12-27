@@ -567,6 +567,14 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
             f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]",
             "test r10, r10",
             "jz linux_tjit_meta_done",
+            *(
+                [
+                    f"cmp BYTE PTR [r10+{offs['TJitRuntime.enabled']}], 0",
+                    "je linux_tjit_meta_done",
+                ]
+                if "TJitRuntime.enabled" in offs
+                else []
+            ),
             f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0",
             "jne linux_tjit_meta_done",
             f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]",

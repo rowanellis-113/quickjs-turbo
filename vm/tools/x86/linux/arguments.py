@@ -108,6 +108,14 @@ def append(source, output, stream, blocks, handlers, forward_leaves, layout):
                     f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]",
                     "test r10, r10",
                     "jz linux_args_tjit_done",
+                    *(
+                        [
+                            f"cmp BYTE PTR [r10+{offs['TJitRuntime.enabled']}], 0",
+                            "je linux_args_tjit_done",
+                        ]
+                        if "TJitRuntime.enabled" in offs
+                        else []
+                    ),
                     f"cmp BYTE PTR [r9+{offs['JSFunctionBytecode.byte_code_buf'] - 1}], 128",
                     "je linux_forward_original_host",
                     f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0",

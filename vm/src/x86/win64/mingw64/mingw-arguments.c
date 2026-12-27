@@ -327,7 +327,7 @@ static FRAME_CODE bool js_frame_arguments_target(JSFunctionBytecode *b)
     if (FRAME_KIND(b) == ARGUMENTS_KIND && ARGUMENTS_MARKER(b) == ARGUMENTS_READY)
         return true;
     if ((FRAME_KIND(b) == ARGUMENTS_REJECTED && ARGUMENTS_MARKER(b) == ARGUMENTS_DENIED) ||
-        FRAME_SUPPORTED(b))
+        FRAME_SUPPORTED(b) || FRAME_KIND(b) == 128)
         return false;
     if ((arguments_mode() & 3) != 1 || !js_frame_register_enabled(b->realm->rt))
         return false;

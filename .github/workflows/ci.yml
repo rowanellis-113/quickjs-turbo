@@ -746,9 +746,10 @@ jobs:
             -DQJS_PROPERTY_IC=ON \
             -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/macos-x86_64-pregen --parallel 4 \
-            --target tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff
+            --target tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     macos-x86-cvm-unwind macos-x86-tls-mt
           ctest --test-dir build/macos-x86_64-pregen --no-tests=error --output-on-failure \
-            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff)$' \
+            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-cvm-unwind|macos-x86-tls-mt)$' \
             --parallel 4
 
       - name: Native MACOS_X86_64 Turbo VM ASan+UBSan+ArenaPoison PR smoke
@@ -773,9 +774,9 @@ jobs:
             --target interpreter-test-arena_asan_poison \
                      interpreter-test-turbo_api interpreter-test-compiler_memory \
                      tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
-                     macos-x86-cvm-unwind
+                     macos-x86-tls-mt macos-x86-cvm-unwind
           ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-cvm-unwind)$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-tls-mt|macos-x86-cvm-unwind)$'
 
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)

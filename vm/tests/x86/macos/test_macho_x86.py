@@ -667,9 +667,28 @@ hot_order_syms = {
     .splitlines()
     if line.strip() and not line.strip().startswith("#")
 }
-expected_hot_order = set(FAST_OPT_LEAVES) | set(REQUIRED_OPT_ASM_SYMS) | set(HYBRID_GC_OPT_ASM_SYMS)
+expected_hot_order = (
+    set(FAST_OPT_LEAVES)
+    | set(REQUIRED_OPT_ASM_SYMS)
+    | set(HYBRID_GC_OPT_ASM_SYMS)
+    | {
+        "JS_FastConstructTry",
+        "JS_FrameSlowDirectTryInstanceOfLeaf",
+        "JS_LinuxInstanceOfLeaf",
+        "JS_FrameInterpHostDirectShared",
+        "JS_LinuxHostExtraFast",
+        "JS_CVMRunFastSegment",
+    }
+)
 missing_hot_order = [s for s in sorted(expected_hot_order) if f"_{s}" not in hot_order_syms]
 assert not missing_hot_order, f"Hot opt symbols missing from x86 hot-order.txt: {missing_hot_order}"
+for stale_sym in (
+    "_JS_FastConstructCall",
+    "_JS_FastCompoundLeaf",
+    "_JS_FastInstanceOf",
+    "_JS_FastGetField",
+):
+    assert stale_sym not in hot_order_syms, f"Stale non-x86 symbol in hot-order.txt: {stale_sym}"
 
 print(
     "MACHO_X86_POLICY_OK cputype=0x01000007 "
