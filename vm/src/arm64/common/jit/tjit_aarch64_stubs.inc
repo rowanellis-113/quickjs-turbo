@@ -1065,9 +1065,10 @@ static uint8_t *tjit_a64_ensure_free_val_stub(TJitRuntime *jrt)
     }
 #endif
     tb_bind_label(c, c_fb_lbl);
-    a64_str64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, sp));
-    a64_mov_rr(c, 1, A64_X0, A64_TJIT_ST);
-    a64_mov_ri64(c, A64_IP0, (uint64_t)(uintptr_t)tjit_asm_free_val_st);
+    /* Pass pinned A64_TJIT_CTX (X20) directly so THIN_SELF frames (st->ctx == NULL)
+     * can free rc == 1 values without materializing the thin chain! */
+    a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
+    a64_mov_ri64(c, A64_IP0, (uint64_t)(uintptr_t)tjit_asm_free_val_ctx);
     a64_br(c, A64_IP0);
 
     if (!tb_link(c) || c->oom) {

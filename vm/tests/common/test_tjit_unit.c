@@ -9127,6 +9127,43 @@ static int test_u85_short_recursion_and_interrupt(void)
         CHECK(bres == 1000, "u85 bigThinRec sum == 1000");
     }
 
+    /* 6) Folded direct-call & self-entry guards for super/private-brand & new.target */
+    {
+        const char *guard_src =
+            "class Base { m(k) { return k + 7; } }\n"
+            "class Sub extends Base {\n"
+            "  #v = 10;\n"
+            "  callSuper(k) { return super.m(k); }\n"
+            "  getPriv() { return this.#v; }\n"
+            "}\n"
+            "const sub = new Sub();\n"
+            "function callViaFolded(obj, n) {\n"
+            "  let s = 0;\n"
+            "  for (let i = 0; i < n; i++) s += obj.callSuper(i) + obj.getPriv();\n"
+            "  return s;\n"
+            "}\n"
+            "function CtorSelf(n) {\n"
+            "  if (new.target) {\n"
+            "    this.v = n <= 0 ? 1 : CtorSelf(n - 1);\n"
+            "    return;\n"
+            "  }\n"
+            "  return n <= 0 ? 1 : CtorSelf(n - 1) + 1;\n"
+            "}\n"
+            "let csum = 0;\n"
+            "for (let i = 0; i < 60; i++) csum += (new CtorSelf(4)).v;\n"
+            "[callViaFolded(sub, 60), csum].join(',');\n";
+        JSValue gv = JS_Eval(ctx, guard_src, strlen(guard_src), "<u85-guards>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(gv), "u85 guards eval");
+        const char *gs = JS_ToCString(ctx, gv);
+        CHECK(gs != NULL, "u85 guards to cstring");
+        int gok = (strcmp(gs, "2790,240") == 0);
+        if (!gok)
+            fprintf(stderr, "u85 guards mismatch: got '%s'\n", gs);
+        JS_FreeCString(ctx, gs);
+        JS_FreeValue(ctx, gv);
+        CHECK(gok, "u85 guards result match");
+    }
+
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     printf("U85 short recursion, tail TCO & interrupt polling parity: PASS\n");

@@ -172,6 +172,7 @@ typedef struct A64T2Ctx {
     int has_loop_backedge;
     int has_js_call;
     int uses_this;
+    int has_special_obj;
     int has_fclosure;
     int has_define_class;
     int has_arg_mut;
@@ -432,7 +433,8 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 cu->pc_labels[tgt] = tb_new_label(c);
         }
 
-        if (op == OP_push_this)
+        if (op == OP_push_this || op == OP_get_super || op == OP_get_super_value ||
+            op == OP_put_super_value || op == OP_check_brand || op == OP_add_brand)
             cu->uses_this = 1;
         if (((op == OP_fclosure || op == OP_fclosure8) && cu->b->var_ref_count > 0) ||
             op == OP_define_class || op == OP_define_class_computed || op == OP_close_loc ||
@@ -480,8 +482,12 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 cu->has_mapped_args = 1;
             if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS)
                 has_special_args_obj = 1;
-            else if (sarg != OP_SPECIAL_OBJECT_THIS_FUNC && sarg != OP_SPECIAL_OBJECT_NEW_TARGET)
+            else if (sarg == OP_SPECIAL_OBJECT_NEW_TARGET)
+                cu->has_special_obj = 1;
+            else if (sarg != OP_SPECIAL_OBJECT_THIS_FUNC)
                 return 0;
+        } else if (op == OP_check_ctor || op == OP_check_ctor_return) {
+            cu->has_special_obj = 1;
         } else if (op == OP_init_ctor) {
             return 0;
         }
@@ -4677,8 +4683,8 @@ static void a64_t2_prescan_call_borrows(A64T2Ctx *cu)
     cu->self_tco_lbl = -1;
     cu->thin_mat_lbl = -1;
     if (cu->has_js_call && !cu->uses_this && !cu->has_arg_mut && !cu->has_fclosure &&
-        cu->elide.elide_args_loc < 0 && cu->elide.elide_rest_loc < 0 && b->arg_count <= 4 &&
-        b->var_count <= 8 && b->stack_size <= 16 &&
+        !cu->has_special_obj && cu->elide.elide_args_loc < 0 && cu->elide.elide_rest_loc < 0 &&
+        b->arg_count <= 4 && b->var_count <= 8 && b->stack_size <= 16 &&
         tjit_a64_ensure_direct_call_stub(cu->jrt) != NULL &&
         tjit_a64_ensure_folded_ret_tail_stub(cu->jrt) != NULL &&
         tjit_a64_ensure_folded_shared_epilogue_stub(cu->jrt) != NULL &&
@@ -11622,7 +11628,8 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         /* Re-index cu->stubs[i] on each iteration in case realloc occurred! */
         A64T2ColdStub s = cu->stubs[i];
         tb_bind_label(c, s.stub_lbl);
-        if (cu->thin_mat_lbl >= 0 && c->labels[cu->thin_mat_lbl] >= 0)
+        if (cu->thin_mat_lbl >= 0 && c->labels[cu->thin_mat_lbl] >= 0 &&
+            s.kind != A64_T2_COLD_FREE_VAL)
             a64_bl_lbl(c, cu->thin_mat_lbl);
 
         if (s.kind == A64_T2_COLD_SPEC_DEOPT) {
@@ -11719,11 +11726,10 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
             }
             uint8_t *fv_st = jrt ? tjit_a64_ensure_free_val_stub(jrt) : NULL;
             if (fv_st) {
-                a64_call_abs(c, (uint64_t)(uintptr_t)fv_st);
+                a64_call_stub_ptr(c, jrt, fv_st);
             } else {
-                a64_str64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, sp));
-                a64_mov_rr(c, 1, A64_X0, A64_TJIT_ST);
-                a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_free_val_st);
+                a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
+                a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_free_val_ctx);
             }
             a64_b_lbl(c, resume_target);
             break;
