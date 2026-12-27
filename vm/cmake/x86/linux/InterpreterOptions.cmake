@@ -7,17 +7,20 @@ set(_qjs_linux_all_flags
 )
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(frame_unavailable "Linux native backend requires a Linux LP64 x86-64 target")
-elseif(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_VERSION VERSION_LESS 13)
-    set(frame_unavailable "Linux native backend currently requires GCC 13 or newer")
-elseif((NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR STREQUAL "Ninja") OR CMAKE_VERSION
-                                                                            VERSION_LESS 3.20)
-    set(frame_unavailable "Linux native backend requires CMake 3.20 and Ninja")
+elseif(NOT CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_VERSION VERSION_LESS 12)
+    set(frame_unavailable "Linux native backend currently requires GCC 12 or newer")
+elseif((NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR MATCHES "^(Ninja|Unix Makefiles)$")
+       OR CMAKE_VERSION VERSION_LESS 3.20)
+    set(frame_unavailable "Linux native backend requires CMake 3.20 and Ninja or Unix Makefiles")
 elseif(
     BUILD_SHARED_LIBS
     OR QJS_BUILD_CLI_STATIC
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM))
+    OR QJS_ENABLE_GC_STRESS
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+        AND NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok))
     set(frame_unavailable
         "Linux shared-library, fully static CLI and non-opted-in sanitizer native profiles are not qualified yet"
     )
@@ -25,7 +28,9 @@ elseif(QJS_INTERP_FRAME_DIAGNOSTICS)
     set(frame_unavailable "Linux native diagnostic record profile is not implemented yet")
 elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable "Linux native backend requires the source-bound core overlay")
-elseif(_qjs_linux_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(_qjs_linux_all_flags MATCHES
+       "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|FORCE_GC_AT_MALLOC"
+       OR (NOT _qjs_san_native_ok AND _qjs_linux_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable
         "Linux native backend does not admit ABI-altering or sanitizer/fuzz compiler flags")
 endif()

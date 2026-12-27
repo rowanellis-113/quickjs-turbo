@@ -540,12 +540,58 @@ def apply_regression_fast_paths(stream, handlers, layout, slot_blocks=()):
         "jnz interp_meta_supported_unready",
         f"cmp BYTE PTR [r9+{kind_off}], 2",
         "je linux_forward_original_host",
+        *(
+            [
+                f"cmp BYTE PTR [r9+{kind_off}], 128",
+                "je linux_forward_original_host",
+            ]
+            if "JSRuntime.tjit_rt" in offs
+            else []
+        ),
         "interp_meta_bail:",
         "jmp interp_slow",
         "interp_meta_supported_unready:",
     ]
     if call_code[-2:] == ["interp_meta_bail:", "jmp interp_slow"]:
         del call_code[-2:]
+    if "JSRuntime.tjit_rt" in offs:
+        fk_load = f"movzx eax, BYTE PTR [r9+{kind_off}]"
+        fk_idx = call_code.index(fk_load)
+        call_code[fk_idx + 1 : fk_idx + 1] = [
+            "cmp eax, 128",
+            "je linux_forward_original_host",
+        ]
+        ready_idx = call_code.index("interp_meta_ready:")
+        call_code[ready_idx + 1 : ready_idx + 1] = [
+            "mov r10, QWORD PTR [rbx+56]",
+            f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]",
+            "test r10, r10",
+            "jz linux_tjit_meta_done",
+            f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0",
+            "jne linux_tjit_meta_done",
+            f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]",
+            "cmp eax, -1",
+            "je linux_tjit_meta_done",
+            "inc eax",
+            f"cmp eax, DWORD PTR [r10+{offs['TJitRuntime.threshold']}]",
+            "jae linux_forward_original_host",
+            "cmp eax, 3",
+            "jne linux_tjit_store_hotness",
+            f"cmp BYTE PTR [r10+{offs['TJitRuntime.threshold_custom']}], 0",
+            "jne linux_tjit_store_hotness",
+            f"cmp DWORD PTR [r9+{offs['JSFunctionBytecode.byte_code_len']}], 24",
+            "jae linux_forward_original_host",
+            "linux_tjit_store_hotness:",
+            f"mov DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}], eax",
+            "mov r10, QWORD PTR [rbx+56]",
+            f"cmp QWORD PTR [r10+{offs['JSRuntime.interrupt_handler']}], 0",
+            "jne linux_tjit_meta_done",
+            f"mov r10, QWORD PTR [r9+{offs['JSFunctionBytecode.realm']}]",
+            f"cmp DWORD PTR [r10+{offs['JSContext.interrupt_counter']}], 1531",
+            "jle linux_tjit_meta_done",
+            f"mov DWORD PTR [r10+{offs['JSContext.interrupt_counter']}], 1531",
+            "linux_tjit_meta_done:",
+        ]
 
     # 6. OP_set_loc_uninitialized: handle refcounted locals (rc > 1 inline dec, rc == 1 string/rope
     # leaf drop) in cold block instead of falling through the 7-layer interp_slow chain.

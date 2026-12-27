@@ -121,10 +121,15 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
     uint32_t va_slot =
         (((uint32_t)((uintptr_t)caller >> 4)) ^ ((uint32_t)((uintptr_t)recv_obj->shape >> 4))) &
         15u;
+#ifdef QJS_PROPERTY_IC
+#define VA_FAST_PIC_EPOCH(rt_) ((rt_)->property_ic_epoch)
+#else
+#define VA_FAST_PIC_EPOCH(rt_) (0ULL)
+#endif
     if (likely(va_cache != NULL) && !recv_obj->is_exotic && va_cache[va_slot].caller == caller &&
         va_cache[va_slot].ctx == ctx && va_cache[va_slot].recv_shape == recv_obj->shape &&
         va_cache[va_slot].method_atom == method_atom && va_cache[va_slot].epoch != 0 &&
-        va_cache[va_slot].epoch == rt->property_ic_epoch && va_cache[va_slot].proto_depth >= 1) {
+        va_cache[va_slot].epoch == VA_FAST_PIC_EPOCH(rt) && va_cache[va_slot].proto_depth >= 1) {
         JSObject *cur = recv_obj->shape->proto;
         for (uint8_t d = 1; d < va_cache[va_slot].proto_depth && cur; d++) {
             if (unlikely(cur->is_exotic || !cur->is_prototype)) {
@@ -172,7 +177,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
         b->is_derived_class_constructor || b->arg_count > 128 || b->var_count > 128 ||
         b->stack_size > 256)
         return 0;
-    if (!recv_obj->is_exotic && rt->property_ic_epoch && recv_obj->shape->proto) {
+    if (!recv_obj->is_exotic && VA_FAST_PIC_EPOCH(rt) && recv_obj->shape->proto) {
         JSProperty *own_r, *proto_m, *own_f;
         if (!find_own_property(&own_r, recv_obj, method_atom) &&
             !find_own_property(&own_f, function, JS_ATOM_apply)) {
@@ -192,7 +197,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
                         va_cache[va_slot].method_slot = (uint32_t)(proto_m - cur->prop);
                         va_cache[va_slot].method_atom = method_atom;
                         va_cache[va_slot].proto_depth = depth;
-                        va_cache[va_slot].epoch = rt->property_ic_epoch;
+                        va_cache[va_slot].epoch = VA_FAST_PIC_EPOCH(rt);
                         va_cache[va_slot].function = function;
                         va_cache[va_slot].apply = apply;
                         va_cache[va_slot].callee_b = b;
@@ -202,6 +207,7 @@ static FRAME_CODE int js_linux_virtual_arguments_step(JSFrameRegisterState *stat
             }
         }
     }
+#undef VA_FAST_PIC_EPOCH
 va_cached_hit: {
     unsigned length = original->argc, capacity = max_int(length, b->arg_count);
     size_t regular = FRAME_HEADER_BYTES + sizeof(JSFrameArgumentsRecord) +

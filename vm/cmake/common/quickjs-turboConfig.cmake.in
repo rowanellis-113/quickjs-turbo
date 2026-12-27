@@ -7,4 +7,36 @@ endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/quickjs-turboTargets.cmake")
 
+if(@QJS_BUILD_LIBC@ AND TARGET quickjs-turbo::qjs AND NOT TARGET quickjs-turbo::qjs-libc)
+    add_library(quickjs-turbo::qjs-libc INTERFACE IMPORTED)
+    set_target_properties(
+        quickjs-turbo::qjs-libc
+        PROPERTIES INTERFACE_LINK_LIBRARIES "quickjs-turbo::qjs"
+                   INTERFACE_COMPILE_DEFINITIONS "QJS_BUILD_LIBC")
+endif()
+
+set(_qjs_turbo_cand_qjsc "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_BINDIR@/qjsc@QJS_TURBO_EXE_SUFFIX@")
+if(EXISTS "${_qjs_turbo_cand_qjsc}")
+    set(QUICKJS_TURBO_QJSC_EXECUTABLE "${_qjs_turbo_cand_qjsc}")
+    if(NOT TARGET quickjs-turbo::qjsc)
+        add_executable(quickjs-turbo::qjsc IMPORTED)
+        set_target_properties(
+            quickjs-turbo::qjsc
+            PROPERTIES IMPORTED_LOCATION "${QUICKJS_TURBO_QJSC_EXECUTABLE}")
+    endif()
+endif()
+unset(_qjs_turbo_cand_qjsc)
+
+set(_qjs_turbo_cand_qjs "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_BINDIR@/qjs@QJS_TURBO_EXE_SUFFIX@")
+if(EXISTS "${_qjs_turbo_cand_qjs}")
+    set(QUICKJS_TURBO_QJS_EXECUTABLE "${_qjs_turbo_cand_qjs}")
+    if(NOT TARGET quickjs-turbo::qjs_cli)
+        add_executable(quickjs-turbo::qjs_cli IMPORTED)
+        set_target_properties(
+            quickjs-turbo::qjs_cli
+            PROPERTIES IMPORTED_LOCATION "${QUICKJS_TURBO_QJS_EXECUTABLE}")
+    endif()
+endif()
+unset(_qjs_turbo_cand_qjs)
+
 check_required_components(quickjs-turbo)

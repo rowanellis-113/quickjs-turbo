@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Differential correctness & multi-engine same-host benchmark for 100 real-world npm libraries.
 
-Supports both Native engines (QuickJS-Turbo, PORTABLE, Bellard QuickJS, QuickJS-NG 0.17.0,
-optional Node --jitless) and WebAssembly WASI engines (WASM32_TURBO, WASM PORTABLE,
-WASI Bellard QuickJS, WASI QuickJS-NG 0.17.0) executed via Wasmtime and/or Node.js node:wasi.
+Supports both Native 5-way engines (QuickJS-Turbo TJIT, QuickJS-Turbo TVM, QuickJS-Turbo PORTABLE,
+Bellard QuickJS latest, QuickJS-NG latest) and WebAssembly WASI 4-way engines (WASM32_TURBO
+TVM+WJIT, WASM PORTABLE+WJIT, WASI Bellard QuickJS, WASI QuickJS-NG) executed via Wasmtime
+and/or Node.js node:wasi. Node.js is used solely as the differential correctness oracle and
+optional WASI host (Node --jitless is excluded from timed runs).
 """
 
 from __future__ import annotations
@@ -27,19 +29,19 @@ MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
 WASI_NODE_RUNNER = HERE / "run_wasi_node.mjs"
 
 ENGINE_LABELS = {
-    "turbo": "QuickJS-Turbo",
-    "portable": "PORTABLE",
-    "bellard": "Bellard 260604",
-    "ng": "QuickJS-NG 0.17",
-    "node": "Node --jitless",
-    "wasm_wt_turbo": "WASM32_TURBO (WT)",
-    "wasm_wt_portable": "WASM PORTABLE (WT)",
+    "turbo_tjit": "Turbo TJIT",
+    "turbo_tvm": "Turbo TVM",
+    "portable": "Turbo PORTABLE",
+    "bellard": "Bellard QuickJS",
+    "ng": "QuickJS-NG",
+    "wasm_wt_turbo_tjit": "WASM Turbo TVM+WJIT (WT)",
+    "wasm_wt_portable": "WASM PORTABLE+WJIT (WT)",
     "wasm_wt_bellard": "WASI Bellard (WT)",
-    "wasm_wt_ng": "WASI NG 0.17 (WT)",
-    "wasm_nv_turbo": "WASM32_TURBO (Node)",
-    "wasm_nv_portable": "WASM PORTABLE (Node)",
+    "wasm_wt_ng": "WASI QuickJS-NG (WT)",
+    "wasm_nv_turbo_tjit": "WASM Turbo TVM+WJIT (Node)",
+    "wasm_nv_portable": "WASM PORTABLE+WJIT (Node)",
     "wasm_nv_bellard": "WASI Bellard (Node)",
-    "wasm_nv_ng": "WASI NG 0.17 (Node)",
+    "wasm_nv_ng": "WASI QuickJS-NG (Node)",
 }
 
 
@@ -159,8 +161,6 @@ def engine_cmd(
     kind = spec["kind"]
     if kind == "node_oracle":
         return [spec["bin"], str(bundle)]
-    if kind == "node_jitless":
-        return [spec["bin"], "--jitless", str(bundle)]
     if kind == "native_qjs":
         return [spec["bin"], "-m", str(bundle)]
     if kind == "wasm_wasmtime":
@@ -234,31 +234,33 @@ def write_markdown(summary: dict, out_path: Path) -> None:
     )
     lines.append("| **Median Peak RSS ↓** | " + " | ".join(fmt_rss(e) for e in engines) + " |")
 
-    if "turbo" in engines:
+    if "turbo_tjit" in engines:
         ratios = ov["turbo_speedup_geomean"]
         cells = [
-            "**1.00×**" if e == "turbo" else (f"**{ratios[e]:.2f}×**" if ratios.get(e) else "—")
+            "**1.00×**"
+            if e == "turbo_tjit"
+            else (f"**{ratios[e]:.2f}×**" if ratios.get(e) else "—")
             for e in engines
         ]
-        lines.append("| **Native Turbo Speedup ↑** | " + " | ".join(cells) + " |")
-    if "wasm_wt_turbo" in engines:
+        lines.append("| **Native Turbo TJIT Speedup ↑** | " + " | ".join(cells) + " |")
+    if "wasm_wt_turbo_tjit" in engines:
         ratios = ov.get("wasm_wt_speedup_geomean", {})
         cells = [
             "**1.00×**"
-            if e == "wasm_wt_turbo"
+            if e == "wasm_wt_turbo_tjit"
             else (f"**{ratios[e]:.2f}×**" if ratios.get(e) else "—")
             for e in engines
         ]
-        lines.append("| **WASM32_TURBO (WT) Speedup ↑** | " + " | ".join(cells) + " |")
-    if "wasm_nv_turbo" in engines:
+        lines.append("| **WASM Turbo WJIT (WT) Speedup ↑** | " + " | ".join(cells) + " |")
+    if "wasm_nv_turbo_tjit" in engines:
         ratios = ov.get("wasm_nv_speedup_geomean", {})
         cells = [
             "**1.00×**"
-            if e == "wasm_nv_turbo"
+            if e == "wasm_nv_turbo_tjit"
             else (f"**{ratios[e]:.2f}×**" if ratios.get(e) else "—")
             for e in engines
         ]
-        lines.append("| **WASM32_TURBO (Node) Speedup ↑** | " + " | ".join(cells) + " |")
+        lines.append("| **WASM Turbo WJIT (Node) Speedup ↑** | " + " | ".join(cells) + " |")
 
     lines += [
         "",
@@ -299,20 +301,38 @@ def write_markdown(summary: dict, out_path: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--work-dir", type=Path, default=REPO_ROOT / "build" / "realworld-npm100")
-    ap.add_argument("--turbo", default="", help="Path to Native QuickJS-Turbo qjs binary")
-    ap.add_argument("--portable", default="", help="Path to Native PORTABLE qjs binary")
-    ap.add_argument("--bellard", default="", help="Path to Native Bellard QuickJS qjs binary")
-    ap.add_argument("--ng", default="", help="Path to Native Stock QuickJS-NG 0.17.0 qjs binary")
-    ap.add_argument("--node", required=True, help="Path to Node.js binary (differential oracle)")
     ap.add_argument(
-        "--no-node-jitless",
-        action="store_true",
-        help="Use --node only as correctness oracle and omit Node --jitless from timed engines",
+        "--turbo-tjit",
+        "--turbo",
+        dest="turbo_tjit",
+        default="",
+        help="Path to Native QuickJS-Turbo TJIT qjs binary",
     )
-    ap.add_argument("--wasm-turbo", default="", help="Path to WASM32_TURBO qjs.wasm")
-    ap.add_argument("--wasm-portable", default="", help="Path to WASM PORTABLE qjs.wasm")
-    ap.add_argument("--wasm-bellard", default="", help="Path to WASI Bellard QuickJS qjs.wasm")
-    ap.add_argument("--wasm-ng", default="", help="Path to WASI QuickJS-NG 0.17.0 qjs.wasm")
+    ap.add_argument(
+        "--turbo-tvm", default="", help="Path to Native QuickJS-Turbo TVM (no JIT) qjs binary"
+    )
+    ap.add_argument("--portable", default="", help="Path to Native Turbo PORTABLE qjs binary")
+    ap.add_argument(
+        "--bellard", default="", help="Path to Native Bellard QuickJS latest qjs binary"
+    )
+    ap.add_argument("--ng", default="", help="Path to Native QuickJS-NG latest qjs binary")
+    ap.add_argument(
+        "--node",
+        required=True,
+        help="Path to Node.js binary (differential oracle / WASI host only)",
+    )
+    ap.add_argument(
+        "--wasm-turbo-tjit",
+        "--wasm-turbo",
+        dest="wasm_turbo_tjit",
+        default="",
+        help="Path to WASM32_TURBO (TVM+WJIT) qjs.wasm",
+    )
+    ap.add_argument("--wasm-portable", default="", help="Path to WASM PORTABLE+WJIT qjs.wasm")
+    ap.add_argument(
+        "--wasm-bellard", default="", help="Path to WASI Bellard QuickJS latest qjs.wasm"
+    )
+    ap.add_argument("--wasm-ng", default="", help="Path to WASI QuickJS-NG latest qjs.wasm")
     ap.add_argument("--wasmtime", default="", help="Path to Wasmtime CLI binary")
     ap.add_argument(
         "--wasm-node",
@@ -347,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     packages = [p for p in MANIFEST["packages"] if not only_set or p["slug"] in only_set]
 
     wasm_map = [
-        ("turbo", args.wasm_turbo),
+        ("turbo_tjit", args.wasm_turbo_tjit),
         ("portable", args.wasm_portable),
         ("bellard", args.wasm_bellard),
         ("ng", args.wasm_ng),
@@ -356,16 +376,16 @@ def main(argv: list[str] | None = None) -> int:
     wasm_runtimes = [r.strip() for r in args.wasm_runtimes.split(",") if r.strip()]
 
     engines: dict[str, dict[str, str]] = {}
-    if args.turbo:
-        engines["turbo"] = {"kind": "native_qjs", "bin": args.turbo}
+    if args.turbo_tjit:
+        engines["turbo_tjit"] = {"kind": "native_qjs", "bin": args.turbo_tjit}
+    if args.turbo_tvm:
+        engines["turbo_tvm"] = {"kind": "native_qjs", "bin": args.turbo_tvm}
     if args.portable:
         engines["portable"] = {"kind": "native_qjs", "bin": args.portable}
     if args.bellard:
         engines["bellard"] = {"kind": "native_qjs", "bin": args.bellard}
     if args.ng:
         engines["ng"] = {"kind": "native_qjs", "bin": args.ng}
-    if not args.verify_only and not args.no_node_jitless:
-        engines["node"] = {"kind": "node_jitless", "bin": args.node}
 
     if wasm_enabled:
         if "wasmtime" in wasm_runtimes and args.wasmtime:
@@ -397,7 +417,16 @@ def main(argv: list[str] | None = None) -> int:
         run_env["TZ"] = tz_effective
 
     oracle_spec = {"kind": "node_oracle", "bin": args.node}
-    primary_eids = [e for e in ("turbo", "wasm_wt_turbo", "wasm_nv_turbo") if e in engines]
+    primary_eids = [
+        e
+        for e in (
+            "turbo_tjit",
+            "turbo_tvm",
+            "wasm_wt_turbo_tjit",
+            "wasm_nv_turbo_tjit",
+        )
+        if e in engines
+    ]
     if not primary_eids:
         primary_eids = list(engines.keys())
     verify_eids = primary_eids if not args.verify_only else list(engines.keys())
@@ -569,30 +598,30 @@ def main(argv: list[str] | None = None) -> int:
 
         speedup_gm = {}
         wins = {}
-        if "turbo" in engine_order:
+        if "turbo_tjit" in engine_order:
             for peer in engine_order:
-                if peer == "turbo":
+                if peer == "turbo_tjit":
                     continue
-                speedup_gm[peer] = _ratio_geomean(rows, "turbo", peer)
-                wins[peer] = list(_win_counts(rows, "turbo", peer))
+                speedup_gm[peer] = _ratio_geomean(rows, "turbo_tjit", peer)
+                wins[peer] = list(_win_counts(rows, "turbo_tjit", peer))
 
         wasm_wt_speedup = {}
         wasm_wt_wins = {}
-        if "wasm_wt_turbo" in engine_order:
+        if "wasm_wt_turbo_tjit" in engine_order:
             for peer in engine_order:
-                if peer == "wasm_wt_turbo":
+                if peer == "wasm_wt_turbo_tjit":
                     continue
-                wasm_wt_speedup[peer] = _ratio_geomean(rows, "wasm_wt_turbo", peer)
-                wasm_wt_wins[peer] = list(_win_counts(rows, "wasm_wt_turbo", peer))
+                wasm_wt_speedup[peer] = _ratio_geomean(rows, "wasm_wt_turbo_tjit", peer)
+                wasm_wt_wins[peer] = list(_win_counts(rows, "wasm_wt_turbo_tjit", peer))
 
         wasm_nv_speedup = {}
         wasm_nv_wins = {}
-        if "wasm_nv_turbo" in engine_order:
+        if "wasm_nv_turbo_tjit" in engine_order:
             for peer in engine_order:
-                if peer == "wasm_nv_turbo":
+                if peer == "wasm_nv_turbo_tjit":
                     continue
-                wasm_nv_speedup[peer] = _ratio_geomean(rows, "wasm_nv_turbo", peer)
-                wasm_nv_wins[peer] = list(_win_counts(rows, "wasm_nv_turbo", peer))
+                wasm_nv_speedup[peer] = _ratio_geomean(rows, "wasm_nv_turbo_tjit", peer)
+                wasm_nv_wins[peer] = list(_win_counts(rows, "wasm_nv_turbo_tjit", peer))
 
         return {
             "count": len(rows),
@@ -639,26 +668,27 @@ def main(argv: list[str] | None = None) -> int:
 
     ov = summary["overall"]
     parts = [f"DONE {summary['verified_count']}/{summary['total_packages']} verified"]
-    if "turbo" in engine_order:
+    if "turbo_tjit" in engine_order:
         parts.append(
-            f"Native Turbo={ov['body_ms_geomean'].get('turbo', 0):.2f}ms "
-            f"(vs PORT={ov['turbo_speedup_geomean'].get('portable', 0):.2f}x, "
+            f"Native Turbo TJIT={ov['body_ms_geomean'].get('turbo_tjit', 0):.2f}ms "
+            f"(vs TVM={ov['turbo_speedup_geomean'].get('turbo_tvm', 0):.2f}x, "
+            f"PORT={ov['turbo_speedup_geomean'].get('portable', 0):.2f}x, "
             f"Bel={ov['turbo_speedup_geomean'].get('bellard', 0):.2f}x, "
             f"NG={ov['turbo_speedup_geomean'].get('ng', 0):.2f}x)"
         )
-    if "wasm_wt_turbo" in engine_order:
+    if "wasm_wt_turbo_tjit" in engine_order:
         sp = ov["wasm_wt_speedup_geomean"]
         parts.append(
-            f"WASM WT={ov['body_ms_geomean'].get('wasm_wt_turbo', 0):.2f}ms "
-            f"(vs PORT={sp.get('wasm_wt_portable', 0):.2f}x, "
+            f"WASM WT TVM+WJIT={ov['body_ms_geomean'].get('wasm_wt_turbo_tjit', 0):.2f}ms "
+            f"(vs PORT+WJIT={sp.get('wasm_wt_portable', 0):.2f}x, "
             f"Bel={sp.get('wasm_wt_bellard', 0):.2f}x, "
             f"NG={sp.get('wasm_wt_ng', 0):.2f}x)"
         )
-    if "wasm_nv_turbo" in engine_order:
+    if "wasm_nv_turbo_tjit" in engine_order:
         sp = ov["wasm_nv_speedup_geomean"]
         parts.append(
-            f"WASM Node={ov['body_ms_geomean'].get('wasm_nv_turbo', 0):.2f}ms "
-            f"(vs PORT={sp.get('wasm_nv_portable', 0):.2f}x, "
+            f"WASM Node TVM+WJIT={ov['body_ms_geomean'].get('wasm_nv_turbo_tjit', 0):.2f}ms "
+            f"(vs PORT+WJIT={sp.get('wasm_nv_portable', 0):.2f}x, "
             f"Bel={sp.get('wasm_nv_bellard', 0):.2f}x, "
             f"NG={sp.get('wasm_nv_ng', 0):.2f}x)"
         )

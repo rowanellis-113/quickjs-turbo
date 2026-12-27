@@ -55,6 +55,7 @@ def main():
             f"-DQJS_PROPERTY_IC={manifest['property_ic']}",
             f"-DQJS_DEBUGGER={manifest['debugger']}",
             f"-DQJS_REALM_ISOLATION={manifest['realm_isolation']}",
+            f"-DQJS_BASELINE_JIT={manifest.get('baseline_jit', 'OFF')}",
             "-DQJS_BUILD_CLI=ON",
             "-DQJS_BUILD_LIBC=ON",
         ]
@@ -69,6 +70,8 @@ def main():
             "CMAKE_SYSROOT",
             "CMAKE_OSX_ARCHITECTURES",
             "CMAKE_OSX_SYSROOT",
+            "ANDROID_ABI",
+            "ANDROID_PLATFORM",
         ):
             if cache.get(key):
                 configure.append(f"-D{key}={cache[key]}")

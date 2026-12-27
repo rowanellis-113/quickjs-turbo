@@ -70,4 +70,6 @@ static int js_hybrid_run_gc_idle(JSRuntime *rt, uint64_t budget_us);
 static void js_hybrid_compute_deferred_memory_usage(JSRuntime *rt, JSMemoryUsage *s, void *hp_void);
 void js_hybrid_drop_string1(JSRuntime *rt, void *ptr, uint32_t is_rope);
 
+#include "src/common/memory/arena-pool.inc"
+
 #endif

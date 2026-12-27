@@ -20,7 +20,7 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 | --- | --- |
 | [Optimizations](OPTIMIZATIONS.md) | Fast paths, eligibility checks and runtime switches by backend |
 | [Hybrid GC & Memory](HYBRID-GC.md) | Reference counting, cycle collection, frame budgets and ablation controls |
-| [ABI & Proposed Baseline JIT](ABI-AND-BASELINE-JIT.md) | Public C ABI, internal register layout and the separate baseline JIT proposal |
+| [ABI & Baseline JIT](ABI-AND-BASELINE-JIT.md) | Public C ABI, internal register layout, three-tier Baseline JIT (`TJIT+RJIT`), and adaptive `WASM-JIT` |
 | [Directory Layout](DIRECTORY-LAYOUT.md) | Sources, generators, CMake files and tests under `vm/` |
 
 ## 3. Shared Subsystem Notes (`subsystems/`)

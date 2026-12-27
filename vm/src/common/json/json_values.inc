@@ -228,7 +228,16 @@ static JSValue frame_json_number(FrameJSONParser *p)
     for (i = 0; i < n; i++)
         buf[i] = (char)frame_json_char(t, start + i);
     buf[n] = 0;
-    value = strtod(buf, NULL);
+    {
+        JSATODTempMem atod_mem;
+#if defined(QJS_LINUX_REGISTER_FOUNDATION) && !defined(QJS_AARCH64_VM_INSTRUMENT) &&               \
+    !defined(QJS_X86_VM_INSTRUMENT)
+        extern double JS_FrameAtod(const char *, const char **, int, int, JSATODTempMem *);
+        value = JS_FrameAtod(buf, NULL, 10, 0, &atod_mem);
+#else
+        value = js_atod(buf, NULL, 10, 0, &atod_mem);
+#endif
+    }
     if (buf != local)
         js_free(p->ctx, buf);
     return js_float64(value);

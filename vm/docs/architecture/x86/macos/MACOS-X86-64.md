@@ -6,7 +6,7 @@ Earlier Intel measurements cover [turbo.3](../../../benchmarks/turbo.3/macos-x86
 
 ## Overview
 
-`MACOS_X86_64` provides the native Mach-O register-frame assembly VM for Intel macOS (Darwin x86-64 LP64) with Apple Clang 15+ and Xcode Command Line Tools (`otool`, `dwarfdump`). On Apple Silicon, `AUTO` selects `MACOS_ARM64` when its requirements are met (see [MACOS-ARM64-RELEASE.md](../../arm64/MACOS-ARM64-RELEASE.md) and [APPLE-CMAKE.md](../../common/APPLE-CMAKE.md)). Default sanitizer builds without `-DQJS_SANITIZE_NATIVE_VM=ON`, TSan/MSan, and instrumented fuzz builds use `PORTABLE` (see [STABILITY-TESTING.md](../../common/STABILITY-TESTING.md) for native VM sanitizer support).
+`MACOS_X86_64` provides the native Mach-O register-frame assembly VM (and, on Darwin macOS, the TVM-linked three-tier Baseline JIT `TJIT+RJIT` via `QJS_BASELINE_JIT=AUTO|ON|OFF`, using strict page-level W^X verified via Mach `mach_vm_region`) for Intel macOS (Darwin x86-64 LP64) with Apple Clang 15+ and Xcode Command Line Tools (`otool`, `dwarfdump`). On Apple Silicon, `AUTO` selects `MACOS_ARM64` when its requirements are met (see [MACOS-ARM64-RELEASE.md](../../arm64/MACOS-ARM64-RELEASE.md) and [APPLE-CMAKE.md](../../common/APPLE-CMAKE.md)). Default sanitizer builds without `-DQJS_SANITIZE_NATIVE_VM=ON`, TSan/MSan, and instrumented fuzz builds use `PORTABLE` (see [STABILITY-TESTING.md](../../common/STABILITY-TESTING.md) for native VM sanitizer support).
 
 ## Build and Mechanism
 

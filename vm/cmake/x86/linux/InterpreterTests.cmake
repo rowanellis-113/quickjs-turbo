@@ -2284,6 +2284,358 @@ set_property(
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_VIRTUAL_ARGUMENTS=0")
 
+# Isolate interpreter-private hit-counter and LinuxSharedArena whitebox probes from Baseline JIT.
+set(_qjs_linux_interp_whitebox_tests
+    linux-native-shared-on
+    linux-native-shared-off-zero
+    linux-native-shared-off-one
+    linux-native-shared-retained-scoped
+    linux-native-slow-host-on
+    linux-native-slow-host-off-zero
+    linux-native-slow-host-off-one
+    linux-native-slow-host-shared-off
+    linux-native-literal-oom-on
+    linux-native-literal-oom-off-zero
+    linux-native-literal-oom-off-one
+    linux-native-literal-reserve-on
+    linux-native-literal-reserve-spare-off
+    linux-native-literal-reserve-transition-off
+    linux-native-literal-reserve-ordinary-off
+    linux-native-string-ownership-on
+    linux-native-string-ownership-off-zero
+    linux-native-string-ownership-off-one
+    linux-native-array-copy-host-on
+    linux-native-array-copy-host-off-zero
+    linux-native-array-copy-host-off-one
+    linux-native-argument-constructor-host-on
+    linux-native-argument-constructor-host-zero
+    linux-native-argument-constructor-host-one
+    linux-native-virtual-arguments-on
+    linux-native-virtual-arguments-publish)
+foreach(
+    _wb_mode
+    on
+    off-zero
+    off-one
+    write-off
+    arity-off
+    bypass-off
+    shared-off
+    register-off
+    c-invoke-off
+    frame-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-prepared-${_wb_mode})
+endforeach()
+foreach(_wb_mode on off-zero write-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-prepared-oom-${_wb_mode})
+endforeach()
+foreach(
+    _wb_mode
+    on
+    mode127
+    value-off
+    source-off
+    codeunits-off
+    write-off
+    quote-off
+    slot-off
+    prepared-off
+    arity-off
+    source-prepared-off
+    value-prepared-off
+    no-simd
+    no-cache
+    register-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-${_wb_mode})
+endforeach()
+foreach(_wb_mode on prepared-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-oom-${_wb_mode})
+endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-ownership-on)
+foreach(
+    _wb_comp
+    CACHED_SORT_CALL
+    PREPARED_SORT_CALL
+    PREPARED_SORT_ENTRY
+    REGISTER_INTERP
+    SHARED_ENTRY
+    INTERNAL_INTERP
+    INTERP_FRAME
+    SHARED_CALL_BYPASS
+    C_INVOKE)
+    string(TOLOWER "${_wb_comp}" _wb_lbl)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-${_wb_lbl}-off-0
+         linux-native-sort-${_wb_lbl}-off-1)
+endforeach()
+foreach(_wb_mode on off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-oom-${_wb_mode}
+         linux-native-sort-growth-oom-${_wb_mode})
+endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-c-entry-on
+     linux-native-c-entry-numeric-both-off linux-native-c-entry-oom-on linux-native-c-entry-oom-off)
+foreach(
+    _wb_comp
+    NATIVE_NUMERIC_INVOKE
+    NUMERIC_TRAMPOLINE
+    NATIVE_SLICE
+    NATIVE_FRAME_ARENA
+    NATIVE_FRAME_REUSE
+    NATIVE_FRAME_LIFETIME
+    NATIVE_CALL_LINK
+    NATIVE_VM_BRIDGE
+    NATIVE_NUMBER_FRAME
+    C_INVOKE
+    SHARED_ENTRY
+    REGISTER_INTERP
+    INTERP_FRAME
+    DIRECT_HOST_CALL)
+    string(TOLOWER "${_wb_comp}" _wb_lbl)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-c-entry-${_wb_lbl}-off-0
+         linux-native-c-entry-${_wb_lbl}-off-1)
+endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-js-call-on)
+foreach(
+    _wb_comp
+    FRAME_JS_OWNED_MISSING
+    FRAME_JS_CAPTURED
+    FRAME_CAPTURED_READONLY
+    FRAME_SET_NAME
+    C_INVOKE
+    SHARED_ENTRY
+    REGISTER_INTERP
+    INTERP_FRAME)
+    string(TOLOWER "${_wb_comp}" _wb_lbl)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-js-call-${_wb_lbl}-off-0
+         linux-native-js-call-${_wb_lbl}-off-1)
+endforeach()
+foreach(_wb_mode on owned-off captured-off proof-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-js-call-oom-${_wb_mode})
+endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-host-on)
+foreach(
+    _wb_comp
+    FRAME_CALL_FORWARD
+    FRAME_CALL_FORWARD_LEAF
+    FRAME_CALL_FORWARD_NATIVE
+    FRAME_CALL_FORWARD_OWNED
+    FRAME_CALL_FORWARD_BORROW
+    FRAME_CALL_FORWARD_BORROW_MISSING
+    FRAME_CALL_PREPARE
+    FRAME_CALL_PREPARE_OWNED
+    FRAME_CAPTURED_READONLY
+    REGISTER_INTERP
+    INTERP_FRAME)
+    string(TOLOWER "${_wb_comp}" _wb_lbl)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-host-${_wb_lbl}-off-0
+         linux-native-call-forward-host-${_wb_lbl}-off-1)
+endforeach()
+foreach(
+    _wb_mode
+    on
+    forward-off
+    native-off
+    owned-off
+    borrow-off
+    prepare-off
+    prepared-owned-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-oom-${_wb_mode})
+endforeach()
+foreach(_wb_mode on forward-off native-off frame-off)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-quota-${_wb_mode})
+endforeach()
+foreach(_wb_test IN LISTS _qjs_linux_interp_whitebox_tests)
+    if(TEST ${_wb_test})
+        set_property(
+            TEST ${_wb_test}
+            APPEND
+            PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
+        set_property(
+            TEST ${_wb_test}
+            APPEND
+            PROPERTY LABELS "interpreter-whitebox")
+    endif()
+endforeach()
+
+if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
+    foreach(_tjit_thr 16 1)
+        set(_lpfx "tjit-t${_tjit_thr}-linux")
+        set(_lenv
+            "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=${_tjit_thr};QJS_EXPERIMENT_ALLOCATOR=256"
+        )
+        add_test(NAME ${_lpfx}-null-proto COMMAND linux-null-proto)
+        set_tests_properties(
+            ${_lpfx}-null-proto
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_NULL_PROTO_PUBLIC_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-core-array COMMAND linux-core-array)
+        set_tests_properties(
+            ${_lpfx}-core-array
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_CORE_ARRAY_PUBLIC_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-global-bindings-api COMMAND linux-global-bindings-api)
+        set_tests_properties(
+            ${_lpfx}-global-bindings-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_GLOBAL_BINDINGS_PUBLIC_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-numeric-api COMMAND linux-numeric-api)
+        set_tests_properties(
+            ${_lpfx}-numeric-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_NUMERIC_PUBLIC_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-comparison-api COMMAND linux-comparison-api)
+        set_tests_properties(
+            ${_lpfx}-comparison-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_COMPARISON_API_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-regexp-api COMMAND linux-regexp-api)
+        set_tests_properties(
+            ${_lpfx}-regexp-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_REGEXP_API_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        if(TARGET linux-property-api)
+            add_test(NAME ${_lpfx}-property-api COMMAND linux-property-api)
+            set_tests_properties(
+                ${_lpfx}-property-api
+                PROPERTIES ENVIRONMENT
+                           "${_lenv}"
+                           PASS_REGULAR_EXPRESSION
+                           "LINUX_PROPERTY_API_OK"
+                           LABELS
+                           "baseline-jit"
+                           TIMEOUT
+                           240)
+        endif()
+        add_test(NAME ${_lpfx}-publication-api COMMAND linux-publication-api)
+        set_tests_properties(
+            ${_lpfx}-publication-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_PUBLICATION_API_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-construct-api COMMAND linux-construct-api)
+        set_tests_properties(
+            ${_lpfx}-construct-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_CONSTRUCT_API_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-arguments-api COMMAND linux-arguments-api)
+        set_tests_properties(
+            ${_lpfx}-arguments-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_ARGUMENTS_API_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-iterators-api COMMAND linux-iterators-api)
+        set_tests_properties(
+            ${_lpfx}-iterators-api
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_ITERATORS_API_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(
+            NAME ${_lpfx}-virtual-arguments
+            COMMAND linux-virtual-arguments
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_virtual_arguments.js"
+        )
+        set_tests_properties(
+            ${_lpfx}-virtual-arguments
+            PROPERTIES ENVIRONMENT
+                       "${_lenv};QJS_OBSERVE_FRAME_ARGUMENTS=1"
+                       PASS_REGULAR_EXPRESSION
+                       "VIRTUAL_ARGUMENTS_HOST_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-virtual-arguments-oom COMMAND linux-virtual-arguments oom)
+        set_tests_properties(
+            ${_lpfx}-virtual-arguments-oom
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "VIRTUAL_ARGUMENTS_OOM_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-c-invoke COMMAND linux-c-invoke)
+        set_tests_properties(
+            ${_lpfx}-c-invoke
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "LINUX_C_INVOKE_ABI_OK"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       240)
+        add_test(NAME ${_lpfx}-dense-pop-leaf COMMAND linux-dense-pop-leaf)
+        set_tests_properties(
+            ${_lpfx}-dense-pop-leaf
+            PROPERTIES ENVIRONMENT
+                       "${_lenv}"
+                       PASS_REGULAR_EXPRESSION
+                       "DENSE_POP_LEAF_PASS"
+                       LABELS
+                       "baseline-jit"
+                       TIMEOUT
+                       300)
+    endforeach()
+endif()
+
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
     add_test(
         NAME linux-x86-elf-tools

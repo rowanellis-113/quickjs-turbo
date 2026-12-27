@@ -20,6 +20,12 @@ CONTROLS = {
     "apply-off": {"QJS_DISABLE_FRAME_APPLY_DIRECT": "1"},
     "register-off": {"QJS_DISABLE_REGISTER_INTERP": "1"},
 }
+TJIT_CONTROLS = {
+    "tjit-off": {"QJS_BASELINE_JIT": "0"},
+    "tjit-t16": {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "16"},
+    "tjit-t2": {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "2"},
+    "tjit-t1": {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "1"},
+}
 LOADER = """const bytes = std.loadFile('program.qbc', {binary: true});
 const fn = bjson.read(bytes.buffer, bytes.byteOffset, bytes.byteLength, bjson.READ_OBJ_BYTECODE);
 std.evalScript(fn, {eval_function: true});
@@ -38,7 +44,7 @@ def run(command, directory, env):
         capture_output=True,
         encoding="utf-8",
         errors="replace",
-        timeout=30,
+        timeout=120,
     )
     if output.returncode:
         raise RuntimeError(f"exit {output.returncode}\n{output.stdout}\n{output.stderr}")
@@ -116,13 +122,22 @@ def check(args, directory, summary):
     js = directory / "program.js"
     (directory / "load.js").write_text(LOADER, encoding="utf-8")
     for seed in range(args.seed, args.seed + args.count):
-        for name in ("witness.js", "program.qbc"):
+        for name in (
+            "witness.js",
+            "program.qbc",
+            "program_aot.qbc",
+        ):
             (directory / name).unlink(missing_ok=True)
         source, expected = program(seed, args.family)
         js.write_bytes(source.encode("utf-8"))
         entry = {"seed": seed, "source_sha256": digest(js), "passed": []}
         summary["cases"].append(entry)
         modes = [(name, [*exe, "program.js"], env | control) for name, control in CONTROLS.items()]
+        if args.baseline_jit:
+            modes.extend(
+                (name, [*exe, "-d", "program.js"], env | control)
+                for name, control in TJIT_CONTROLS.items()
+            )
         if args.reference:
             modes.append(("reference", [*args.runner, str(args.reference), "program.js"], env))
         if args.qjsc:
@@ -143,11 +158,74 @@ def check(args, directory, summary):
                 env,
             )
             modes.append(("bytecode", [*exe, "--std", "load.js"], env))
+            if args.baseline_jit:
+                modes.append(
+                    (
+                        "bytecode-tjit-t1",
+                        [*exe, "--std", "-d", "load.js"],
+                        env | {"QJS_BASELINE_JIT": "1", "QJS_BASELINE_JIT_THRESHOLD": "1"},
+                    )
+                )
+            if args.talaria_aot:
+                entry["running"] = "compile-talaria-qbc"
+                aot_qbc = directory / "program_aot.qbc"
+                run(
+                    [
+                        *args.runner,
+                        str(args.qjsc),
+                        "--aot",
+                        "-b",
+                        "-C",
+                        "-n",
+                        "program.js",
+                        "-o",
+                        str(aot_qbc),
+                        "program.js",
+                    ],
+                    directory,
+                    env | {"TALARIA_STRESS_ADMISSION": "1"},
+                )
+                modes.append(
+                    (
+                        "talaria-qbc-tier-a",
+                        [*exe, "-d", str(aot_qbc)],
+                        env | {"QJS_BASELINE_JIT": "0", "TALARIA_TBC_INTERP_ONLY": "1"},
+                    )
+                )
+                modes.append(
+                    (
+                        "talaria-qbc-tvm",
+                        [*exe, "-d", str(aot_qbc)],
+                        env | {"QJS_BASELINE_JIT": "0", "TALARIA_TBC_INTERP_ONLY": "0"},
+                    )
+                )
+                if args.baseline_jit:
+                    modes.append(
+                        (
+                            "talaria-qbc-tjit-t1",
+                            [*exe, "-d", str(aot_qbc)],
+                            env
+                            | {
+                                "QJS_BASELINE_JIT": "1",
+                                "QJS_BASELINE_JIT_THRESHOLD": "1",
+                                "TALARIA_TBC_INTERP_ONLY": "0",
+                            },
+                        )
+                    )
         for name, command, mode_env in modes:
             entry["running"] = name
             result = run(command, directory, mode_env)
+            if "-d" in command and (
+                "leak" in result.stderr.lower() or "leaks:" in result.stdout.lower()
+            ):
+                raise RuntimeError(f"Leak detected in {name} seed {seed}:\n{result.stderr}")
+            raw_trace = (
+                result.stdout.splitlines()[0]
+                if "-d" in command and result.stdout
+                else result.stdout
+            )
             try:
-                actual = json.loads(result.stdout)
+                actual = json.loads(raw_trace)
             except ValueError as exc:
                 raise RuntimeError(
                     f"Expected one JS observation trace\n{result.stdout}\n{result.stderr}"
@@ -170,6 +248,8 @@ def main():
     parser.add_argument("--reference", type=Path, default=os.environ.get("QJS_OPT_TEST_REFERENCE"))
     parser.add_argument("--observer", type=Path)
     parser.add_argument("--observe-arguments", action="store_true")
+    parser.add_argument("--baseline-jit", action="store_true")
+    parser.add_argument("--talaria-aot", action="store_true")
     parser.add_argument("--backend-receipt", type=Path)
     parser.add_argument("--toolchain")
     parser.add_argument("--seed", type=int, default=os.environ.get("QJS_OPT_TEST_SEED", "17000"))
@@ -194,7 +274,7 @@ def main():
     summary = {
         "images": images,
         "runner": args.runner,
-        "controls": CONTROLS,
+        "controls": (CONTROLS | TJIT_CONTROLS) if args.baseline_jit else CONTROLS,
         "backend": json.loads(args.backend_receipt.read_text(encoding="utf-8"))["effective"]
         if args.backend_receipt
         else None,

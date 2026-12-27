@@ -488,9 +488,16 @@ def main():
     if actual.stderr or "TEXTREL" in actual.stdout:
         raise ValueError("Unexpected ELF diagnostic/text relocation")
     (build / "native-elf.txt").write_text(actual.stdout)
+    backports_path = build / "generated/backports/BACKPORTS.json"
+    baseline_jit_enabled = (
+        bool(json.loads(backports_path.read_text(encoding="utf-8")).get("baseline_jit"))
+        if backports_path.is_file()
+        else False
+    )
     record = dict(
         status="built-normal-CMake-native-development-backend",
         register_vm=True,
+        baseline_jit=baseline_jit_enabled,
         internal_quota=True,
         internal_entry_routed=True,
         source=str(source),

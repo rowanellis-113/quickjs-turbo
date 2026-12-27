@@ -502,10 +502,6 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
         *psize = 0;
     if (!ctx)
         return NULL;
-    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
-        JS_ThrowTypeError(ctx, "QBC modules require the turbo core overlay");
-        return NULL;
-    }
     return JS_WriteObject(ctx, psize, obj,
                           JS_WRITE_OBJ_BYTECODE |
                               (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG |

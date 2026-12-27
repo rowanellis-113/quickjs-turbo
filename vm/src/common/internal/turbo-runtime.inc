@@ -12,6 +12,40 @@
     (((unsigned char *)(rt_)) + offsetof(JSRuntime, current_stack_frame) - 1)
 #endif
 
+#if defined(QJS_TJIT_ARCH_OK)
+TJIT_HIDDEN int lre_rjit_rt_allowed(void *opaque)
+{
+    if (likely(opaque != NULL)) {
+        JSRuntime *rt = ((JSContext *)opaque)->rt;
+        if (likely(rt != NULL)) {
+            unsigned char state = *QJS_TURBO_FRAME_STATE_PTR(rt);
+            if (unlikely(state == 2))
+                return 0;
+            if (unlikely(state != 1)) {
+                int dis = qjs_internal_interp_frame_disabled() ||
+                          getenv("QJS_DISABLE_MIN_CALL_FRAME") != NULL;
+                *QJS_TURBO_FRAME_STATE_PTR(rt) = dis ? 2 : 1;
+                if (dis)
+                    return 0;
+            }
+            TJitRuntime *jrt = rt->tjit_rt;
+            if (likely(jrt != NULL)) {
+                extern uint64_t lre_rjit_tls_id(void);
+                uint64_t tid = lre_rjit_tls_id();
+                if (unlikely(tid != 0ULL && jrt->rjit_owner_tls_id != tid)) {
+                    if (jrt->rjit_owner_tls_id == 0ULL)
+                        jrt->rjit_owner_tls_id = tid;
+                    else
+                        jrt->rjit_migrated = 1u;
+                }
+            }
+            return 1;
+        }
+    }
+    return qjs_internal_interp_frame_disabled() ? 0 : 1;
+}
+#endif
+
 static int qjs_turbo_valid_tristate_rt(int32_t v)
 {
     return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
@@ -94,6 +128,10 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
 #else
         *QJS_TURBO_FRAME_STATE_PTR(rt) = 2;
 #endif
+#if defined(QJS_TJIT_ARCH_OK)
+        if (rt->tjit_rt)
+            rt->tjit_rt->enabled = 0;
+#endif
     } else if (opts->frame_backend == QJS_TURBO_ON) {
         unsigned char desired_state = (QJS_TURBO_EFFECTIVE_BACKEND_ID != 0) ? 1 : 0;
 #ifdef QJS_DEBUGGER
@@ -103,6 +141,14 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
 #else
         *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
+#endif
+#if defined(QJS_TJIT_ARCH_OK)
+        if (desired_state == 1 && !tjit_env_explicitly_disabled()) {
+            if (rt->tjit_rt)
+                rt->tjit_rt->enabled = 1;
+            else
+                tjit_ensure_runtime(rt);
+        }
 #endif
     }
 
@@ -131,6 +177,14 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_OFF) {
         rt->fast_pool_ok = 0;
         qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+        js_hybrid_flush_med_pools(rt);
+        tjit_flush_pools(rt);
+        js_arena_flush_empty(rt);
+#endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+        js_arena_backing_purge(rt);
+#endif
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
         int def_fp = qjs_turbo_default_fast_value_pools();
         int want_on = rt->default_libc_alloc ? (def_fp != QJS_TURBO_OFF) : (def_fp == QJS_TURBO_ON);
@@ -140,6 +194,14 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         } else {
             rt->fast_pool_ok = 0;
             qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+            js_hybrid_flush_med_pools(rt);
+            tjit_flush_pools(rt);
+            js_arena_flush_empty(rt);
+#endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+            js_arena_backing_purge(rt);
+#endif
         }
     }
 
@@ -157,13 +219,27 @@ static void qjs_drain_idle_fast_pools(JSRuntime *rt)
         return;
 #endif
     qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+    js_hybrid_flush_med_pools(rt);
+    tjit_flush_pools(rt);
+    js_arena_flush_empty(rt);
+#endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+    js_arena_backing_purge(rt);
+#endif
 }
 
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
 {
     size_t freed = 0;
 #ifdef QJS_PROPERTY_IC
+#if defined(QJS_TJIT_ARCH_OK)
+    void *tjit_saved_ic = tjit_pre_property_ic_purge(rt);
+#endif
     freed = js_property_ic_purge(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+    tjit_post_property_ic_purge(rt, tjit_saved_ic);
+#endif
     if (rt && !rt->current_stack_frame) {
         /* js_property_ic_purge() only calls js_property_ic_free_mega() when
          * property_ic_mega_cache is allocated; reclaim lazy fast_cache_slots[]
@@ -178,6 +254,15 @@ JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)
         }
         if (has_fast_cache)
             js_property_ic_free_mega(rt);
+#ifdef QJS_HAS_DYN_TRANS_SHAPE_CACHE
+        qjs_clear_dyn_trans_shapes(rt);
+#endif
+#if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+        {
+            extern void qjs_wjit_purge_idle_runtime(JSRuntime * rt);
+            qjs_wjit_purge_idle_runtime(rt);
+        }
+#endif
     } else {
         js_len_cache_clear(rt);
     }

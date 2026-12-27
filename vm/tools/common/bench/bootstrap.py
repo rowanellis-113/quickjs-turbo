@@ -3,10 +3,11 @@
 
 Works identically on bare-metal Linux, macOS, Windows, and inside the prebuilt Docker
 container / Dev Container:
-  - Native (``--mode native``): builds matched Release binaries from the current checkout
-    for ``QuickJS-Turbo``, ``PORTABLE``, and stock pinned ``QuickJS-NG 0.17.0``
-    (``-DQJS_ENABLE_TURBO=OFF``) with zero external downloads; optionally includes
-    ``Bellard QuickJS 2026-06-04`` (prebuilt in Docker or via ``--fetch-bellard``).
+  - Native (``--mode native``): builds matched Release binaries for the 5-way comparison:
+    ``QuickJS-Turbo TJIT`` (``turbo-tjit``), ``QuickJS-Turbo TVM`` (``turbo-tvm``, zero JIT),
+    ``QuickJS-Turbo PORTABLE`` (``portable``), ``Bellard QuickJS`` latest (``bellard``,
+    pinned ``2026-06-04`` archive or ``--bellard-ref master``), and ``QuickJS-NG`` latest
+    (``ng``, pinned ``v0.19.0`` release or ``--ng-ref master``).
   - WebAssembly WASI (``--mode wasm``): uses installed ``$WASI_SDK`` / ``$WASMTIME`` or
     automatically downloads & caches matching OS/arch releases into ``<cache>/toolchains/``,
     then builds matched WASI peer binaries via ``vm/tools/wasm/build_wasi_peers.py``.
@@ -36,19 +37,24 @@ import urllib.request
 import zipfile
 import zlib
 
-ALL_PEERS = ("turbo", "portable", "bellard", "ng")
+ALL_PEERS = ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng")
+PEER_ALIASES: dict[str, str] = {
+    "turbo": "turbo-tjit",
+    "tjit": "turbo-tjit",
+    "tvm": "turbo-tvm",
+}
 ALL_SUITES = ("v8", "micro56", "nsh_jscall", "jetstream", "npm100", "all")
 SUITE_SUPPORTED_PEERS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("v8", "native"): ("turbo", "portable", "bellard", "ng"),
-    ("v8", "wasm"): ("turbo", "portable", "bellard", "ng"),
-    ("jetstream", "native"): ("turbo", "portable", "ng"),
-    ("jetstream", "wasm"): ("turbo", "portable", "bellard", "ng"),
-    ("micro56", "native"): ("turbo", "portable", "ng"),
-    ("micro56", "wasm"): ("turbo", "portable", "ng"),
-    ("nsh_jscall", "native"): ("turbo", "portable", "ng"),
-    ("nsh_jscall", "wasm"): ("turbo", "portable", "ng"),
-    ("npm100", "native"): ("turbo", "portable", "bellard", "ng"),
-    ("npm100", "wasm"): ("turbo", "portable", "bellard", "ng"),
+    ("v8", "native"): ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng"),
+    ("v8", "wasm"): ("turbo-tjit", "portable", "bellard", "ng"),
+    ("jetstream", "native"): ("turbo-tjit", "turbo-tvm", "portable", "ng"),
+    ("jetstream", "wasm"): ("turbo-tjit", "portable", "bellard", "ng"),
+    ("micro56", "native"): ("turbo-tjit", "turbo-tvm", "portable", "ng"),
+    ("micro56", "wasm"): ("turbo-tjit", "portable", "ng"),
+    ("nsh_jscall", "native"): ("turbo-tjit", "turbo-tvm", "portable", "ng"),
+    ("nsh_jscall", "wasm"): ("turbo-tjit", "portable", "ng"),
+    ("npm100", "native"): ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng"),
+    ("npm100", "wasm"): ("turbo-tjit", "portable", "bellard", "ng"),
 }
 BUILD_ENV_VARS = (
     "CC",
@@ -71,7 +77,12 @@ DEFAULT_PREBAKED_JETSTREAM = Path("/opt/qjs-bench/JetStream")
 WASI_SDK_MAJOR = "34"
 WASI_SDK_VERSION = "34.0"
 WASMTIME_VERSION = "48.0.11"
+NG_VERSION = "0.19.0"
+NG_REPO = "https://github.com/quickjs-ng/quickjs.git"
+NG_URL = f"https://github.com/quickjs-ng/quickjs/archive/refs/tags/v{NG_VERSION}.tar.gz"
+NG_SHA256 = "99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf"
 BELLARD_VERSION = "2026-06-04"
+BELLARD_REPO = "https://github.com/bellard/quickjs.git"
 BELLARD_URL = f"https://bellard.org/quickjs/quickjs-{BELLARD_VERSION}.tar.xz"
 BELLARD_SHA256 = "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a"
 
@@ -288,18 +299,76 @@ def ensure_wasmtime(explicit: str | None, cache_dir: Path, allow_download: bool)
     return str(exe.resolve())
 
 
-def ensure_bellard_src(
-    explicit: Path | None, cache_dir: Path, fetch_bellard: bool, allow_download: bool
+def _clone_or_update_git_ref(
+    repo_url: str, ref: str, dest: Path, marker_rel: str, allow_download: bool
+) -> Path:
+    marker = dest / marker_rel
+    if not allow_download:
+        if marker.is_file():
+            return dest
+        raise SystemExit(
+            f"Git ref {ref!r} from {repo_url} is not cached at {dest} and --no-download is set"
+        )
+    if (dest / ".git").is_dir():
+        _run(["git", "-C", str(dest), "fetch", "--depth", "1", "origin", ref])
+        _run(["git", "-C", str(dest), "checkout", "--detach", "FETCH_HEAD"])
+    else:
+        if dest.exists():
+            shutil.rmtree(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _run(["git", "init", "-q", str(dest)])
+        _run(["git", "-C", str(dest), "remote", "add", "origin", repo_url])
+        _run(["git", "-C", str(dest), "fetch", "--depth", "1", "origin", ref])
+        _run(["git", "-C", str(dest), "checkout", "--detach", "FETCH_HEAD"])
+    if not marker.is_file():
+        raise RuntimeError(f"Checked out {repo_url}@{ref} into {dest}, but {marker} is missing")
+    return dest
+
+
+def ensure_ng_src(
+    explicit: Path | None,
+    cache_dir: Path,
+    ng_ref: str | None,
+    allow_download: bool,
 ) -> Path | None:
     if explicit and explicit.is_dir():
         return explicit.resolve()
+    if ng_ref:
+        safe_ref = re.sub(r"[^A-Za-z0-9._-]+", "_", ng_ref)
+        dest = cache_dir / "toolchains" / f"quickjs-ng-git-{safe_ref}"
+        return _clone_or_update_git_ref(NG_REPO, ng_ref, dest, "quickjs.c", allow_download)
+    env_src = os.environ.get("NG_SRC")
+    if env_src and Path(env_src).is_dir():
+        return Path(env_src).resolve()
+    dest = cache_dir / "toolchains" / f"quickjs-ng-v{NG_VERSION}"
+    if (dest / "quickjs.c").is_file():
+        return dest
+    if not allow_download:
+        return None
+    return _download_and_extract(NG_URL, "tar.gz", dest, "quickjs.c", NG_SHA256)
+
+
+def ensure_bellard_src(
+    explicit: Path | None,
+    cache_dir: Path,
+    bellard_ref: str | None,
+    allow_download: bool,
+) -> Path | None:
+    if explicit and explicit.is_dir():
+        return explicit.resolve()
+    if bellard_ref:
+        safe_ref = re.sub(r"[^A-Za-z0-9._-]+", "_", bellard_ref)
+        dest = cache_dir / "toolchains" / f"bellard-quickjs-git-{safe_ref}"
+        return _clone_or_update_git_ref(
+            BELLARD_REPO, bellard_ref, dest, "quickjs.c", allow_download
+        )
     env_src = os.environ.get("BELLARD_SRC")
     if env_src and Path(env_src).is_dir():
         return Path(env_src).resolve()
     dest = cache_dir / "toolchains" / f"bellard-quickjs-{BELLARD_VERSION}"
     if (dest / "quickjs.c").is_file():
         return dest
-    if not (fetch_bellard and allow_download):
+    if not allow_download:
         return None
     return _download_and_extract(BELLARD_URL, "tar.xz", dest, "quickjs.c", BELLARD_SHA256)
 
@@ -532,8 +601,15 @@ def _run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = N
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
 
 
-def parse_csv_choices(raw: str, allowed: tuple[str, ...], flag: str) -> list[str]:
+def parse_csv_choices(
+    raw: str,
+    allowed: tuple[str, ...],
+    flag: str,
+    aliases: dict[str, str] | None = None,
+) -> list[str]:
     items = [s.strip() for s in raw.split(",") if s.strip()]
+    if aliases:
+        items = [aliases.get(x, x) for x in items]
     if not items:
         raise SystemExit(f"{flag} requires at least one value from: {', '.join(allowed)}")
     if "all" in items and "all" in allowed:
@@ -746,6 +822,9 @@ def _build_cmake_native(
     out_bin: Path,
     jobs: int,
     rebuild: bool,
+    *,
+    expect_native_backend: bool = False,
+    expect_baseline_jit: bool | None = None,
 ) -> Path:
     host_os, _ = _host_os_arch()
     env = os.environ.copy()
@@ -762,6 +841,8 @@ def _build_cmake_native(
         "target": target,
         "extra_args": list(extra_args),
         "use_ninja": use_ninja,
+        "expect_native_backend": expect_native_backend,
+        "expect_baseline_jit": expect_baseline_jit,
         "env_fp": build_env_fingerprint(env),
     }
     want_key = hashlib.sha256(
@@ -773,13 +854,38 @@ def _build_cmake_native(
     if build_dir.exists() and (rebuild or not _stamp_matches(out_bin, want_key)):
         shutil.rmtree(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    cfg_cmd = ["cmake", "-S", str(src_dir), "-B", str(build_dir)]
+    cfg_cmd = [
+        "cmake",
+        "-S",
+        str(src_dir),
+        "-B",
+        str(build_dir),
+        f"-DPython3_EXECUTABLE={sys.executable}",
+    ]
     if use_ninja:
         cfg_cmd += ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
     elif host_os != "windows":
         cfg_cmd += ["-DCMAKE_BUILD_TYPE=Release"]
     cfg_cmd += ["-DQJS_BUILD_CLI=ON", *extra_args]
     _run(cfg_cmd, env=env)
+
+    if expect_native_backend:
+        backend_json = build_dir / "interpreter-backend.json"
+        if backend_json.is_file():
+            binfo = json.loads(backend_json.read_text(encoding="utf-8"))
+            if binfo.get("effective") == "PORTABLE":
+                raise RuntimeError(
+                    f"Native Turbo peer build unexpectedly fell back to PORTABLE "
+                    f"(reason: {binfo.get('fallback_reason')!r}; ensure Ninja is installed)"
+                )
+    if expect_baseline_jit is not None:
+        bp_json = build_dir / "generated/backports/BACKPORTS.json"
+        if bp_json.is_file():
+            bp_info = json.loads(bp_json.read_text(encoding="utf-8"))
+            if bool(bp_info.get("baseline_jit")) != expect_baseline_jit:
+                raise RuntimeError(
+                    f"Expected baseline_jit={expect_baseline_jit} in {bp_json}, got {bp_info}"
+                )
 
     bld_cmd = ["cmake", "--build", str(build_dir), "--parallel", str(jobs), "--target", target]
     if not use_ninja and host_os == "windows":
@@ -806,30 +912,53 @@ def build_native_peers(
     rebuild: bool,
     bellard_bin: Path | None,
     bellard_src: Path | None,
+    ng_bin: Path | None = None,
+    ng_src: Path | None = None,
+    force_ng_src_build: bool = False,
+    force_bellard_src_build: bool = False,
 ) -> dict[str, Path]:
-    """Build or reuse matched Release native peer binaries."""
+    """Build or reuse matched Release native peer binaries for the 5-way comparison."""
     host_os, _ = _host_os_arch()
     ext = ".exe" if host_os == "windows" else ""
     root = cache_dir / "builds" / build_key / "native"
     bin_dir = root / "bin"
     built: dict[str, Path] = {}
 
-    if "turbo" in peers:
-        built["turbo"] = _build_cmake_native(
+    if "turbo-tjit" in peers:
+        built["turbo-tjit"] = _build_cmake_native(
             repo / "vm",
-            root / "turbo",
-            ["-DQJS_FRAME_BACKEND=AUTO", "-DQJS_FRAME_BUILD_TESTS=OFF"],
+            root / "turbo-tjit",
+            ["-DQJS_FRAME_BACKEND=AUTO", "-DQJS_BASELINE_JIT=ON", "-DQJS_FRAME_BUILD_TESTS=OFF"],
             "qjs_exe",
-            bin_dir / f"qjs-turbo{ext}",
+            bin_dir / f"qjs-turbo-tjit{ext}",
             jobs,
             rebuild,
+            expect_native_backend=True,
+            expect_baseline_jit=True,
+        )
+
+    if "turbo-tvm" in peers:
+        built["turbo-tvm"] = _build_cmake_native(
+            repo / "vm",
+            root / "turbo-tvm",
+            ["-DQJS_FRAME_BACKEND=AUTO", "-DQJS_BASELINE_JIT=OFF", "-DQJS_FRAME_BUILD_TESTS=OFF"],
+            "qjs_exe",
+            bin_dir / f"qjs-turbo-tvm{ext}",
+            jobs,
+            rebuild,
+            expect_native_backend=True,
+            expect_baseline_jit=False,
         )
 
     if "portable" in peers:
         built["portable"] = _build_cmake_native(
             repo / "vm",
             root / "portable",
-            ["-DQJS_FRAME_BACKEND=PORTABLE", "-DQJS_FRAME_BUILD_TESTS=OFF"],
+            [
+                "-DQJS_FRAME_BACKEND=PORTABLE",
+                "-DQJS_BASELINE_JIT=OFF",
+                "-DQJS_FRAME_BUILD_TESTS=OFF",
+            ],
             "qjs_exe",
             bin_dir / f"qjs-portable{ext}",
             jobs,
@@ -837,18 +966,40 @@ def build_native_peers(
         )
 
     if "ng" in peers:
-        built["ng"] = _build_cmake_native(
-            repo,
-            root / "ng",
-            ["-DQJS_ENABLE_TURBO=OFF", "-DQJS_BUILD_EXAMPLES=OFF"],
-            "qjs_exe",
-            bin_dir / f"qjs-ng{ext}",
-            jobs,
-            rebuild,
-        )
+        if not force_ng_src_build and ng_bin and ng_bin.is_file():
+            built["ng"] = ng_bin
+        elif ng_src and ng_src.is_dir():
+            extra_ng = ["-DQJS_BUILD_EXAMPLES=OFF"]
+            if (ng_src / "vm/CMakeLists.txt").is_file() and (ng_src / "quickjs.c").is_file():
+                extra_ng.append("-DQJS_ENABLE_TURBO=OFF")
+            built["ng"] = _build_cmake_native(
+                ng_src,
+                root / "ng",
+                extra_ng,
+                "qjs_exe",
+                bin_dir / f"qjs-ng{ext}",
+                jobs,
+                rebuild,
+            )
+        else:
+            print(
+                "[native] QuickJS-NG latest source unavailable (--no-download); "
+                "falling back to in-tree stock QuickJS-NG (-DQJS_ENABLE_TURBO=OFF)",
+                file=sys.stderr,
+                flush=True,
+            )
+            built["ng"] = _build_cmake_native(
+                repo,
+                root / "ng",
+                ["-DQJS_ENABLE_TURBO=OFF", "-DQJS_BUILD_EXAMPLES=OFF"],
+                "qjs_exe",
+                bin_dir / f"qjs-ng{ext}",
+                jobs,
+                rebuild,
+            )
 
     if "bellard" in peers:
-        if bellard_bin and bellard_bin.is_file():
+        if not force_bellard_src_build and bellard_bin and bellard_bin.is_file():
             built["bellard"] = bellard_bin
         elif bellard_src and bellard_src.is_dir() and host_os != "windows":
             dst = bin_dir / "qjs-bellard"
@@ -887,7 +1038,7 @@ def build_native_peers(
             built["bellard"] = dst
         else:
             print(
-                "[native] Skipping 'bellard' peer (pass --fetch-bellard or --bellard-src to include it)",
+                "[native] Skipping 'bellard' peer (Bellard source unavailable or unsupported on Windows MSVC)",
                 file=sys.stderr,
                 flush=True,
             )
@@ -904,14 +1055,18 @@ def build_wasi_peers(
     bellard_src: Path | None,
     jobs: int,
     rebuild: bool,
+    ng_src: Path | None = None,
 ) -> dict[str, Path]:
     """Build or reuse matched WASI peer binaries via vm/tools/wasm/build_wasi_peers.py."""
     root = cache_dir / "builds" / build_key / "wasi"
     out_dir = root / "bin"
-    wanted = [p for p in peers if p != "bellard" or (bellard_src and bellard_src.is_dir())]
+    # On Wasm32, WJIT is enabled by default for both WASM32_TURBO (TVM) and PORTABLE;
+    # keep the 4-way WASI cohort: turbo-tjit (TVM+WJIT), portable (PORTABLE+WJIT), bellard, ng.
+    wasi_eligible = [p for p in peers if p != "turbo-tvm"]
+    wanted = [p for p in wasi_eligible if p != "bellard" or (bellard_src and bellard_src.is_dir())]
     if "bellard" in peers and "bellard" not in wanted:
         print(
-            "[wasi] Skipping 'bellard' peer (pass --fetch-bellard or --bellard-src to include it)",
+            "[wasi] Skipping 'bellard' peer (pass --bellard-src or allow download to include it)",
             file=sys.stderr,
             flush=True,
         )
@@ -926,6 +1081,7 @@ def build_wasi_peers(
                     "peer": p,
                     "wasi_sdk": str(wasi_sdk.resolve()),
                     "builder_sha": wasi_builder_sha,
+                    "ng_src": str(ng_src.resolve()) if (p == "ng" and ng_src) else "",
                     "bellard_src": str(bellard_src.resolve())
                     if (p == "bellard" and bellard_src)
                     else "",
@@ -960,6 +1116,8 @@ def build_wasi_peers(
         "--jobs",
         str(jobs),
     ]
+    if ng_src and ng_src.is_dir() and "ng" in stale:
+        cmd += ["--ng-src", str(ng_src)]
     if bellard_src and bellard_src.is_dir() and "bellard" in stale:
         cmd += ["--bellard-src", str(bellard_src)]
     _run(cmd, cwd=repo)
@@ -991,6 +1149,7 @@ def build_nsh_jscall_native_peers(
     peers: list[str],
     jobs: int,
     rebuild: bool,
+    ng_src: Path | None = None,
 ) -> dict[str, Path]:
     """Compile nsh_root_jscall_microbench.c against each built native peer's libqjs."""
     host_os, _ = _host_os_arch()
@@ -1010,7 +1169,26 @@ def build_nsh_jscall_native_peers(
     built: dict[str, Path] = {}
 
     for peer in peers:
-        peer_lib = _find_peer_static_lib(root / peer)
+        try:
+            peer_lib = _find_peer_static_lib(root / peer)
+        except FileNotFoundError:
+            if peer == "ng":
+                src = ng_src if (ng_src and ng_src.is_dir()) else repo
+                extra_ng = ["-DQJS_BUILD_EXAMPLES=OFF"]
+                if (src / "vm/CMakeLists.txt").is_file() and (src / "quickjs.c").is_file():
+                    extra_ng.append("-DQJS_ENABLE_TURBO=OFF")
+                _build_cmake_native(
+                    src,
+                    root / "ng",
+                    extra_ng,
+                    "qjs_exe",
+                    bin_dir / f"qjs-ng{ext}",
+                    jobs,
+                    rebuild,
+                )
+                peer_lib = _find_peer_static_lib(root / "ng")
+            else:
+                raise
         lib_sha = _sha256_file(peer_lib)
         out_bin = bin_dir / f"nsh-jscall-{peer}{ext}"
         want_key = hashlib.sha256(
@@ -1301,8 +1479,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--peers",
-        default="turbo,portable,bellard,ng",
-        help="Comma list of peers: turbo,portable,bellard,ng (default: all four)",
+        default="turbo-tjit,turbo-tvm,portable,bellard,ng",
+        help="Comma list of peers: turbo-tjit,turbo-tvm,portable,bellard,ng (default: all five; alias: turbo=turbo-tjit)",
     )
     ap.add_argument("--runs", type=int, default=3, help="Median run count for micro56 (default: 3)")
     ap.add_argument(
@@ -1333,19 +1511,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="For npm100, run 100/100 differential correctness verification without timing blocks",
     )
     ap.add_argument(
-        "--with-node-jitless",
-        action="store_true",
-        help="Also include Node.js --jitless in timed runs",
-    )
-    ap.add_argument(
         "--fetch-bellard",
         action="store_true",
-        help=f"Automatically download & cache Bellard QuickJS {BELLARD_VERSION} if not pre-installed",
+        help=f"Deprecated no-op: Bellard QuickJS {BELLARD_VERSION} is fetched automatically unless --no-download is set",
+    )
+    ap.add_argument(
+        "--ng-ref",
+        default=None,
+        help=f"Optional git ref (e.g. master) for quickjs-ng/quickjs (default: pinned v{NG_VERSION})",
+    )
+    ap.add_argument(
+        "--bellard-ref",
+        default=None,
+        help=f"Optional git ref (e.g. master) for bellard/quickjs (default: official {BELLARD_VERSION} archive)",
     )
     ap.add_argument(
         "--no-download",
         action="store_true",
-        help="Disable automatic toolchain downloads (WASI SDK / Wasmtime / Bellard)",
+        help="Disable automatic toolchain and upstream engine downloads (WASI SDK / Wasmtime / QuickJS-NG / Bellard)",
     )
     ap.add_argument(
         "--rebuild",
@@ -1392,10 +1575,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional comma-separated JetStream-10 case subset for fast Native runs (e.g. Air,delta-blue)",
     )
     ap.add_argument(
+        "--ng-src",
+        type=Path,
+        default=None,
+        help="Path to QuickJS-NG source tree (default: $NG_SRC or auto-downloaded latest v0.19.0)",
+    )
+    ap.add_argument(
+        "--ng-bin",
+        type=Path,
+        default=Path(os.environ["NG_BIN"]) if os.environ.get("NG_BIN") else None,
+        help="Path to prebuilt native QuickJS-NG binary (default: $NG_BIN)",
+    )
+    ap.add_argument(
         "--bellard-src",
         type=Path,
         default=None,
-        help="Path to Bellard QuickJS source tree (default: $BELLARD_SRC)",
+        help="Path to Bellard QuickJS source tree (default: $BELLARD_SRC or auto-downloaded latest archive)",
     )
     ap.add_argument(
         "--bellard-bin",
@@ -1428,7 +1623,7 @@ def main(argv: list[str] | None = None) -> int:
 
     suites = parse_csv_choices(args.suite, ALL_SUITES, "--suite")
     modes = parse_csv_choices(args.mode, ("native", "wasm", "all"), "--mode")
-    peers = parse_csv_choices(args.peers, ALL_PEERS, "--peers")
+    peers = parse_csv_choices(args.peers, ALL_PEERS, "--peers", aliases=PEER_ALIASES)
     cpu_pin = resolve_cpu_pin(args.cpu)
     allow_download = not args.no_download
 
@@ -1444,9 +1639,18 @@ def main(argv: list[str] | None = None) -> int:
     run_bench = repo / "vm/tools/common/bench/run_bench.py"
     bench_wasm = repo / "vm/tools/wasm/bench_wasm32.py"
     jetstream10 = repo / "vm/tools/common/bench/jetstream10.py"
-    bellard_src = ensure_bellard_src(
-        args.bellard_src, cache_dir, args.fetch_bellard, allow_download
+    ng_src = (
+        ensure_ng_src(args.ng_src, cache_dir, args.ng_ref, allow_download)
+        if "ng" in peers
+        else None
     )
+    bellard_src = (
+        ensure_bellard_src(args.bellard_src, cache_dir, args.bellard_ref, allow_download)
+        if "bellard" in peers
+        else None
+    )
+    force_ng_src_build = bool(args.ng_src or args.ng_ref)
+    force_bellard_src_build = bool(args.bellard_src or args.bellard_ref)
 
     print(
         f"[qjs-bench] repo={repo} suites={suites} modes={modes} peers={peers} cpu={cpu_pin} build_key={build_key}",
@@ -1464,6 +1668,10 @@ def main(argv: list[str] | None = None) -> int:
             effective_rebuild,
             args.bellard_bin,
             bellard_src,
+            ng_bin=args.ng_bin,
+            ng_src=ng_src,
+            force_ng_src_build=force_ng_src_build,
+            force_bellard_src_build=force_bellard_src_build,
         )
 
     wasi_bins: dict[str, Path] = {}
@@ -1481,6 +1689,7 @@ def main(argv: list[str] | None = None) -> int:
             bellard_src,
             args.jobs,
             effective_rebuild,
+            ng_src=ng_src,
         )
 
     host_os, _ = _host_os_arch()
@@ -1507,8 +1716,6 @@ def main(argv: list[str] | None = None) -> int:
         if "native" in modes:
             v8_native_peers = _select_suite_peers("v8", "native", native_bins)
             engine_specs = [f"{name}={native_bins[name]}" for name in v8_native_peers]
-            if args.with_node_jitless and args.node:
-                engine_specs.append(f"node-jitless={args.node} --jitless")
             out_json = out_dir / "v8-native.json"
             cmd = [
                 sys.executable,
@@ -1654,8 +1861,6 @@ def main(argv: list[str] | None = None) -> int:
         if "native" in modes:
             micro_native_peers = _select_suite_peers("micro56", "native", native_bins)
             engine_specs = [f"{name}={native_bins[name]}" for name in micro_native_peers]
-            if args.with_node_jitless and args.node:
-                engine_specs.append(f"node-jitless={args.node} --jitless")
             out_json = out_dir / "micro56-native.json"
             cmd = [
                 sys.executable,
@@ -1710,7 +1915,13 @@ def main(argv: list[str] | None = None) -> int:
         if "native" in modes:
             nsh_native_peers = _select_suite_peers("nsh_jscall", "native", native_bins)
             nsh_bins = build_nsh_jscall_native_peers(
-                repo, cache_dir, build_key, nsh_native_peers, args.jobs, effective_rebuild
+                repo,
+                cache_dir,
+                build_key,
+                nsh_native_peers,
+                args.jobs,
+                effective_rebuild,
+                ng_src=ng_src,
             )
             engine_specs = [f"{name}={nsh_bins[name]}" for name in nsh_native_peers]
             out_json = out_dir / "nsh-jscall-native.json"
@@ -1804,8 +2015,6 @@ def main(argv: list[str] | None = None) -> int:
             cmd += ["--only", args.only]
         if args.verify_only:
             cmd.append("--verify-only")
-        if not args.with_node_jitless:
-            cmd.append("--no-node-jitless")
         if "native" in modes:
             for name in ALL_PEERS:
                 if name in native_bins:

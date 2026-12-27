@@ -199,8 +199,8 @@ def write_release_notes(
         ),
         (
             f"- `quickjs-turbo-{info.tag}-android-ndk-sdk.tar.gz` "
-            "(`ANDROID_ARM64` native register VM on `arm64-v8a` + `PORTABLE` on "
-            "`armeabi-v7a`/`x86_64`/`x86` + `android_arm64` pre-generated ASM bundle)"
+            "(`ANDROID_ARM64` & `ANDROID_X86_64` native register VMs on `arm64-v8a`/`x86_64` + "
+            "`PORTABLE` on `armeabi-v7a`/`x86` + `android_arm64`/`android_x86_64` pre-generated ASM bundles)"
         ),
         f"- `quickjs-turbo-{info.tag}-macos-x86_64-sdk.tar.gz` (`MACOS_X86_64` native Mach-O register VM + pre-generated ASM bundle)",
         f"- `quickjs-turbo-{info.tag}-macos-arm64-sdk.tar.gz` (`MACOS_ARM64` native Mach-O register VM + pre-generated ASM bundle)",

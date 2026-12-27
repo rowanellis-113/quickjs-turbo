@@ -1,7 +1,8 @@
-"""Build pinned PrimJS and Hermes peer binaries outside the repository on 64-bit Linux hosts.
+"""Build peer binaries outside the repository on 64-bit Linux hosts.
 
-Produces standalone Release binaries for PrimJS and Hermes (and optionally fetches Node --jitless),
-then writes a ready-to-run engines.json manifest for tools/common/bench/linux-peers.py.
+Assembles a SHA-256 pinned engines.json manifest for tools/common/bench/linux-peers.py covering
+the 5-way QuickJS comparison (turbo-tjit, turbo-tvm, turbo-portable, bellard, ng) plus optional
+Android static Bionic, PrimJS, and Hermes peers. Node --jitless is excluded.
 Strictly scoped to 64-bit Linux hosts (ELF e_machine 62 and 183).
 """
 
@@ -21,7 +22,6 @@ PRIMJS_REPO = "https://github.com/lynx-family/primjs.git"
 PRIMJS_REV = "ae19f3f"
 HERMES_REPO = "https://github.com/facebook/hermes.git"
 HERMES_REV = "64d47e2"
-NODE_VERSION = "v24.13.0"
 SUPPORTED_LINUX_MACHINES = {62, 183}
 VM_ROOT = Path(__file__).resolve().parents[3]
 
@@ -188,19 +188,6 @@ def build_hermes(work: Path, out_bin: Path, cc: str, cxx: str, jobs: int) -> Non
     shutil.rmtree(src)
 
 
-def fetch_node(work: Path, e_machine: int) -> Path:
-    arch_suffix = "".join(("ar", "m", "64")) if e_machine == 183 else "x64"
-    name = f"node-{NODE_VERSION}-linux-{arch_suffix}"
-    node_bin = work / name / "bin/node"
-    if not node_bin.is_file():
-        tarball = work / f"{name}.tar.xz"
-        url = f"https://nodejs.org/dist/{NODE_VERSION}/{name}.tar.xz"
-        run(["curl", "-fsSL", "-o", str(tarball), url])
-        run(["tar", "-xf", str(tarball), "-C", str(work)])
-        tarball.unlink(missing_ok=True)
-    return node_bin
-
-
 def build_android_bionic_qjs(
     work: Path,
     out_bin: Path,
@@ -253,33 +240,67 @@ def build_android_bionic_qjs(
 
 def build_manifest(
     *,
-    qjs: Path | None = None,
-    qjs_base: Path | None = None,
+    qjs_tjit: Path | None = None,
+    qjs_tvm: Path | None = None,
+    qjs_portable: Path | None = None,
+    qjs_bellard: Path | None = None,
+    qjs_ng: Path | None = None,
     qjs_android: Path | None = None,
     qjs_android_portable: Path | None = None,
-    node_bin: Path | None = None,
     primjs_bin: Path | None = None,
     hermes_bin: Path | None = None,
-    exclude_node: bool = False,
 ) -> list[dict]:
     """Assemble a SHA-256 pinned engines.json manifest for linux-peers.py."""
     manifest: list[dict] = []
-    if qjs and qjs.is_file():
-        p = qjs.resolve()
+    if qjs_tjit and qjs_tjit.is_file():
+        p = qjs_tjit.resolve()
         manifest.append(
             {
-                "name": "cand",
+                "name": "turbo-tjit",
                 "engine": "quickjs-ng",
                 "binary": str(p),
                 "sha256": sha(p),
                 "arguments": ["--std"],
             }
         )
-    if qjs_base and qjs_base.is_file():
-        p = qjs_base.resolve()
+    if qjs_tvm and qjs_tvm.is_file():
+        p = qjs_tvm.resolve()
         manifest.append(
             {
-                "name": "base",
+                "name": "turbo-tvm",
+                "engine": "quickjs-ng",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if qjs_portable and qjs_portable.is_file():
+        p = qjs_portable.resolve()
+        manifest.append(
+            {
+                "name": "portable",
+                "engine": "quickjs-ng",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if qjs_bellard and qjs_bellard.is_file():
+        p = qjs_bellard.resolve()
+        manifest.append(
+            {
+                "name": "bellard",
+                "engine": "bellard",
+                "binary": str(p),
+                "sha256": sha(p),
+                "arguments": ["--std"],
+            }
+        )
+    if qjs_ng and qjs_ng.is_file():
+        p = qjs_ng.resolve()
+        manifest.append(
+            {
+                "name": "ng",
                 "engine": "quickjs-ng",
                 "binary": str(p),
                 "sha256": sha(p),
@@ -306,17 +327,6 @@ def build_manifest(
                 "binary": str(p),
                 "sha256": sha(p),
                 "arguments": ["--std"],
-            }
-        )
-    if not exclude_node and node_bin and node_bin.is_file():
-        p = node_bin.resolve()
-        manifest.append(
-            {
-                "name": "node",
-                "engine": "node",
-                "binary": str(p),
-                "sha256": sha(p),
-                "arguments": ["--jitless"],
             }
         )
     if primjs_bin and primjs_bin.is_file():
@@ -351,8 +361,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cc", default="gcc-13")
     ap.add_argument("--cxx", default="g++-13")
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 2))
-    ap.add_argument("--qjs", type=Path, help="Optional candidate qjs binary for engines.json")
-    ap.add_argument("--qjs-base", type=Path, help="Optional baseline qjs binary for engines.json")
+    ap.add_argument(
+        "--qjs-tjit",
+        "--qjs",
+        dest="qjs_tjit",
+        type=Path,
+        help="Optional QuickJS-Turbo TJIT binary for engines.json",
+    )
+    ap.add_argument(
+        "--qjs-tvm",
+        "--qjs-base",
+        dest="qjs_tvm",
+        type=Path,
+        help="Optional QuickJS-Turbo TVM (no JIT) binary for engines.json",
+    )
+    ap.add_argument(
+        "--qjs-portable", type=Path, help="Optional QuickJS-Turbo PORTABLE binary for engines.json"
+    )
+    ap.add_argument(
+        "--qjs-bellard", type=Path, help="Optional Bellard QuickJS latest binary for engines.json"
+    )
+    ap.add_argument(
+        "--qjs-ng", type=Path, help="Optional QuickJS-NG latest binary for engines.json"
+    )
     ap.add_argument(
         "--qjs-android",
         type=Path,
@@ -377,10 +408,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--android-cohort",
         action="store_true",
-        help="Linux ELF machine 183 Android benchmark preset (includes Android static Bionic target and excludes Node --jitless)",
+        help="Linux ELF machine 183 Android benchmark preset (includes Android static Bionic target)",
     )
-    ap.add_argument("--node", type=Path, help="Existing node binary (omit with --fetch-node)")
-    ap.add_argument("--fetch-node", action="store_true", help=f"Download Node {NODE_VERSION}")
     ap.add_argument("--skip-primjs", action="store_true")
     ap.add_argument("--skip-hermes", action="store_true")
     a = ap.parse_args(argv)
@@ -390,14 +419,14 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(
             f"Android static Bionic native benchmarking requires a Linux ELF machine 183 host (got {e_machine})"
         )
-    if a.android_cohort and (a.node or a.fetch_node):
-        raise SystemExit("--android-cohort excludes Node --jitless; omit --node and --fetch-node")
 
     for flag, explicit_path in (
-        ("--qjs", a.qjs),
-        ("--qjs-base", a.qjs_base),
+        ("--qjs-tjit", a.qjs_tjit),
+        ("--qjs-tvm", a.qjs_tvm),
+        ("--qjs-portable", a.qjs_portable),
+        ("--qjs-bellard", a.qjs_bellard),
+        ("--qjs-ng", a.qjs_ng),
         ("--qjs-android", a.qjs_android),
-        ("--node", a.node),
     ):
         if explicit_path is not None and not explicit_path.resolve().is_file():
             raise SystemExit(f"Missing binary for {flag}: {explicit_path}")
@@ -432,21 +461,16 @@ def main(argv: list[str] | None = None) -> int:
                 work, android_portable_bin, a.android_ndk, a.android_api, "PORTABLE", a.jobs
             )
 
-    node_bin = None
-    if not a.android_cohort:
-        node_bin = a.node.resolve() if a.node else None
-        if node_bin is None and a.fetch_node:
-            node_bin = fetch_node(out, e_machine)
-
     manifest = build_manifest(
-        qjs=a.qjs,
-        qjs_base=a.qjs_base,
+        qjs_tjit=a.qjs_tjit,
+        qjs_tvm=a.qjs_tvm,
+        qjs_portable=a.qjs_portable,
+        qjs_bellard=a.qjs_bellard,
+        qjs_ng=a.qjs_ng,
         qjs_android=android_bin,
         qjs_android_portable=android_portable_bin,
-        node_bin=node_bin,
         primjs_bin=primjs_bin if primjs_bin.is_file() else None,
         hermes_bin=hermes_bin if hermes_bin.is_file() else None,
-        exclude_node=a.android_cohort,
     )
     if not manifest:
         raise SystemExit(

@@ -10,63 +10,17 @@ static int js_async_promise_try_fulfilled(JSContext *, JSValueConst, JSValueCons
 static int js_async_promise_try_attach_pending(JSContext *, JSAsyncFunctionData *, JSValueConst);
 static void js_async_promise_mark_handled(JSValueConst);
 
+#include "src/common/promise/non-thenable-common.h"
+
 static inline bool js_async_value_non_thenable(JSContext *ctx, JSValueConst value)
 {
-    JSObject *obj;
-    unsigned depth = 0;
-    if (!JS_IsObject(value))
-        return true;
-    obj = JS_VALUE_GET_OBJ(value);
-    if (obj->class_id == JS_CLASS_OBJECT && !obj->is_exotic) {
-        JSShape *sh = obj->shape;
-        if (sh->prop_count == 2) {
-            JSShapeProperty *prs = get_shape_prop(sh);
-            if (prs[0].atom == JS_ATOM_value && prs[1].atom == JS_ATOM_done) {
-                obj = sh->proto;
-                depth = 1;
-            }
-        }
-    } else if ((obj->class_id == JS_CLASS_DATAVIEW || obj->class_id == JS_CLASS_ARRAY_BUFFER ||
-                obj->class_id == JS_CLASS_MAP || obj->class_id == JS_CLASS_SET) &&
-               !obj->is_exotic) {
-        /* non-exotic built-in container; check own + prototype chain */
-    } else if ((obj->class_id == JS_CLASS_ARRAY || is_typed_array(obj->class_id)) &&
-               obj->fast_array) {
-        /* JS_ATOM_then is never a numeric index; fast_array exotic does not intercept it */
-    } else {
-        return false;
-    }
-    while (obj) {
-        JSProperty *prop;
-        JSShapeProperty *sp;
-        if (++depth > 8)
-            return false;
-        if (depth > 1 && !((obj->class_id == JS_CLASS_OBJECT && !obj->is_exotic) ||
-                           (obj->class_id == JS_CLASS_ARRAY && obj->fast_array)))
-            return false;
-        sp = find_own_property(&prop, obj, JS_ATOM_then);
-        if (sp)
-            return (sp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL && JS_IsUndefined(prop->u.value);
-        obj = obj->shape->proto;
-    }
     (void)ctx;
-    return true;
+    return js_promise_value_non_thenable(value);
 }
 
 static inline bool js_async_promise_proto_ctor_std(JSContext *ctx)
 {
-    JSObject *proto;
-    JSProperty *prop;
-    JSShapeProperty *sp;
-    if (unlikely(!JS_IsObject(ctx->class_proto[JS_CLASS_PROMISE]) ||
-                 !JS_IsObject(ctx->promise_ctor)))
-        return false;
-    proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_PROMISE]);
-    if (unlikely(proto->is_exotic))
-        return false;
-    sp = find_own_property(&prop, proto, JS_ATOM_constructor);
-    return sp && (sp->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
-           js_same_value(ctx, prop->u.value, ctx->promise_ctor);
+    return js_promise_proto_ctor_std(ctx);
 }
 
 static JSValue js_async_func_fast_resume_job(JSContext *ctx, int argc, JSValueConst *argv)

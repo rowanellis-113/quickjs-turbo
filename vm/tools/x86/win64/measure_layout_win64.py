@@ -71,6 +71,27 @@ def measure(source, upstream, build, output, compiler, defines=(), is_clang_cl=F
     if "drc_ok" in prelude:
         keys.append(("offsets", "JSRuntime.drc_ok"))
         expressions.append("offsetof(JSRuntime, drc_ok)")
+    if "tjit_rt" in prelude:
+        keys.extend(
+            [
+                ("offsets", "JSRuntime.tjit_rt"),
+                ("offsets", "JSFunctionBytecode.tjit_code"),
+                ("offsets", "JSFunctionBytecode.tjit_hotness"),
+                ("offsets", "TJitRuntime.threshold"),
+                ("offsets", "TJitRuntime.enabled"),
+                ("offsets", "TJitRuntime.threshold_custom"),
+            ]
+        )
+        expressions.extend(
+            [
+                "offsetof(JSRuntime, tjit_rt)",
+                "offsetof(JSFunctionBytecode, tjit_code)",
+                "offsetof(JSFunctionBytecode, tjit_hotness)",
+                "offsetof(TJitRuntime, threshold)",
+                "offsetof(TJitRuntime, enabled)",
+                "offsetof(TJitRuntime, threshold_custom)",
+            ]
+        )
 
     if is_gnu:
         lines = [
@@ -153,9 +174,11 @@ def measure(source, upstream, build, output, compiler, defines=(), is_clang_cl=F
     compiler_dir = Path(compiler).resolve().parent
     if compiler_dir.is_dir():
         run_env["PATH"] = str(compiler_dir) + os.pathsep + run_env.get("PATH", "")
-    res = subprocess.run(cmd, cwd=str(output), env=run_env, capture_output=True, text=True)
-    (output / "compile.stdout").write_text(res.stdout, encoding="utf-8")
-    (output / "compile.stderr").write_text(res.stderr, encoding="utf-8")
+    res = subprocess.run(
+        cmd, cwd=str(output), env=run_env, capture_output=True, encoding="utf-8", errors="replace"
+    )
+    (output / "compile.stdout").write_text(res.stdout or "", encoding="utf-8")
+    (output / "compile.stderr").write_text(res.stderr or "", encoding="utf-8")
     if res.returncode != 0:
         raise RuntimeError(
             f"Win64 layout probe compilation failed (rc={res.returncode}):\n{res.stdout}\n{res.stderr}"

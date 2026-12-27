@@ -432,8 +432,10 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
                 hi_br = f"    b.hi {stem}_dup"
             tail_chk = (
                 f"""#ifndef QJS_AARCH64_VM_INSTRUMENT
+#if ARM_HAS_PROPERTY_IC
     cmp w14, w9
     b.eq .Lfast_ref_same_reg_gf
+#endif
     b {stem}_dup
 {stem}_chk_null:
     sub w15, w14, #ARM_OP_is_undefined
@@ -470,20 +472,8 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
 
     # Shared Clean/Dirty borrow array-get & array-put islands (never call C, preserve x25 automatically!)
     for width in (1, 2):
-        ref_put_field_asm = (
+        ref_is_null_asm = (
             """
-.Lfast_ref_same_reg_gf:
-    cmp w15, #ARM_OP_get_field
-    b.ne .Lfast_borrow_miss_w1
-    ldur w9, [x10, #ARM_REF_COUNT_OFFSET]
-    add w9, w9, #1
-    stur w9, [x10, #ARM_REF_COUNT_OFFSET]
-    stp x10, x11, [x21], #16
-    mov x0, x10
-    mov x1, x11
-    add x20, x20, #2
-    b .Lproperty_borrow_entry
-
 .Lfast_ref_is_null_w1:
     ldrb w15, [x10, #ARM_BIT_JSObject_is_HTMLDDA_BYTE]
     tst w15, #ARM_BIT_JSObject_is_HTMLDDA_MASK
@@ -516,6 +506,23 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
     tbz w14, #1, .Lfast_borrow_miss_w1
     add x20, x20, #4
     ARM_DISPATCH_NEXT 3
+"""
+            if width == 1
+            else ""
+        )
+        ref_put_field_asm = (
+            """
+.Lfast_ref_same_reg_gf:
+    cmp w15, #ARM_OP_get_field
+    b.ne .Lfast_borrow_miss_w1
+    ldur w9, [x10, #ARM_REF_COUNT_OFFSET]
+    add w9, w9, #1
+    stur w9, [x10, #ARM_REF_COUNT_OFFSET]
+    stp x10, x11, [x21], #16
+    mov x0, x10
+    mov x1, x11
+    add x20, x20, #2
+    b .Lproperty_borrow_entry
 
 .Lfast_ref_lit_pf_chk:
     cmp w14, #ARM_OP_push_this
@@ -673,7 +680,7 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
 #endif
 #if ARM_HAS_INDEXED
 #ifndef QJS_AARCH64_VM_INSTRUMENT
-.Lfast_borrow_arr_postinc_w{width}:
+{ref_is_null_asm}.Lfast_borrow_arr_postinc_w{width}:
     ldrb w17, [x20, #{width + 3}]
     cmp w17, #ARM_OP_get_array_el
     b.ne .Lfast_borrow_miss
@@ -1391,10 +1398,12 @@ def _specialize_stack_and_globals(text, output, op_ids):
         "    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]\n"
         "    mov x0, x19\n",
         ".Lslow:\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+        "#if ARM_HAS_PROPERTY_IC && !defined(QJS_AARCH64_VM_INSTRUMENT)\n"
         "    ldrb w9, [x20]\n"
         "    cmp w9, #ARM_OP_get_field\n"
         "    b.eq .Lfast_c_get_field\n"
+        "#endif\n"
+        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         ".Lslow_no_arr:\n"
         "#endif\n"
         "    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]\n"
@@ -1682,7 +1691,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
             "    ldr x24, [x22, #ARM_OFF_JSStackFrame_arg_buf]\n"
             f"    tbnz w28, #15, .L{k}linear_return_tail_parent\n"
             "    stp x0, x1, [x21], #16\n"
-            "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
+            "#if ARM_HAS_PROPERTY_IC && !defined(QJS_AARCH64_VM_INSTRUMENT)\n"
             "    ldr x3, [x26, #ARM_OFF_JSFunctionBytecode_property_ic]\n"
             "    cmp x3, #4095\n"
             f"    b.ls .L{k}linear_ret_ic_done\n"
@@ -1798,6 +1807,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
     b .Lslow
 
 .Lfast_ta_get_length:
+#if ARM_HAS_PROPERTY_IC
     sub w10, w9, #22
     cmp w10, #11
     b.hi .Lfast_ta_not_ta
@@ -1843,6 +1853,9 @@ def _specialize_stack_and_globals(text, output, op_ids):
     stp x2, xzr, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
+#else
+    b .Lfast_ta_not_ta
+#endif
 .Lfast_ta_not_ta:
 #if ARM_HAS_ARGUMENTS
     cmp w9, #ARM_CONST_JS_CLASS_ARGUMENTS
@@ -1928,6 +1941,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
 .Lfast_args_length_slow:
     b .Lslow
 #endif
+#if ARM_HAS_PROPERTY_IC
 .Lfast_ta_len_miss:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
@@ -1953,6 +1967,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
     ldr x7, [x4, #ARM_OFF_JSShape_proto]
     stp x12, x7, [x6, #16]
     b .Lfast_ta_len_hit
+#endif
 
 .Lfast_rest:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
@@ -3050,6 +3065,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
     cbz w0, .Lreload
     b .Ldone
 
+#if ARM_HAS_PROPERTY_IC
 .Lfast_global_borrow_gf:
     ldrb w9, [x20, #5]
     cmp w9, #ARM_OP_get_field
@@ -3060,18 +3076,10 @@ def _specialize_stack_and_globals(text, output, op_ids):
     b .Lproperty_borrow_entry
 .Lfast_global_borrow_gf2:
     cmp w9, #ARM_OP_get_field2
-#if ARM_HAS_PROPERTY_IC
     b.ne .Lfast_get_var_ref
-#else
-    b.ne .Lglobal_ready
-#endif
     ldr w10, [sp, #ARM_VM_POLICY_OFF]
     tst w10, #0x800
-#if ARM_HAS_PROPERTY_IC
     b.eq .Lfast_get_var_ref
-#else
-    b.eq .Lglobal_ready
-#endif
     ldur w9, [x12, #ARM_REF_COUNT_OFFSET]
     add w9, w9, #1
     stur w9, [x12, #ARM_REF_COUNT_OFFSET]
@@ -3081,6 +3089,7 @@ def _specialize_stack_and_globals(text, output, op_ids):
     mov w17, #2
     add x20, x20, #5
     b .Lproperty_receiver_ready
+#endif
 
 .Lfast_lnot_branch:
     ldr w14, [sp, #ARM_VM_POLICY_OFF]

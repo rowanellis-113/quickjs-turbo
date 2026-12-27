@@ -41,5 +41,5 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 ## Related Documents
 
 - Historical `turbo.4` performance scores and hotspot tables: [LINUX-FINAL-REVIEW.md](LINUX-FINAL-REVIEW.md)
-- ABI contracts & proposed Baseline JIT design: [ABI-AND-BASELINE-JIT.md](../../common/ABI-AND-BASELINE-JIT.md)
+- ABI contracts & strict-W^X Baseline JIT architecture: [ABI-AND-BASELINE-JIT.md](../../common/ABI-AND-BASELINE-JIT.md)
 - Per-worker bring-up notes: `workers/LINUX-*.md`

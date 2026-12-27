@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "suite": "talaria-aot-golden",
+  "description": "15 orthogonal real-world production JS/TS workloads across 5 domains for driving general Talaria TBC AOT optimizations without microbenchmark overfitting.",
+  "gates": {
+    "max_single_regression_pct": -1.5,
+    "steady_max_body_deopts": 0,
+    "min_general_gap_workloads": 3,
+    "max_qbc_size_ratio": 1.45
+  },
+  "quadrants": [
+    {
+      "id": "Q1_parsers_state",
+      "title": "Parsers & Stateful Tokenizers",
+      "focus": "String scanning, CharCodeAt/StrSlice/StrIndexOf, CallJS state-dispatch loop profitability"
+    },
+    {
+      "id": "Q2_oop_trees",
+      "title": "Deep OOP Hierarchies & Tree/AST Traversal",
+      "focus": "Multi-hop prototype chains, polymorphic subclass Shape ICs, prototype getters, AST/DOM walkers"
+    },
+    {
+      "id": "Q3_tooling_compiler",
+      "title": "Compiler, Schema & CLI Tooling",
+      "focus": "Large bundle whole-program analysis, Map/Set dataflow, functional schema pipes, Myers diff"
+    },
+    {
+      "id": "Q4_serverless_etl",
+      "title": "Serverless / Worker ETL, Templates & Serialization",
+      "focus": "6-hop DOM + Symbol links + SubArray NodeList, static SSR Mustache templates, binary CBOR codec"
+    },
+    {
+      "id": "Q5_compute_codec",
+      "title": "Deterministic Compute, Compression, Crypto & Geometry",
+      "focus": "TypedArray zero-copy loops, 32-bit bitwise crypto, LZ77/Huffman, f64 geometry & custom comparators"
+    }
+  ],
+  "packages": {
+    "esbuild": "0.25.0",
+    "acorn": "8.19.0",
+    "cbor-x": "1.6.9",
+    "css-tree": "3.2.1",
+    "diff": "9.0.0",
+    "earcut": "3.2.4",
+    "fflate": "0.8.3",
+    "htmlparser2": "12.0.0",
+    "markdown-it": "15.0.3",
+    "mustache": "4.2.0",
+    "@noble/hashes": "2.5.0",
+    "papaparse": "5.7.1",
+    "parse5": "8.1.1",
+    "rbush": "4.0.1",
+    "valibot": "1.6.0",
+    "yaml": "2.9.1"
+  },
+  "workloads": [
+    {
+      "slug": "htmlparser2",
+      "quadrant": "Q1_parsers_state",
+      "hermetic": false,
+      "deps": [
+        "htmlparser2"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 5,
+      "steady_iters": 20
+    },
+    {
+      "slug": "markdown-it",
+      "quadrant": "Q1_parsers_state",
+      "hermetic": false,
+      "deps": [
+        "markdown-it"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 2,
+      "steady_iters": 6
+    },
+    {
+      "slug": "papaparse",
+      "quadrant": "Q1_parsers_state",
+      "hermetic": false,
+      "deps": [
+        "papaparse"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 5,
+      "steady_iters": 20
+    },
+    {
+      "slug": "parse5-dom",
+      "quadrant": "Q2_oop_trees",
+      "hermetic": false,
+      "deps": [
+        "parse5"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 2,
+      "steady_iters": 8
+    },
+    {
+      "slug": "css-tree",
+      "quadrant": "Q2_oop_trees",
+      "hermetic": false,
+      "deps": [
+        "css-tree"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 2,
+      "steady_iters": 8
+    },
+    {
+      "slug": "acorn-ast",
+      "quadrant": "Q2_oop_trees",
+      "hermetic": false,
+      "deps": [
+        "acorn"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 2,
+      "steady_iters": 7
+    },
+    {
+      "slug": "talaria-self",
+      "quadrant": "Q3_tooling_compiler",
+      "hermetic": true,
+      "deps": [],
+      "cold_iters": 1,
+      "warm_iters": 2,
+      "steady_iters": 6
+    },
+    {
+      "slug": "yaml",
+      "quadrant": "Q3_tooling_compiler",
+      "hermetic": false,
+      "deps": [
+        "yaml"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 2,
+      "steady_iters": 5
+    },
+    {
+      "slug": "valibot-diff",
+      "quadrant": "Q3_tooling_compiler",
+      "hermetic": false,
+      "deps": [
+        "valibot",
+        "diff"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 10,
+      "steady_iters": 45
+    },
+    {
+      "slug": "dom-hierarchy-etl",
+      "quadrant": "Q4_serverless_etl",
+      "hermetic": true,
+      "deps": [],
+      "cold_iters": 1,
+      "warm_iters": 40,
+      "steady_iters": 240
+    },
+    {
+      "slug": "mustache-ssr",
+      "quadrant": "Q4_serverless_etl",
+      "hermetic": false,
+      "deps": [
+        "mustache"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 15,
+      "steady_iters": 70
+    },
+    {
+      "slug": "cbor-x",
+      "quadrant": "Q4_serverless_etl",
+      "hermetic": false,
+      "deps": [
+        "cbor-x"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 35,
+      "steady_iters": 160
+    },
+    {
+      "slug": "fflate",
+      "quadrant": "Q5_compute_codec",
+      "hermetic": false,
+      "deps": [
+        "fflate"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 8,
+      "steady_iters": 36
+    },
+    {
+      "slug": "noble-hashes",
+      "quadrant": "Q5_compute_codec",
+      "hermetic": false,
+      "deps": [
+        "@noble/hashes"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 30,
+      "steady_iters": 140
+    },
+    {
+      "slug": "earcut-rbush",
+      "quadrant": "Q5_compute_codec",
+      "hermetic": false,
+      "deps": [
+        "earcut",
+        "rbush"
+      ],
+      "cold_iters": 1,
+      "warm_iters": 12,
+      "steady_iters": 50
+    }
+  ]
+}

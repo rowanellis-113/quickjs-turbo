@@ -17,7 +17,7 @@ if(QJS_USE_PREGEN_ASM)
 endif()
 
 # Prepare overlaid generated/backports/quickjs.c before generating quickjs-wasm32.c.
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 set(qjs_wasm_backport_args
     "${Python3_EXECUTABLE}"
     -B
@@ -79,6 +79,9 @@ add_custom_command(
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/wasm/prepare_wasm32.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasm32-runtime.inc"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasm32-hot-ops.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasi-jit-bridge.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wjit-ir.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wjit-wasm-emit.inc"
             "${QJS_UPSTREAM_DIR}/quickjs-opcode.h"
             "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/quickjs.c"
             "${CMAKE_CURRENT_BINARY_DIR}/generated/backports/BACKPORTS.json"

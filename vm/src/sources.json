@@ -238,7 +238,11 @@
   "string-index.c": "src/common/kernel/string-index.c",
   "hybrid-gc.h": "src/common/memory/hybrid-gc.h",
   "hybrid-gc.inc": "src/common/memory/hybrid-gc.inc",
+  "arena-pool.inc": "src/common/memory/arena-pool.inc",
   "shared-source.inc": "src/common/memory/shared-source.inc",
   "map-string-keys.inc": "src/common/value/map-string-keys.inc",
-  "async-output.inc": "src/common/promise/async-output.inc"
+  "async-output.inc": "src/common/promise/async-output.inc",
+  "promise-non-thenable-common.h": "src/common/promise/non-thenable-common.h",
+  "debug-inspect-spec.h": "src/common/debug/inspect-spec.h",
+  "qbc-aot.inc": "src/common/wire/qbc-aot.inc"
 }

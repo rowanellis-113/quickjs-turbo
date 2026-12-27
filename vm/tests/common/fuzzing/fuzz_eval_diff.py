@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import random
 import shlex
@@ -140,6 +141,31 @@ def run_engine(cmd_prefix: list[str], script: Path, timeout: int) -> tuple[int, 
     return proc.returncode, proc.stdout, proc.stderr
 
 
+def run_aot_candidate(
+    args, script: Path, tmp: Path, seed: int, emu: list[str], qjs_cmd: list[str]
+) -> tuple[int, bytes, bytes]:
+    qbc_path = tmp / f"fuzz_{seed}.qbc"
+    q_proc = subprocess.run(
+        [*emu, str(args.aot_qjsc), "--aot", "-b", "-C", "-o", str(qbc_path), str(script)],
+        capture_output=True,
+        text=False,
+        timeout=args.timeout,
+        check=False,
+        env={**os.environ, "TALARIA_STRESS_ADMISSION": "1"},
+    )
+    if q_proc.returncode != 0:
+        return q_proc.returncode, q_proc.stdout, q_proc.stderr
+    run_proc = subprocess.run(
+        [*qjs_cmd, str(qbc_path)],
+        capture_output=True,
+        text=False,
+        timeout=args.timeout,
+        check=False,
+    )
+    qbc_path.unlink(missing_ok=True)
+    return run_proc.returncode, run_proc.stdout, run_proc.stderr
+
+
 def has_valid_fuzz_payload(raw_out: bytes, seed: int) -> bool:
     try:
         text = raw_out.decode("utf-8")
@@ -167,7 +193,9 @@ def split_cmd(raw: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Grammar-aware differential JS fuzzer")
-    ap.add_argument("--candidate", required=True, help="Candidate qjs command")
+    ap.add_argument("--candidate", default="", help="Candidate qjs command")
+    ap.add_argument("--aot-qjsc", type=Path, help="Compile candidate via qjsc --aot -b (.qbc TBC)")
+    ap.add_argument("--aot-emulator", default="")
     ap.add_argument("--reference", required=True, help="Reference qjs command")
     ap.add_argument("--seed", type=int, default=20261206, help="Starting deterministic seed")
     ap.add_argument("--count", type=int, default=120, help="Number of generated programs")
@@ -177,9 +205,14 @@ def main() -> int:
     args = ap.parse_args()
     if args.count <= 0:
         ap.error("--count must be a positive integer")
+    if not args.candidate and not args.aot_qjsc:
+        ap.error("either --candidate or --aot-qjsc is required")
 
     cand_cmd = split_cmd(args.candidate)
     ref_cmd = split_cmd(args.reference)
+    emu = [x for x in args.aot_emulator.split("|") if x] if args.aot_emulator else []
+    if emu and ref_cmd and ref_cmd[: len(emu)] != emu:
+        ref_cmd = [*emu, *ref_cmd]
 
     mismatches = []
     combined_hash = hashlib.sha256()
@@ -193,7 +226,10 @@ def main() -> int:
             with js_path.open("w", encoding="utf-8", newline="\n") as fh:
                 fh.write(src)
 
-            c_rc, c_out, c_err = run_engine(cand_cmd, js_path, args.timeout)
+            if args.aot_qjsc:
+                c_rc, c_out, c_err = run_aot_candidate(args, js_path, tmp, seed, emu, ref_cmd)
+            else:
+                c_rc, c_out, c_err = run_engine(cand_cmd, js_path, args.timeout)
             r_rc, r_out, r_err = run_engine(ref_cmd, js_path, args.timeout)
             combined_hash.update(c_out)
 

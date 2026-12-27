@@ -8,7 +8,7 @@ set(_qjs_arm64_all_flags
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"
    OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
    OR NOT CMAKE_C_COMPILER_ID STREQUAL "GNU"
-   OR CMAKE_C_COMPILER_VERSION VERSION_LESS 13
+   OR CMAKE_C_COMPILER_VERSION VERSION_LESS 12
    OR (NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR STREQUAL "Ninja")
    OR CMAKE_VERSION VERSION_LESS 3.20)
     set(frame_unavailable "LINUX_AARCH64 requires Linux LP64, GCC 13+, CMake 3.20+ and Ninja")
@@ -17,13 +17,16 @@ elseif(
     OR QJS_BUILD_CLI_STATIC
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM)
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+        AND NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
         "LINUX_AARCH64 currently requires static qjs, source overlays, no unqualified sanitizers or old VM diagnostics"
     )
-elseif(_qjs_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(_qjs_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums"
+       OR (NOT _qjs_san_native_ok AND _qjs_arm64_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable "LINUX_AARCH64 does not admit ABI-altering or sanitizer/fuzz flags")
 elseif(
     _qjs_arm64_all_flags

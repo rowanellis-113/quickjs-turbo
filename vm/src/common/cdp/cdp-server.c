@@ -11,6 +11,7 @@
  */
 
 #include "cdp-internal.h"
+#include "src/common/debug/inspect-spec.h"
 
 #include <ctype.h>
 #include <inttypes.h>
@@ -2484,6 +2485,8 @@ static void cdp_server_cleanup_partial(QJSCdpServer *srv)
     free(srv);
 }
 
+static void cdp_server_interrupt_cb(JSContext *ctx, void *opaque);
+
 static void cdp_server_stop_internal(QJSCdpSession *session)
 {
     QJSCdpServer *srv;
@@ -2512,7 +2515,7 @@ static void cdp_server_stop_internal(QJSCdpSession *session)
         srv->thread_started = 0;
     }
 
-    (void)QJS_DebugSetInterruptCallback(session->rt, NULL, NULL);
+    (void)QJS_DebugClearInterruptCallbackIfOwner(session->rt, cdp_server_interrupt_cb, srv);
     QJS_CdpSetEmbedderHooks(session, NULL, NULL);
     session->server = NULL;
     QJS_CdpDestroy(session);
@@ -2732,7 +2735,7 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
 #if defined(_WIN32)
     srv->io_thread = CreateThread(NULL, 0, cdp_io_thread_main, srv, 0, NULL);
     if (!srv->io_thread) {
-        (void)QJS_DebugSetInterruptCallback(srv->rt, NULL, NULL);
+        (void)QJS_DebugClearInterruptCallbackIfOwner(srv->rt, cdp_server_interrupt_cb, srv);
         (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);
@@ -2741,7 +2744,7 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
     }
 #else
     if (pthread_create(&srv->io_thread, NULL, cdp_io_thread_main, srv) != 0) {
-        (void)QJS_DebugSetInterruptCallback(srv->rt, NULL, NULL);
+        (void)QJS_DebugClearInterruptCallbackIfOwner(srv->rt, cdp_server_interrupt_cb, srv);
         (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);
@@ -2762,80 +2765,12 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
 /* Parse host:port, [::1]:port, :port, port, or "1"/"true" for QJS_INSPECT[_BRK]. */
 static int cdp_parse_host_port(const char *val, char *host_buf, size_t host_cap, uint16_t *out_port)
 {
-    const char *colon;
-    unsigned long pval;
-    char *endp = NULL;
-
-    snprintf(host_buf, host_cap, "127.0.0.1");
-    *out_port = 9229;
-
-    if (!val || !val[0])
-        return 0;
-    if (strcmp(val, "1") == 0 || cdp_strcasecmp(val, "true") == 0)
-        return 1;
-    if (strcmp(val, "0") == 0 || cdp_strcasecmp(val, "false") == 0)
-        return 0;
-
-    if (val[0] == '[') {
-        const char *rb = strchr(val, ']');
-        size_t hlen;
-        if (!rb)
-            return -1;
-        hlen = (size_t)(rb - val - 1);
-        if (hlen == 0 || hlen >= host_cap)
-            return -1;
-        memcpy(host_buf, val + 1, hlen);
-        host_buf[hlen] = '\0';
-        if (rb[1] == '\0')
-            return 1;
-        if (rb[1] != ':' || rb[2] == '\0' || rb[2] < '0' || rb[2] > '9')
-            return -1;
-        pval = strtoul(rb + 2, &endp, 10);
-        if (!endp || *endp != '\0' || pval > 65535ul)
-            return -1;
-        *out_port = (uint16_t)pval;
-        return 1;
-    }
-
-    colon = strrchr(val, ':');
-    if (colon) {
-        size_t hlen = (size_t)(colon - val);
-        if (strchr(val, ':') != colon)
-            return -1;
-        if (colon[1] == '\0' || colon[1] < '0' || colon[1] > '9')
-            return -1;
-        if (hlen > 0) {
-            if (hlen >= host_cap)
-                return -1;
-            memcpy(host_buf, val, hlen);
-            host_buf[hlen] = '\0';
-        }
-        pval = strtoul(colon + 1, &endp, 10);
-        if (!endp || *endp != '\0' || pval > 65535ul)
-            return -1;
-        *out_port = (uint16_t)pval;
-        return 1;
-    }
-
-    /* Digits only -> port; otherwise hostname with default port 9229. */
-    if (val[0] >= '0' && val[0] <= '9') {
-        pval = strtoul(val, &endp, 10);
-        if (endp && *endp == '\0') {
-            if (pval > 65535ul)
-                return -1;
-            *out_port = (uint16_t)pval;
-            return 1;
-        }
-    }
-    if (strlen(val) >= host_cap)
-        return -1;
-    snprintf(host_buf, host_cap, "%s", val);
-    return 1;
+    return qjs_inspect_parse_host_port(val, host_buf, host_cap, out_port, 1);
 }
 
 static int cdp_env_is_active(const char *val)
 {
-    return val && val[0] && strcmp(val, "0") != 0 && cdp_strcasecmp(val, "false") != 0;
+    return qjs_inspect_env_is_active(val);
 }
 
 QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartFromEnv(JSContext *ctx)
