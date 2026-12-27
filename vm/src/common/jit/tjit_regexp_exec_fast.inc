@@ -513,6 +513,14 @@ static bool tjit_build_named_groups_shape(JSContext *ctx, const uint8_t *re_bc, 
         gp += nlen + LRE_GROUP_NAME_TRAILER_LEN;
     }
 
+    if (unlikely(n_unique == 0)) {
+        *out_gsh = NULL;
+        *out_has_groups = 0;
+        *out_unique_cnt = 0;
+        *out_prop_cap = 0;
+        return true;
+    }
+
     JSShape *gsh = js_new_shape_with2(ctx, NULL, (int)n_unique, gprops);
     for (uint32_t k = 0; k < n_unique; k++)
         JS_FreeAtom(ctx, gprops[k].atom);

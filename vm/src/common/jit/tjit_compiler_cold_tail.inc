@@ -225,10 +225,11 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
                                    int32_t elide_rest_loc, uint32_t max_inl_slots, int has_catch_op,
                                    int32_t exit_return_clean_lbl, int32_t frame_rsp_sub,
                                    int has_folded_entry, int32_t folded_cst_off, int32_t folded_sub,
-                                   int32_t folded_epilogue_lbl, int has_loop_backedge,
-                                   int force_no_spec, const TJitDfgPlan *pdfg,
-                                   const TJitInlineSitePlan *inl_plans, uint32_t *osr_hdr_pcs,
-                                   int32_t *osr_hdr_lbls, uint32_t *p_osr_hdr_shim_cnt)
+                                   int32_t folded_epilogue_lbl, int32_t thin_mat_lbl,
+                                   int has_loop_backedge, int force_no_spec,
+                                   const TJitDfgPlan *pdfg, const TJitInlineSitePlan *inl_plans,
+                                   uint32_t *osr_hdr_pcs, int32_t *osr_hdr_lbls,
+                                   uint32_t *p_osr_hdr_shim_cnt)
 {
     /* Pass 2a: Out-of-Line Cold Property-Get Fallback Islands (keeps Pass-1 hot blocks fallthrough-contiguous!) */
     for (uint32_t gi = 0; gi < ptc->cold_gf_cnt; gi++) {
@@ -403,6 +404,8 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
             s->resume_lbl = reload_tramp_lbl;
         }
         tb_bind(c, s->stub_lbl);
+        if (thin_mat_lbl >= 0)
+            x_call_lbl(c, thin_mat_lbl);
         switch (s->kind) {
         case TJIT_SLOW_INTERRUPT:
             tc_emit_set_pc_sp(c, b, s->pc_off);
@@ -1595,6 +1598,8 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
 #define tc_emit_call_helper(c, fn_ptr) tc_emit_call_helper_ex((c), (fn_ptr), 0)
     /* Unified exception & return epilogues */
     tb_bind(c, ptc->exit_exception_lbl);
+    if (thin_mat_lbl >= 0)
+        x_call_lbl(c, thin_mat_lbl);
     x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
     if (max_inl_slots > 0) {
         int32_t no_active_inl = tb_new_label(c);
@@ -1628,6 +1633,8 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
 
     /* Drain any residual operand stack slots [stack_buf .. R13) (e.g. QuickJS fused OP_drop + OP_return_undef) */
     tb_bind(c, exit_return_clean_lbl);
+    if (thin_mat_lbl >= 0)
+        x_call_lbl(c, thin_mat_lbl);
     x_mov_rm(c, X_RCX, X_RBX, offsetof(TJitState, stack_buf));
     x_cmp64_rr(c, X_R13, X_RCX);
     x_jcc(c, X_CC_BE, ptc->exit_return_lbl);

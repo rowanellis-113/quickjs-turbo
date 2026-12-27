@@ -90,7 +90,7 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="qjs-arm64-json-attempts-"))
     try:
         fixture = tmp / "json_attempts.mjs"
-        fixture.write_text(FIXTURE_JS, encoding="utf-8", newline="\n")
+        fixture.write_bytes(FIXTURE_JS.encode("utf-8"))
         counts = {}
         for case, expected_out in (("plain", "744 0"), ("getter", "744 24")):
             log = tmp / f"qemu-{case}.log"
@@ -130,7 +130,7 @@ def main():
             counts[case] = entries
 
         edge_js = tmp / "json_edges.mjs"
-        edge_js.write_text(EDGE_JS, encoding="utf-8", newline="\n")
+        edge_js.write_bytes(EDGE_JS.encode("utf-8"))
         edge_proc = subprocess.run(
             [*args.runner, str(args.exe), str(edge_js)], check=True, capture_output=True, text=True
         )

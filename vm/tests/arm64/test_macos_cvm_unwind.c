@@ -430,7 +430,7 @@ static __attribute__((noinline)) JSValue js_probe_darwin_backtrace(JSContext *ct
                 g_tjit_bt_stats.unw_hit_jit++;
                 if (nfp != 0 && nfp >= nsp && (nfp - nsp) < (1u << 20) && (nfp & 15u) == 0) {
                     void **fp = (void **)(uintptr_t)nfp;
-                    for (int depth = 0; depth < 8 && fp != NULL; depth++) {
+                    for (int depth = 0; depth < 32 && fp != NULL; depth++) {
                         void *ret = fp[1];
                         void **next = (void **)fp[0];
                         Dl_info fi;
@@ -496,17 +496,24 @@ static __attribute__((noinline)) void check_tjit_darwin_backtrace(void)
     JS_FreeValue(ctx, global);
 
     memset(&g_tjit_bt_stats, 0, sizeof(g_tjit_bt_stats));
-    static const char js_src[] = "function leafProbe(k) {\n"
-                                 "  let s = 0;\n"
-                                 "  for (let i = 0; i < 4; i++) s += probeBacktrace() + (k & 3);\n"
-                                 "  return s;\n"
-                                 "}\n"
-                                 "function outerProbe(n) {\n"
-                                 "  let acc = 0;\n"
-                                 "  for (let i = 0; i < n; i++) acc += leafProbe(i);\n"
-                                 "  return acc;\n"
-                                 "}\n"
-                                 "outerProbe(40);\n";
+    static const char js_src[] =
+        "function inlHelper(x) { return (x + 1) | 0; }\n"
+        "function leafProbe(k) {\n"
+        "  let s = 0;\n"
+        "  for (let i = 0; i < 4; i++) s += probeBacktrace() + inlHelper(k & 3);\n"
+        "  return s;\n"
+        "}\n"
+        "function outerProbe(n) {\n"
+        "  let acc = 0;\n"
+        "  for (let i = 0; i < n; i++) acc += leafProbe(i);\n"
+        "  return acc;\n"
+        "}\n"
+        "function recProbe(n) {\n"
+        "  return n <= 0 ? probeBacktrace() : (recProbe(n - 1) + 1) | 0;\n"
+        "}\n"
+        "let total = outerProbe(40);\n"
+        "for (let r = 0; r < 24; r++) total += recProbe(12);\n"
+        "total;\n";
     JSValue rv = JS_Eval(ctx, js_src, strlen(js_src), "<tjit_bt>", JS_EVAL_TYPE_GLOBAL);
     int32_t out = 0;
     if (JS_IsException(rv) || JS_ToInt32(ctx, &out, rv) != 0 || out <= 0) {
@@ -520,8 +527,8 @@ static __attribute__((noinline)) void check_tjit_darwin_backtrace(void)
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
 
-    if (g_tjit_bt_stats.calls != 160 || g_tjit_bt_stats.bt_ok != 160 ||
-        g_tjit_bt_stats.unw_hit_jit == 0 || g_tjit_bt_stats.fp_reached_host == 0 ||
+    if (g_tjit_bt_stats.calls != 184 || g_tjit_bt_stats.bt_ok != 184 ||
+        g_tjit_bt_stats.unw_hit_jit != 184 || g_tjit_bt_stats.fp_reached_host != 184 ||
         g_tjit_bt_stats.max_bt_depth < 3) {
         fprintf(stderr,
                 "TJIT Darwin backtrace/unwind failed: calls=%d bt_ok=%d unw_hit_jit=%d "

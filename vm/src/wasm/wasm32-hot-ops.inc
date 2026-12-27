@@ -491,6 +491,12 @@ qjs_enter_frame:;
         case OP_set_loc8:
             qjs_wasm_set_value_fast(ctx, &var_buf[*pc++], qjs_wasm_dup_fast(sp[-1]));
             continue;
+        case OP_set_loc: {
+            uint32_t idx = get_u16(pc);
+            pc += 2;
+            qjs_wasm_set_value_fast(ctx, &var_buf[idx], qjs_wasm_dup_fast(sp[-1]));
+            continue;
+        }
         case OP_set_loc_uninitialized: {
             uint32_t idx = get_u16(pc);
             pc += 2;

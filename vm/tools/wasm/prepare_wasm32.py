@@ -437,7 +437,7 @@ def generate(
     bc_field_old = "    uint8_t backtrace_barrier : 1; /* stop backtrace on this function */"
     bc_field_new = (
         "    uint8_t backtrace_barrier : 1; "
-        "uint8_t wjit_state : 4; uint16_t wjit_slot; /* 0-byte padding WJIT slot */"
+        "uint8_t wjit_state : 3; uint8_t wjit_aot_l2 : 1; uint16_t wjit_slot; /* 0-byte padding WJIT slot */"
     )
     if raw_text.count(bc_field_old) != 1:
         raise RuntimeError("prepare_wasm32.py: unexpected JSFunctionBytecode bitfield anchor")
@@ -447,9 +447,8 @@ def generate(
     bc_end_new = (
         "} JSFunctionBytecode;\n"
         "_Static_assert(offsetof(JSFunctionBytecode, byte_code_buf) == sizeof(JSGCObjectHeader) + 4, "
-        '"WASM-JIT bitfield adds 0 bytes to JSFunctionBytecode");'
-        + wjit_macro_hdr
-        + "#if QJS_WASM_JIT_ACTIVE\n"
+        '"WASM-JIT bitfield adds 0 bytes to JSFunctionBytecode");\n'
+        "#define QJS_HAS_WASM_AOT_HINTS 1" + wjit_macro_hdr + "#if QJS_WASM_JIT_ACTIVE\n"
         "static void qjs_wjit_free_func(JSRuntime *rt, JSFunctionBytecode *b);\n"
         "static void qjs_wjit_free_runtime(JSRuntime *rt);\n"
         "#endif"

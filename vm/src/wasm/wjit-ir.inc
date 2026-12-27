@@ -44,10 +44,10 @@ enum {
 #define QJS_WJIT_PCMAP_DEPTH(m_) (((m_) >> 16) & 0xffu)
 #define QJS_WJIT_PCMAP_FLAGS(m_) (((m_) >> 24) & 0xffu)
 
-#define QJS_WJIT_MAX_BC_LEN 4096u
+#define QJS_WJIT_MAX_BC_LEN 6144u
 #define QJS_WJIT_MAX_REGS 120u
 #define QJS_WJIT_MAX_BLOCKS 256u
-#define QJS_WJIT_MAX_IR 3072u
+#define QJS_WJIT_MAX_IR 4096u
 #define QJS_WJIT_DEFAULT_HOT 24u
 
 /* Fixed-width 64-bit 3-address Register-IR instruction. */
@@ -1118,6 +1118,8 @@ typedef struct QJSWjitBuildCtx {
     uint64_t imm64_pool[256];
     uint16_t imm64_count;
 
+    uint8_t is_leader[QJS_WJIT_MAX_BC_LEN + 1];
+    uint8_t is_insn_start[QJS_WJIT_MAX_BC_LEN + 1];
     QJSWjitSymSlot vstack[QJS_WJIT_MAX_REGS];
     uint8_t cur_sp;
     bool overflow;
@@ -1422,10 +1424,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
     }
 
     /* Step 1: Linear scan to validate opcodes & mark basic block leaders. */
-    uint8_t is_leader[QJS_WJIT_MAX_BC_LEN + 1];
-    uint8_t is_insn_start[QJS_WJIT_MAX_BC_LEN + 1];
-    memset(is_leader, 0, cc->bc_len + 1);
-    memset(is_insn_start, 0, cc->bc_len + 1);
+    uint8_t *is_leader = cc->is_leader;
+    uint8_t *is_insn_start = cc->is_insn_start;
     is_leader[0] = 1;
 
     uint32_t backedges = 0;

@@ -224,7 +224,7 @@ static inline int tjit_acas_u64(uint64_t *p, uint64_t *exp, uint64_t des)
 #define TJIT_ALIGNAS(n) _Alignas(n)
 #endif
 
-#if defined(__APPLE__) && defined(__aarch64__) && defined(MAP_JIT)
+#if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(__aarch64__) && defined(MAP_JIT)
 #define TJIT_DARWIN_MAP_JIT 1
 #endif
 
@@ -1080,10 +1080,11 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
 #else
     int mmap_flags = MAP_PRIVATE | MAP_ANONYMOUS;
     int mmap_fd = -1;
-#if defined(__APPLE__) && defined(MAP_JIT)
+#if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
     mmap_flags |= MAP_JIT;
 #endif
-#if defined(__APPLE__) && defined(VM_MAKE_TAG) && defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
+#if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(VM_MAKE_TAG) &&                        \
+    defined(VM_MEMORY_APPLICATION_SPECIFIC_1)
     mmap_fd = (int)VM_MAKE_TAG((unsigned)VM_MEMORY_APPLICATION_SPECIFIC_1 + 1u);
 #endif
     if (!jrt->arena_res_base && jrt->chunks == NULL && jrt->tier1_chunks == NULL &&
@@ -1091,7 +1092,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         size_t pmask = page_sz - 1u;
         size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
         void *res = mmap(NULL, rsz, PROT_NONE, mmap_flags, mmap_fd, 0);
-#if defined(__APPLE__) && defined(MAP_JIT)
+#if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
         if (res == MAP_FAILED && mmap_fd != -1)
             res = mmap(NULL, rsz, PROT_NONE, mmap_flags, -1, 0);
         if (res == MAP_FAILED)
@@ -1118,7 +1119,7 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     }
     if (mem == MAP_FAILED) {
         mem = mmap(NULL, sz, PROT_NONE, mmap_flags, mmap_fd, 0);
-#if defined(__APPLE__) && defined(MAP_JIT)
+#if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
         if (mem == MAP_FAILED && mmap_fd != -1)
             mem = mmap(NULL, sz, PROT_NONE, mmap_flags, -1, 0);
         if (mem == MAP_FAILED)

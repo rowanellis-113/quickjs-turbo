@@ -3107,6 +3107,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
 
     /* Slow fallback: materialize any borrowed slots in pure ASM, then delegate to tjit_slow_call(st, argc, is_method) */
     tb_bind(c, slow_lbl);
+    x_arch_entry(c);
     {
         int32_t sl_nb = tb_new_label(c);
         x_cmp32_ri(c, X_RDX, 1);

@@ -3033,7 +3033,7 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
     if (b->wjit_state == QJS_WJIT_L1 && fn->l2_state != 2u && qjs_wjit_host_compile_cb > 0 &&
         qjs_wjit_mode() == 1) {
         if (fn->l2_state == 0u) {
-            if (qjs_wjit_compile_l2(jrt, fn, false) > 0)
+            if (qjs_wjit_compile_l2(jrt, fn, b->wjit_aot_l2 != 0) > 0)
                 b->wjit_state = QJS_WJIT_L2;
         } else if (fn->l1_work >= fn->l2_promote_work || qjs_wjit_is_force_all()) {
             if (qjs_wjit_compile_l2(jrt, fn, true) > 0)
@@ -3128,7 +3128,7 @@ static __attribute__((noinline)) int qjs_wjit_warmup_and_enter(QJSWasmFrame *wf,
     b->wjit_slot = slot;
     qjs_wjit_stat_l1_compiled++;
 
-    if (qjs_wjit_compile_l2(jrt, fn, false) > 0) {
+    if (qjs_wjit_compile_l2(jrt, fn, b->wjit_aot_l2 != 0) > 0) {
         b->wjit_state = QJS_WJIT_L2;
     } else if (fn->backedges == 0u && fn->l2_state == 2u && !qjs_wjit_is_force_all()) {
         b->wjit_state = QJS_WJIT_DECLINED;

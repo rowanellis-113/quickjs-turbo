@@ -239,6 +239,17 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
         x_mov8_mi(c, X_R8, (int32_t)ext_boff, ext_bval);
         x_and8_mi(c, X_R8, (int32_t)f32_boff, f32_bmask);
         x_mov16_mi(c, X_R8, offsetof(JSObject, class_id), JS_CLASS_OBJECT);
+#ifdef QJS_PROPERTY_IC
+        {
+            int32_t pw_ok = tb_new_label(c);
+            x_test8_mi(c, X_RSI, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+            x_jcc(c, X_CC_E, pw_ok);
+            x_and8_mi(c, X_RSI, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+            x_mov_rm(c, X_RCX, X_RSI, offsetof(JSShape, proto));
+            x_add32_mi(c, X_RCX, TJIT_RC_OFF, 1);
+            tb_bind(c, pw_ok);
+        }
+#endif
         x_add32_mi(c, X_RSI, TJIT_RC_OFF, 1);
         x_mov_mr(c, X_R8, offsetof(JSObject, shape), X_RSI);
         x_mov_mi32(c, X_R8, offsetof(JSObject, first_weak_ref), 0);
@@ -1500,6 +1511,17 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_mov8_mi(c, X_R8, (int32_t)ext_boff, ext_bval);
             x_and8_mi(c, X_R8, (int32_t)f32_boff, f32_bmask);
             x_mov16_mi(c, X_R8, offsetof(JSObject, class_id), JS_CLASS_OBJECT);
+#ifdef QJS_PROPERTY_IC
+            {
+                int32_t pw_ok = tb_new_label(c);
+                x_test8_mi(c, X_RSI, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+                x_jcc(c, X_CC_E, pw_ok);
+                x_and8_mi(c, X_RSI, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+                x_mov_rm(c, X_RCX, X_RSI, offsetof(JSShape, proto));
+                x_add32_mi(c, X_RCX, TJIT_RC_OFF, 1);
+                tb_bind(c, pw_ok);
+            }
+#endif
             x_add32_mi(c, X_RSI, TJIT_RC_OFF, 1);
             x_mov_mr(c, X_R8, offsetof(JSObject, shape), X_RSI);
             x_mov_mi32(c, X_R8, offsetof(JSObject, first_weak_ref), 0);

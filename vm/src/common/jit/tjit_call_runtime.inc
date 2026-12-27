@@ -115,6 +115,13 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
         (size_t)(vc + ss + alloc_ac) * sizeof(JSValue) + (size_t)vrc * sizeof(JSVarRef *);
     if (unlikely(js_check_stack_overflow(rt, fbytes + 2048 * TJIT_STACK_MARGIN_SCALE)))
         return -1;
+    JSContext *callee_ctx_poll = cb->realm;
+    if (unlikely(--callee_ctx_poll->interrupt_counter <= 0)) {
+        if (__js_poll_interrupts(callee_ctx_poll)) {
+            tjit_capture_backtrace_if_needed(callee_ctx_poll);
+            return 1;
+        }
+    }
     JSValue small_buf[24];
     JSValue *frame_buf = (likely(!need_arg_copy && vrc == 0 && vc + ss <= 24))
                              ? small_buf

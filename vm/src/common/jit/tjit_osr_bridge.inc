@@ -14,6 +14,9 @@ static int tjit_finish_exec_state(JSContext *ctx, JSRuntime *rt, TJitRuntime *jr
                 *p = JS_NewInt32(ctx, (int32_t)(ptag & 0x1ffffu));
             } else if (unlikely((ptag & ~0x1ffffu) == TJIT_TAG_CATCH_BASE)) {
                 *p = JS_MKVAL(JS_TAG_CATCH_OFFSET, (int32_t)(ptag & 0x1ffffu));
+            } else if (unlikely(ptag == TJIT_TAG_BORROWED_SELF)) {
+                *p = (st->exit_kind == TJIT_EXIT_EXCEPTION) ? JS_UNDEFINED
+                                                            : JS_DupValue(ctx, st->func_obj);
             }
         }
         for (JSValue *p = exec_sbuf; p + 1 < st->sp; p++) {
@@ -757,24 +760,29 @@ static JSValue tjit_alloc_coro_inst(JSContext *ctx, JSValueConst func_obj, int c
                         sh0 = js_new_shape_nohash(ctx, proto, JS_PROP_INITIAL_HASH_SIZE, 0);
                     }
                     if (likely(sh0 && sh0->prop_size == 0 && sh0->prop_count == 0)) {
-                        uint32_t pslot = (uint32_t)(pr - fp->prop);
-                        JSShape *old_ce_is = (JSShape *)jrt->coro_inst_cache[cidx].ish;
-                        jrt->coro_inst_cache[cidx].fp = (void *)fp;
-                        jrt->coro_inst_cache[cidx].fsh = (void *)fsh;
-                        jrt->coro_inst_cache[cidx].proto = (void *)proto;
-                        jrt->coro_inst_cache[cidx].ish = js_dup_shape(sh0);
-                        jrt->coro_inst_cache[cidx].proto_slot = pslot;
-                        if (old_ce_is)
-                            js_free_shape(rt, old_ce_is);
-                        if (jc != NULL && jc->coro_inst_shape == NULL) {
-                            jc->coro_inst_shape = sh0;
-                            jc->coro_fn_shape = fsh;
-                            jc->coro_inst_proto = proto;
-                            jc->coro_proto_slot = pslot;
-                            ish = sh0;
-                        } else {
+                        if (unlikely(!(sh0->is_hashed & 1u))) {
                             ish = sh0;
                             ish_owned = 1;
+                        } else {
+                            uint32_t pslot = (uint32_t)(pr - fp->prop);
+                            JSShape *old_ce_is = (JSShape *)jrt->coro_inst_cache[cidx].ish;
+                            jrt->coro_inst_cache[cidx].fp = (void *)fp;
+                            jrt->coro_inst_cache[cidx].fsh = (void *)fsh;
+                            jrt->coro_inst_cache[cidx].proto = (void *)proto;
+                            jrt->coro_inst_cache[cidx].ish = js_dup_shape(sh0);
+                            jrt->coro_inst_cache[cidx].proto_slot = pslot;
+                            if (old_ce_is)
+                                js_free_shape(rt, old_ce_is);
+                            if (jc != NULL && jc->coro_inst_shape == NULL) {
+                                jc->coro_inst_shape = sh0;
+                                jc->coro_fn_shape = fsh;
+                                jc->coro_inst_proto = proto;
+                                jc->coro_proto_slot = pslot;
+                                ish = sh0;
+                            } else {
+                                ish = sh0;
+                                ish_owned = 1;
+                            }
                         }
                     } else if (sh0) {
                         js_free_shape(rt, sh0);

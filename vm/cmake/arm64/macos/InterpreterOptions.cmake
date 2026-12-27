@@ -2,13 +2,13 @@
 # AUTO falls back safely to PORTABLE on unsupported toolchains or sanitizers;
 # explicit MACOS_ARM64 fails fast.
 set(frame_unavailable "")
-if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$"
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|watchOS|visionOS)$"
    OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
    OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang"
    OR (NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR STREQUAL "Ninja")
    OR CMAKE_VERSION VERSION_LESS 3.20)
     set(frame_unavailable
-        "MACOS_ARM64 requires Apple Darwin/iOS/tvOS/visionOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja"
+        "MACOS_ARM64 requires Apple Darwin/iOS/tvOS/watchOS/visionOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja"
     )
 elseif(NOT QJS_PROPERTY_IC)
     set(frame_unavailable "MACOS_ARM64 requires QJS_PROPERTY_IC=ON")
@@ -318,6 +318,44 @@ if(NOT frame_unavailable)
         set(frame_unavailable
             "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/macos_arm64/PREGEN-MANIFEST.json")
     elseif(NOT frame_unavailable)
+        if(DEFINED _qjs_apple_expected_pregen_jit)
+            file(READ "${QJS_PREGEN_DIR}/macos_arm64/PREGEN-MANIFEST.json" _qjs_arm64_pg_manifest)
+            string(
+                JSON
+                _qjs_arm64_pg_jit
+                ERROR_VARIABLE
+                _qjs_arm64_pg_jit_err
+                GET
+                "${_qjs_arm64_pg_manifest}"
+                baseline_jit)
+            if(_qjs_arm64_pg_jit_err)
+                set(_qjs_arm64_pg_jit "OFF")
+                set(_qjs_arm64_pg_bp
+                    "${QJS_PREGEN_DIR}/macos_arm64/generated/backports/BACKPORTS.json")
+                if(EXISTS "${_qjs_arm64_pg_bp}")
+                    file(READ "${_qjs_arm64_pg_bp}" _qjs_arm64_pg_bp_txt)
+                    string(
+                        JSON
+                        _qjs_arm64_bp_jit
+                        ERROR_VARIABLE
+                        _qjs_arm64_bp_jit_err
+                        GET
+                        "${_qjs_arm64_pg_bp_txt}"
+                        baseline_jit)
+                    if(NOT _qjs_arm64_bp_jit_err AND _qjs_arm64_bp_jit)
+                        set(_qjs_arm64_pg_jit "ON")
+                    endif()
+                endif()
+            endif()
+            unset(_qjs_arm64_pg_manifest)
+            if(NOT _qjs_arm64_pg_jit STREQUAL "${_qjs_apple_expected_pregen_jit}")
+                set(frame_unavailable
+                    "MACOS_ARM64 pregen bundle has baseline_jit=${_qjs_arm64_pg_jit}, while target requires QJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} (re-export pregen with -DQJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} for iOS/tvOS/watchOS/visionOS/Mac Catalyst or zero-JIT builds)"
+                )
+            endif()
+        endif()
+    endif()
+    if(NOT frame_unavailable AND QJS_USE_PREGEN_ASM)
         # Previously exported bundles may carry different native feature settings.
         set(_vm_receipt "${QJS_PREGEN_DIR}/macos_arm64/generated/aarch64-vm/VM.json")
         if(EXISTS "${_vm_receipt}")

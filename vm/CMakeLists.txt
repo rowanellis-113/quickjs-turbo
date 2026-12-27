@@ -238,25 +238,94 @@ if(QJS_USE_PREGEN_ASM
     )
 endif()
 
-include(cmake/common/InterpreterOptions.cmake)
 set(_qjs_darwin_macos_jit_ok FALSE)
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin"
    AND NOT IOS
    AND NOT TVOS
-   AND NOT WATCHOS)
+   AND NOT WATCHOS
+   AND NOT VISIONOS)
+    get_directory_property(_qjs_dir_compile_opts COMPILE_OPTIONS)
+    set(_qjs_apple_jit_flags_raw
+        "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL} ${CMAKE_C_FLAGS_DEBUG} ${_qjs_dir_compile_opts}"
+    )
     string(TOLOWER "${CMAKE_OSX_SYSROOT}" _qjs_osx_sysroot_lc)
     string(TOLOWER "${CMAKE_C_COMPILER_TARGET}" _qjs_c_target_lc)
-    string(TOLOWER "${CMAKE_C_FLAGS}" _qjs_c_flags_lc)
-    if(NOT _qjs_osx_sysroot_lc MATCHES "(^|[/\\\\])(iphone|appletv|watch|xr)"
-       AND NOT _qjs_c_target_lc MATCHES "(ios|tvos|watchos|xros|macabi)"
+    string(TOLOWER "${_qjs_apple_jit_flags_raw}" _qjs_c_flags_lc)
+    if(NOT
+       _qjs_osx_sysroot_lc
+       MATCHES
+       "(^|[/\\\\])(iphoneos|iphonesimulator|appletvos|appletvsimulator|watchos|watchsimulator|xros|xrsimulator|driverkit)([0-9.]*\\.(platform|sdk))?($|[/\\\\])"
+       AND NOT _qjs_c_target_lc MATCHES "(ios|tvos|watchos|xros|driverkit|macabi)"
        AND NOT
            _qjs_c_flags_lc
            MATCHES
-           "(miphoneos-version-min|mios-simulator-version-min|mtvos-version-min|mwatchos-version-min|mxros-version-min|macabi|apple-ios|apple-tvos|apple-watchos|apple-xros)"
+           "(miphoneos-version-min|mios-simulator-version-min|mtvos-version-min|mwatchos-version-min|mxros-version-min|macabi|apple-ios|apple-tvos|apple-watchos|apple-xros|apple-driverkit)"
     )
-        set(_qjs_darwin_macos_jit_ok TRUE)
+        if(CMAKE_SCRIPT_MODE_FILE OR NOT CMAKE_C_COMPILER)
+            set(_qjs_darwin_macos_jit_ok TRUE)
+        else()
+            include(CheckCSourceCompiles)
+            set(_qjs_apple_jit_probe_fp
+                "${CMAKE_C_COMPILER}|${CMAKE_OSX_SYSROOT}|${CMAKE_OSX_ARCHITECTURES}|${CMAKE_C_COMPILER_TARGET}|${_qjs_apple_jit_flags_raw}"
+            )
+            if(NOT "${_QJS_DARWIN_JIT_PROBE_FP}" STREQUAL "${_qjs_apple_jit_probe_fp}")
+                unset(QJS_DARWIN_TARGET_OS_OSX_JIT_OK CACHE)
+                set(_QJS_DARWIN_JIT_PROBE_FP
+                    "${_qjs_apple_jit_probe_fp}"
+                    CACHE INTERNAL "Fingerprint for QJS_DARWIN_TARGET_OS_OSX_JIT_OK")
+            endif()
+            set(_qjs_saved_jit_try_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+            set(_qjs_saved_jit_req_flags "${CMAKE_REQUIRED_FLAGS}")
+            set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+            set(_qjs_probe_extra_flags "")
+            set(_qjs_take_next FALSE)
+            foreach(_qjs_opt IN LISTS _qjs_dir_compile_opts)
+                if(_qjs_opt MATCHES "\\$<")
+                    set(_qjs_take_next FALSE)
+                elseif(_qjs_take_next)
+                    string(APPEND _qjs_probe_extra_flags " \"${_qjs_opt}\"")
+                    set(_qjs_take_next FALSE)
+                elseif(_qjs_opt MATCHES "^(-target|-isysroot)$")
+                    string(APPEND _qjs_probe_extra_flags " ${_qjs_opt}")
+                    set(_qjs_take_next TRUE)
+                elseif(_qjs_opt MATCHES "^(--target=|--sysroot=|-m.*version-min=|-mtargetos=)")
+                    string(APPEND _qjs_probe_extra_flags " \"${_qjs_opt}\"")
+                endif()
+            endforeach()
+            if(_qjs_probe_extra_flags)
+                set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS}${_qjs_probe_extra_flags}")
+            endif()
+            check_c_source_compiles(
+                "#include <TargetConditionals.h>\n#if !(defined(TARGET_OS_OSX) && TARGET_OS_OSX && !(defined(TARGET_OS_MACCATALYST) && TARGET_OS_MACCATALYST))\n#error Not pure macOS TARGET_OS_OSX\n#endif\nint qjs_darwin_macos_jit_probe(void) { return 0; }"
+                QJS_DARWIN_TARGET_OS_OSX_JIT_OK)
+            set(CMAKE_REQUIRED_FLAGS "${_qjs_saved_jit_req_flags}")
+            if(_qjs_saved_jit_try_type)
+                set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_qjs_saved_jit_try_type}")
+            else()
+                unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+            endif()
+            if(QJS_DARWIN_TARGET_OS_OSX_JIT_OK)
+                set(_qjs_darwin_macos_jit_ok TRUE)
+            endif()
+        endif()
     endif()
 endif()
+set(_qjs_jit_tvm_prereqs FALSE)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY
+   AND QJS_PROPERTY_IC
+   AND QJS_HYBRID_GC
+   AND QJS_TURBO_COROUTINE_SEGMENTS
+   AND QJS_REALM_ISOLATION)
+    set(_qjs_jit_tvm_prereqs TRUE)
+endif()
+set(_qjs_apple_expected_pregen_jit "OFF")
+if(NOT _qjs_jit_requested STREQUAL "OFF"
+   AND _qjs_darwin_macos_jit_ok
+   AND _qjs_jit_tvm_prereqs)
+    set(_qjs_apple_expected_pregen_jit "ON")
+endif()
+
+include(cmake/common/InterpreterOptions.cmake)
 set(_qjs_jit_supported_backend FALSE)
 if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
    OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
@@ -269,12 +338,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
     set(_qjs_jit_supported_backend TRUE)
 endif()
 set(_qjs_jit_tvm_active FALSE)
-if(QJS_ENABLE_INTERP_FRAME
-   AND QJS_ENABLE_TURBO_CORE_OVERLAY
-   AND QJS_PROPERTY_IC
-   AND QJS_HYBRID_GC
-   AND QJS_TURBO_COROUTINE_SEGMENTS
-   AND QJS_REALM_ISOLATION)
+if(QJS_ENABLE_INTERP_FRAME AND _qjs_jit_tvm_prereqs)
     set(_qjs_jit_tvm_active TRUE)
 endif()
 set(QJS_BASELINE_JIT_EFFECTIVE OFF)
@@ -297,7 +361,7 @@ else()
         else()
             message(
                 WARNING
-                    "QJS_BASELINE_JIT=ON requested, but target backend '${QJS_FRAME_BACKEND_EFFECTIVE}' (system=${CMAKE_SYSTEM_NAME}) does not support native TJIT+RJIT (supported TVM backends: LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64, ANDROID_X86_64, WIN_X86_64, MACOS_X86_64/MACOS_ARM64 on Darwin); Baseline JIT is disabled for this build."
+                    "QJS_BASELINE_JIT=ON requested, but target backend '${QJS_FRAME_BACKEND_EFFECTIVE}' (system=${CMAKE_SYSTEM_NAME}) does not support native TJIT+RJIT (supported TVM backends: LINUX_X86_64, LINUX_AARCH64, ANDROID_ARM64, ANDROID_X86_64, WIN_X86_64, MACOS_X86_64/MACOS_ARM64 on macOS TARGET_OS_OSX); Baseline JIT is disabled for this build."
             )
         endif()
     else()
@@ -324,7 +388,7 @@ if(_qjs_is_wasm32_target AND QJS_ENABLE_TURBO_CORE_OVERLAY)
         AND NOT BUILD_SHARED_LIBS
         AND NOT QJS_ENABLE_ASAN
         AND NOT QJS_ENABLE_GC_STRESS)
-        find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+        find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(Python3_FOUND)
             set(_qjs_wjit_eligible TRUE)
         endif()

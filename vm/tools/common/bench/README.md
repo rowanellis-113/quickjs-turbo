@@ -87,6 +87,7 @@ python3 -B vm/tools/common/bench/run_bench.py --target realworld-npm100 \
 See [realworld-npm100/README.md](realworld-npm100/README.md) for bundle installation (`build_bundles.mjs --install`), `--verify-only`, and upstream unit test suites (`run_upstream_tests.py`).
 
 - Full Linux / Android alternating multi-peer cohorts remain available directly via `linux-build-peers.py`, `linux-peers.py`, and `linux-compiler-memory.py` below.
+- Full macOS 5-way alternating release cohorts (V8-v7 + `micro56` + all 17 JetStream workloads including Bellard + optional 4-way `nsh_jscall` with Darwin `/usr/bin/time -l` peak RSS) are implemented in [`macos_cohort.py`](macos_cohort.py) and invoked via the per-architecture `bench_macos.py` runners under `vm/tools/*/macos/`.
 
 ## JetStream 3.0: Ten Application Workloads in QuickJS Shells
 
