@@ -9152,7 +9152,8 @@ static int test_u85_short_recursion_and_interrupt(void)
             "let csum = 0;\n"
             "for (let i = 0; i < 60; i++) csum += (new CtorSelf(4)).v;\n"
             "[callViaFolded(sub, 60), csum].join(',');\n";
-        JSValue gv = JS_Eval(ctx, guard_src, strlen(guard_src), "<u85-guards>", JS_EVAL_TYPE_GLOBAL);
+        JSValue gv =
+            JS_Eval(ctx, guard_src, strlen(guard_src), "<u85-guards>", JS_EVAL_TYPE_GLOBAL);
         CHECK(!JS_IsException(gv), "u85 guards eval");
         const char *gs = JS_ToCString(ctx, gv);
         CHECK(gs != NULL, "u85 guards to cstring");
