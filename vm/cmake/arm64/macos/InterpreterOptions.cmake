@@ -17,9 +17,7 @@ elseif(
     OR QJS_BUILD_CLI_STATIC
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
-        AND NOT QJS_SANITIZE_NATIVE_VM
-        AND NOT _qjs_san_native_ok)
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
@@ -248,7 +246,7 @@ function(_qjs_macos_arm64_check_abi)
             elseif(
                 _flag
                 MATCHES
-                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities)$"
+                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities|-ffp-model=(fast|aggressive).*|-fapprox-func|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
             )
                 set(frame_unavailable
                     "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics"

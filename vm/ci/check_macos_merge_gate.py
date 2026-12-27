@@ -2422,7 +2422,7 @@ def check_arm64_pregen_ndebug_probe(
                 "Ninja",
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DCMAKE_OSX_ARCHITECTURES=arm64",
-                "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
             ]
         )
         if cfg_sib.returncode != 0:
@@ -2540,7 +2540,7 @@ def check_arm64_pregen_ndebug_probe(
             "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_OSX_ARCHITECTURES=arm64",
-            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
         ]
     )
     if cfg_su.returncode != 0:
@@ -2591,7 +2591,7 @@ def check_arm64_pregen_ndebug_probe(
             "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_OSX_ARCHITECTURES=arm64",
-            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
         ]
     )
     if cfg_sue.returncode != 0:

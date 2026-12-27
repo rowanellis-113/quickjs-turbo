@@ -3067,13 +3067,96 @@ class DockerBenchEnvTests(unittest.TestCase):
 
         # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
         # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).
-        macos_check = (
+        macos_check_path = (
             repo_root / "vm" / "cmake" / "arm64" / "macos" / "check-c-compile-options.sh"
-        ).read_text(encoding="utf-8")
+        )
+        macos_check = macos_check_path.read_text(encoding="utf-8")
         self.assertIn("QJS_SANITIZE_NATIVE_VM", macos_check)
         self.assertIn(
             "-fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined", macos_check
         )
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            fake_cc = td_path / "clang"
+            fake_cc.write_text(
+                "#!/bin/sh\n"
+                'if [ "$1" = "-###" ]; then\n'
+                '  if [ -n "${FAKE_CC1_EXTRA:-}" ]; then\n'
+                '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/asan.txt" "%s"\\n\' "$FAKE_CC1_EXTRA" >&2\n'
+                "  else\n"
+                '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/asan.txt"\\n\' >&2\n'
+                "  fi\n"
+                "fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_cc.chmod(0o755)
+            fake_py = td_path / "python3"
+            fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_py.chmod(0o755)
+            rsp = td_path / "flags.rsp"
+            rsp.write_text("-O2 -fsanitize=address,undefined\n", encoding="utf-8")
+            env_san = os.environ.copy()
+            env_san["QJS_SANITIZE_NATIVE_VM"] = "1"
+            p_ok = subprocess.run(
+                [
+                    "/bin/sh",
+                    str(macos_check_path),
+                    "qjs",
+                    str(fake_py),
+                    "-B",
+                    "backport-core.py",
+                    "--",
+                    str(fake_cc),
+                    "-c",
+                    "foo.c",
+                    f"@{rsp}",
+                ],
+                env=env_san,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_ok.returncode, 0, p_ok.stderr)
+            env_bad_cc1 = env_san.copy()
+            env_bad_cc1["FAKE_CC1_EXTRA"] = "-fapprox-func"
+            p_bad_cc1 = subprocess.run(
+                [
+                    "/bin/sh",
+                    str(macos_check_path),
+                    "qjs",
+                    str(fake_py),
+                    "-B",
+                    "backport-core.py",
+                    "--",
+                    str(fake_cc),
+                    "-c",
+                    "foo.c",
+                    f"@{rsp}",
+                ],
+                env=env_bad_cc1,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_bad_cc1.returncode, 0)
+            self.assertIn("-fapprox-func", p_bad_cc1.stderr)
+            p_bad_fuzz = subprocess.run(
+                [
+                    "/bin/sh",
+                    str(macos_check_path),
+                    "qjs",
+                    str(fake_cc),
+                    "-c",
+                    "foo.c",
+                    "-fsanitize=fuzzer-no-link",
+                ],
+                env=env_san,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(p_bad_fuzz.returncode, 0)
 
 
 class VerifyElfSdkTests(unittest.TestCase):

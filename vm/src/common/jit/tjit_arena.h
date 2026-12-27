@@ -947,6 +947,9 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
             jrt->arena_res_size = rsz;
             jrt->arena_res_used = 0;
             jrt->arena_t1_top = rsz;
+        } else if (errno == EPERM || errno == EACCES || errno == EINVAL) {
+            jrt->enabled = 0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
+            return NULL;
         }
     }
     void *mem = MAP_FAILED;

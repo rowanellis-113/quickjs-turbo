@@ -9584,6 +9584,80 @@ static int test_u87_dual_arch_audit_parity(void)
     return 0;
 }
 
+static int test_u88_mega_1hop_proto_invalidation(void)
+{
+    static const char *src = "(function () {\n"
+                             "  var proto = { v: 11 };\n"
+                             "  var objs = [\n"
+                             "    { __proto__: proto, a: 1 },\n"
+                             "    { __proto__: proto, b: 2 },\n"
+                             "    { __proto__: proto, c: 3 },\n"
+                             "    { __proto__: proto, d: 4 },\n"
+                             "    { __proto__: proto, e: 5 },\n"
+                             "    { __proto__: proto, f: 6 }\n"
+                             "  ];\n"
+                             "  function readV(o) { return o.v; }\n"
+                             "  var s1 = 0;\n"
+                             "  for (var i = 0; i < 60; i++) s1 += readV(objs[i % objs.length]);\n"
+                             "  delete proto.v;\n"
+                             "  var s2 = String(readV(objs[0])) + ',' + String(readV(objs[3]));\n"
+                             "  var gcalls = 0;\n"
+                             "  Object.defineProperty(proto, 'v', {\n"
+                             "    configurable: true,\n"
+                             "    get: function () { gcalls++; return 77; }\n"
+                             "  });\n"
+                             "  var s3 = readV(objs[1]) + readV(objs[4]);\n"
+                             "  return s1 + '|' + s2 + '|' + s3 + '|' + gcalls;\n"
+                             "})();";
+    char ref_buf[128];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        CHECK(rt != NULL, "u88 rt");
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u88 ctx");
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u88>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U88 mismatch: jit='%s' != tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U88 1-hop mega_cache prototype invalidation & getter parity: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -9758,6 +9832,8 @@ int main(void)
     if (test_u86_audit_aab26937_regressions() != 0)
         return 1;
     if (test_u87_dual_arch_audit_parity() != 0)
+        return 1;
+    if (test_u88_mega_1hop_proto_invalidation() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

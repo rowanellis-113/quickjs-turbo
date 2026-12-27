@@ -15,6 +15,7 @@ fail_flag() {
 check_token() {
     tok="$1"
     prev_tok="$2"
+    is_cc1="${3:-0}"
     if [ "$prev_tok" = "-target" ] || [ "$prev_tok" = "--target" ] || [ "$prev_tok" = "-triple" ]; then
         case "$tok" in
             arm64e | arm64e-*)
@@ -33,18 +34,26 @@ check_token() {
             if [ "${QJS_SANITIZE_NATIVE_VM:-0}" != "1" ]; then
                 fail_flag "$tok" "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
             fi
-            case "$tok" in
-                -fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined | -fsanitize=undefined,address | -fsanitize-trap=undefined | -fsanitize-address-* | -fsanitize=fuzzer-no-link | -fsanitize-coverage=trace-pc | -fsanitize=alignment*)
-                    ;;
-                *)
-                    fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan/coverage flags"
-                    ;;
-            esac
+            if [ "$is_cc1" = "1" ]; then
+                case "$tok" in
+                    *thread* | *memory* | *fuzzer* | *hwaddress* | *dataflow* | *cfi* | *safe-stack* | *shadow-call-stack* | -fsanitize-coverage*)
+                        fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan flags"
+                        ;;
+                esac
+            else
+                case "$tok" in
+                    -fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined | -fsanitize=undefined,address | -fsanitize-trap=undefined | -fsanitize-address-* | -fsanitize=alignment*)
+                        ;;
+                    *)
+                        fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan flags"
+                        ;;
+                esac
+            fi
             ;;
         arm64e | -target=arm64e | -target=arm64e-* | --target=arm64e | --target=arm64e-*)
             fail_flag "$tok" "MACOS_ARM64 does not qualify arm64e (pointer authentication)"
             ;;
-        -Ofast | -ffast-math | -ffinite-math-only | -funsafe-math-optimizations | -fno-signed-zeros | -freciprocal-math | -fassociative-math | -fno-trapping-math | -fsingle-precision-constant | -ffp-contract=fast | -fno-honor-nans | -fno-honor-infinities | -menable-no-infs | -menable-no-nans | -menable-unsafe-fp-math | -mreassociate)
+        -Ofast | -ffast-math | -ffinite-math-only | -funsafe-math-optimizations | -fno-signed-zeros | -freciprocal-math | -fassociative-math | -fno-trapping-math | -fsingle-precision-constant | -ffp-contract=fast | -fno-honor-nans | -fno-honor-infinities | -ffp-model=fast* | -ffp-model=aggressive* | -fapprox-func | -menable-no-infs | -menable-no-nans | -menable-unsafe-fp-math | -mreassociate)
             fail_flag "$tok" "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics"
             ;;
     esac
@@ -187,28 +196,34 @@ if [ "$is_c" -eq 1 ]; then
     # When response files are used, also verify Clang's own expanded -cc1 frontend
     # invocation so any driver-specific response-file escaping or expansion is checked.
     if [ "$has_rsp" -eq 1 ]; then
-        cc_bin="$1"
-        shift_cc=0
-        case "$(basename "$cc_bin")" in
-            ccache | sccache | distcc)
-                if [ "$#" -ge 2 ]; then
-                    cc_bin="$2"
-                    shift_cc=1
-                fi
-                ;;
-        esac
         cc_tmp=$(mktemp "${TMPDIR:-/tmp}/qjs-arm64-cc1.XXXXXX")
-        if [ "$shift_cc" -eq 1 ]; then
-            (
-                shift 2
+        (
+            if [ "$#" -gt 0 ]; then
+                case "$(basename "$1")" in
+                    python* | pypy*)
+                        while [ "$#" -gt 0 ]; do
+                            cur="$1"
+                            shift
+                            if [ "$cur" = "--" ]; then
+                                break
+                            fi
+                        done
+                        ;;
+                esac
+            fi
+            if [ "$#" -gt 0 ]; then
+                case "$(basename "$1")" in
+                    ccache | sccache | distcc)
+                        shift
+                        ;;
+                esac
+            fi
+            if [ "$#" -gt 0 ]; then
+                cc_bin="$1"
+                shift
                 "$cc_bin" -### "$@" > "$cc_tmp" 2>&1 || true
-            )
-        else
-            (
-                shift 1
-                "$cc_bin" -### "$@" > "$cc_tmp" 2>&1 || true
-            )
-        fi
+            fi
+        )
         cc1_line=$(grep '"-cc1"' "$cc_tmp" | head -n 1 || true)
         rm -f "$cc_tmp"
         if [ -n "$cc1_line" ]; then
@@ -216,7 +231,7 @@ if [ "$is_c" -eq 1 ]; then
             printf '%s\n' "$cc1_line" > "$cc1_toks"
             prev=""
             tokenize_rsp "$cc1_toks" | while IFS= read -r tok; do
-                check_token "$tok" "$prev"
+                check_token "$tok" "$prev" 1
                 prev="$tok"
             done || {
                 rm -f "$cc1_toks"
