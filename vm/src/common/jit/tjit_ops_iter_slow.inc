@@ -422,18 +422,21 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
 {
     JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
+    int ktag = JS_VALUE_GET_TAG(sp[-2]);
     if (likely(JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_OBJECT &&
-               JS_VALUE_GET_TAG(sp[-2]) == JS_TAG_STRING)) {
+               (ktag == JS_TAG_STRING || ktag == JS_TAG_SYMBOL))) {
 #ifdef QJS_PROPERTY_IC
         JSObject *p = JS_VALUE_GET_OBJ(sp[-1]);
-        JSString *str = JS_VALUE_GET_STRING(sp[-2]);
+        JSString *str = (JSString *)JS_VALUE_GET_PTR(sp[-2]);
         JSShape *sh = p->shape;
         JSRuntime *rt = ctx->rt;
         TJitRuntime *jrt = rt->tjit_rt;
-        if (likely(!p->is_exotic && str->atom_type == JS_ATOM_TYPE_STRING && jrt != NULL &&
-                   !str->is_wide_char)) {
-            uint32_t slen = (uint32_t)str->len;
-            if (!(slen > 0u && (uint32_t)(str8(str)[0] - (uint8_t)'0') <= 9u)) {
+        int key_ok = (ktag == JS_TAG_SYMBOL)
+                         ? (str != NULL)
+                         : (str->atom_type == JS_ATOM_TYPE_STRING && !str->is_wide_char &&
+                            !(str->len > 0 && (uint32_t)(str8(str)[0] - (uint8_t)'0') <= 9u));
+        if (likely(!p->is_exotic && jrt != NULL && key_ok)) {
+            {
                 JSObject *oproto_ic =
                     (JS_VALUE_GET_TAG(ctx->class_proto[JS_CLASS_OBJECT]) == JS_TAG_OBJECT)
                         ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
@@ -504,8 +507,13 @@ static __maybe_unused int tjit_slow_in(TJitState *st)
                             }
                         }
                         if (cur == NULL) {
+                            (void)tjit_ensure_mega_cache(jrt);
                             tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, NULL, 0);
-                            if (rt->property_ic_mega_epoch != 0) {
+                            if (rt->property_ic_mega_epoch != 0 &&
+                                (((sh->is_hashed & JS_IC_MEGA_CACHED) &&
+                                  !(sh->is_hashed & JS_IC_PROTO_WEAK)) ||
+                                 (istr_ksh != sh && oproto_ic != NULL &&
+                                  oproto_ic->is_prototype))) {
                                 ie->shape = istr_ksh;
                                 ie->str = str;
                                 ie->atom = (uint32_t)atom;
@@ -1707,7 +1715,7 @@ static __maybe_unused int tjit_slow_apply(TJitState *st, int magic)
 
 static inline int tjit_array_iter_intact(JSContext *ctx, TJitRuntime *jrt);
 
-static __maybe_unused int tjit_slow_elided_args_get(TJitState *st)
+static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int aloc)
 {
     JSContext *ctx = st->ctx;
     JSValue *sp = st->sp;
@@ -1719,12 +1727,37 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st)
             sp[-1] = JS_DupValue(ctx, st->argv[k]);
             return 0;
         }
+        if (k >= 0 && !(aloc >= 0 && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)) {
+            JSObject *op = JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])
+                               ? JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])
+                               : NULL;
+            if (likely(op && !op->is_exotic && op->shape && op->shape->proto == NULL)) {
+                JSProperty *pr = NULL;
+                if (likely(!find_own_property(&pr, op, __JS_AtomFromUInt32((uint32_t)k)))) {
+                    sp[-1] = JS_UNDEFINED;
+                    return 0;
+                }
+            }
+        }
     }
-    JSValue aobj = js_build_arguments(ctx, st->argc, st->argv);
-    if (unlikely(JS_IsException(aobj)))
-        return 1;
+    JSValue aobj;
+    int cached = 0;
+    if (aloc >= 0 && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT) {
+        aobj = st->var_buf[aloc];
+        cached = 1;
+    } else {
+        aobj = js_build_arguments(ctx, st->argc, st->argv);
+        if (unlikely(JS_IsException(aobj)))
+            return 1;
+        if (aloc >= 0) {
+            JS_FreeValue(ctx, st->var_buf[aloc]);
+            st->var_buf[aloc] = aobj;
+            cached = 1;
+        }
+    }
     JSValue res = JS_GetPropertyValue(ctx, aobj, idx_val);
-    JS_FreeValue(ctx, aobj);
+    if (!cached)
+        JS_FreeValue(ctx, aobj);
     if (unlikely(JS_IsException(res))) {
         sp[-1] = JS_UNDEFINED;
         return 1;
@@ -1820,6 +1853,8 @@ static __maybe_unused int tjit_materialize_elided_args(TJitState *st, int32_t al
     JSContext *ctx = st->ctx;
     st->pc = st->b->byte_code_buf + pc_off;
     tjit_ensure_leaf_sf_pc(st, 0);
+    if (aloc >= 0 && JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)
+        return 0;
     JSValue aobj = js_build_arguments(ctx, st->argc, st->argv);
     if (unlikely(JS_IsException(aobj)))
         return 1;

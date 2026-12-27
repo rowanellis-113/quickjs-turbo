@@ -68,7 +68,8 @@ emit_range_start:
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1, 0, 0);
+                int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1,
+                                           (uint32_t)cu->elide_args_loc, 0);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;
@@ -1389,7 +1390,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_cmp32_ri(c, X_RCX, 6);
             x_jcc(c, X_CC_E, fr_commit_r9);
         }
-        if (cu->has_self_fast_entry && !cu->use_thin_self_st) {
+        if (cu->has_self_fast_entry) {
             int32_t fr_not_s4 = tb_new_label(c);
             x_cmp32_ri(c, X_RCX, 4);
             x_jcc(c, X_CC_NE, fr_not_s4);

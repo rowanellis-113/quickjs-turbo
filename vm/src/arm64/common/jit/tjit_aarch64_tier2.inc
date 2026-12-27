@@ -5371,9 +5371,9 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow =
-                    a64_t2_add_cold(cu, A64_T2_COLD_HELPER0, p2, p2 + 1u, cont,
-                                    (void *)(uintptr_t)tjit_slow_elided_args_get, 0, 0, NULL);
+                int32_t slow = a64_t2_add_cold(cu, A64_T2_COLD_HELPER0_U32, p2, p2 + 1u, cont,
+                                               (void *)(uintptr_t)tjit_slow_elided_args_get,
+                                               (uint32_t)cu->elide.elide_args_loc, 0, NULL);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;
@@ -10084,10 +10084,19 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 break;
             }
             case OP_put_loc_check_init: {
-                a64_mov_ri32(c, A64_X1, (int32_t)get_u16(bc + pos + 1));
-                a64_mov_ri32(c, A64_X2, 2);
-                a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_loc_check, 1,
-                                          &did_helper);
+                uint32_t idx = get_u16(bc + pos + 1);
+                int32_t disp = (int32_t)(idx * 16u);
+                int32_t cont_lbl = tb_new_label(c);
+                int32_t slow_lbl =
+                    a64_t2_add_cold(cu, A64_T2_COLD_HELPER2_U32, pos, next_pos, cont_lbl,
+                                    (void *)(uintptr_t)tjit_slow_loc_check, idx, 2u, NULL);
+                a64_ldr32(c, A64_X1, A64_TJIT_LOC, disp + 8);
+                a64_cmp_ri(c, 0, A64_X1, JS_TAG_UNINITIALIZED);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldp_jsval(c, A64_X8, A64_X9, A64_TJIT_SP, -16);
+                a64_stp_jsval(c, A64_X8, A64_X9, A64_TJIT_LOC, disp);
+                a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                tb_bind_label(c, cont_lbl);
                 break;
             }
             case OP_get_var_ref0:
@@ -11577,7 +11586,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_cmp_ri(c, 0, A64_X12, 6);
                 a64_b_cond_lbl(c, A64_CC_EQ, fr_commit_x9);
             }
-            if (cu->has_self_fast_entry && !cu->use_thin_self_st) {
+            if (cu->has_self_fast_entry) {
                 int32_t fr_not_s4 = tb_new_label(c);
                 a64_cmp_ri(c, 0, A64_X12, 4);
                 a64_b_cond_lbl(c, A64_CC_NE, fr_not_s4);
@@ -12069,7 +12078,7 @@ static TJitCode *tjit_a64_compile_tier2(JSContext *ctx, JSFunctionBytecode *b,
     TJitRuntime *jrt = rt->tjit_rt;
     if (!jrt || !jrt->enabled || b->func_kind != JS_FUNC_NORMAL)
         return NULL;
-    if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 65536)
+    if (!b->byte_code_buf || b->byte_code_len <= 0 || b->byte_code_len > 16384)
         return NULL;
 
     uint8_t *hstub = tjit_a64_ensure_helper_stub(jrt);

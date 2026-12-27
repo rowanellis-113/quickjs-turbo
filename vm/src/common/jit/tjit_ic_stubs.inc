@@ -3477,16 +3477,24 @@ static __maybe_unused void tjit_mega_cache_fill(JSContext *ctx, JSShape *rec_sh,
         }
         return;
     }
-    /* Mark rec_sh with JS_IC_MEGA_CACHED (bumps property_ic_mega_epoch on del_shape_hash)
-     * and every prototype along rec_sh->proto .. holder/NULL as is_prototype: zero refcount! */
-    rec_sh->is_hashed |= JS_IC_MEGA_CACHED;
+    /* Mark every prototype along rec_sh->proto .. holder/NULL as is_prototype: zero refcount!
+     * Only mark rec_sh with JS_IC_MEGA_CACHED and commit the cache entry once the traversal
+     * cleanly reaches holder (NULL for negative caches, up to 16 hops; up to 5 hops for proto hits). */
+    const int max_hops = (holder == NULL) ? 16 : 5;
     JSObject *cur = rec_sh->proto;
-    for (int hops = 0; cur && hops < 5; hops++) {
+    int reached = (cur == holder);
+    for (int hops = 0; cur && !reached && hops < max_hops; hops++) {
         cur->is_prototype = true;
-        if (cur == holder)
-            break;
         cur = cur->shape->proto;
+        if (cur == holder) {
+            if (cur != NULL)
+                cur->is_prototype = true;
+            reached = 1;
+        }
     }
+    if (!reached)
+        return;
+    rec_sh->is_hashed |= JS_IC_MEGA_CACHED;
     TJitMegaEntry *mc = (TJitMegaEntry *)jrt->mega_cache;
     uint32_t idx0 =
         (uint32_t)((((uintptr_t)rec_sh >> 5) ^ (atom * 0x9e3779b1u)) & (TJIT_MEGA_CACHE_SIZE - 4u));
@@ -7160,8 +7168,11 @@ static inline int tjit_try_get_obj_str_key(JSContext *ctx, JSObject *p, JSString
             (sh->prop_count == 0 && oproto_ic != NULL && sh->proto == oproto_ic &&
              !oproto_ic->is_exotic && oproto_ic->shape != NULL && oproto_ic->shape->proto == NULL);
         if (str->atom_type == JS_ATOM_TYPE_STRING && can_istr_unset && jrt) {
+            (void)tjit_ensure_mega_cache(jrt);
             tjit_mega_cache_fill(ctx, sh, (uint32_t)atom, NULL, 0);
-            if (rt->property_ic_mega_epoch != 0) {
+            if (rt->property_ic_mega_epoch != 0 &&
+                (((sh->is_hashed & JS_IC_MEGA_CACHED) && !(sh->is_hashed & JS_IC_PROTO_WEAK)) ||
+                 (istr_ksh != sh && oproto_ic != NULL && oproto_ic->is_prototype))) {
                 TJitIStrPropEntry *ic_tbl = tjit_ensure_istr_cache(jrt);
                 if (ic_tbl) {
                     uint32_t ii = (uint32_t)((((uintptr_t)istr_ksh >> 5) ^ ((uintptr_t)str >> 4)) &

@@ -165,7 +165,7 @@ def generate(
     candidate = """
 static FRAME_CODE bool js_linux_arguments_prefix(JSFunctionBytecode *b)
 {
-    if(FRAME_SUPPORTED(b))return false;
+    if(FRAME_SUPPORTED(b)||FRAME_KIND(b)==128)return false;
     if(FRAME_KIND(b)==ARGUMENTS_KIND && ARGUMENTS_MARKER(b)==ARGUMENTS_READY)return true;
     if(FRAME_KIND(b)==ARGUMENTS_REJECTED && ARGUMENTS_MARKER(b)==ARGUMENTS_DENIED)return false;
     unsigned limit=b->byte_code_len<17?b->byte_code_len:17;

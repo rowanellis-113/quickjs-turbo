@@ -277,8 +277,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin"
             set(_qjs_saved_jit_req_flags "${CMAKE_REQUIRED_FLAGS}")
             set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
             set(_qjs_probe_extra_flags "")
+            set(_qjs_flat_compile_opts "")
+            foreach(_qjs_raw_opt IN LISTS _qjs_dir_compile_opts)
+                if(_qjs_raw_opt MATCHES "^SHELL:(.*)$")
+                    separate_arguments(_qjs_shell_toks UNIX_COMMAND "${CMAKE_MATCH_1}")
+                    list(APPEND _qjs_flat_compile_opts ${_qjs_shell_toks})
+                else()
+                    list(APPEND _qjs_flat_compile_opts "${_qjs_raw_opt}")
+                endif()
+            endforeach()
             set(_qjs_take_next FALSE)
-            foreach(_qjs_opt IN LISTS _qjs_dir_compile_opts)
+            foreach(_qjs_opt IN LISTS _qjs_flat_compile_opts)
                 if(_qjs_opt MATCHES "\\$<")
                     set(_qjs_take_next FALSE)
                 elseif(_qjs_take_next)
@@ -442,7 +451,8 @@ xcheck_add_c_compiler_flag(-Wall)
 if(NOT MSVC
    AND NOT IOS
    AND NOT TVOS
-   AND NOT WATCHOS)
+   AND NOT WATCHOS
+   AND NOT VISIONOS)
     if(QJS_BUILD_WERROR)
         xcheck_add_c_compiler_flag(-Werror)
     endif()
@@ -1322,7 +1332,8 @@ if(NOT QJS_BUILD_LIBC)
        AND QJS_BUILD_CLI
        AND NOT IOS
        AND NOT TVOS
-       AND NOT WATCHOS)
+       AND NOT WATCHOS
+       AND NOT VISIONOS)
         set(_qjs_install_libc ON)
     endif()
     if(_qjs_install_libc)
@@ -1752,13 +1763,15 @@ if(QJS_ENABLE_INSTALL)
            AND NOT IOS
            AND NOT TVOS
            AND NOT WATCHOS
+           AND NOT VISIONOS
           ))
         install(FILES "${QJS_UPSTREAM_DIR}/quickjs-libc.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     endif()
     if(QJS_BUILD_CLI
        AND NOT IOS
        AND NOT TVOS
-       AND NOT WATCHOS)
+       AND NOT WATCHOS
+       AND NOT VISIONOS)
         install(TARGETS qjs_exe RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
         install(TARGETS qjsc RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     endif()
@@ -1793,7 +1806,8 @@ if(QJS_ENABLE_INSTALL)
        AND QJS_BUILD_CLI
        AND NOT IOS
        AND NOT TVOS
-       AND NOT WATCHOS)
+       AND NOT WATCHOS
+       AND NOT VISIONOS)
         install(
             TARGETS qjs-libc
             EXPORT quickjs-turboTargets

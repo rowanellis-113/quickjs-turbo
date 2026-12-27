@@ -291,6 +291,33 @@ if(NOT frame_unavailable)
             )
         else()
             _qjs_macos_arm64_check_abi()
+            if(NOT frame_unavailable)
+                if(NOT _qjs_macos_arm64_is_multi AND NOT CMAKE_BUILD_TYPE)
+                    set(_qjs_arm64_ndebug_configs "__QJS_DEFAULT__")
+                else()
+                    set(_qjs_arm64_ndebug_configs "${_qjs_macos_arm64_configs}")
+                endif()
+                include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
+                qjs_probe_effective_ndebug(
+                    _qjs_arm64_ndebug_ok
+                    _qjs_arm64_failed_cfg
+                    _qjs_arm64_opaque_dep
+                    "qjs-macos-arm64-ndebug"
+                    0
+                    "${_qjs_arm64_ndebug_configs}"
+                    "${_qjs_macos_arm64_is_multi}")
+                if(_qjs_arm64_opaque_dep)
+                    if(NOT frame_requested STREQUAL "MACOS_ARM64")
+                        set(frame_unavailable
+                            "MACOS_ARM64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_arm64_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=MACOS_ARM64 to defer ABI verification to target compilation"
+                        )
+                    endif()
+                elseif(NOT _qjs_arm64_ndebug_ok)
+                    set(frame_unavailable
+                        "MACOS_ARM64 requires NDEBUG (24-byte JSString ABI); configuration '${_qjs_arm64_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+                    )
+                endif()
+            endif()
         endif()
     endif()
     if(NOT frame_unavailable AND NOT QJS_USE_PREGEN_ASM)

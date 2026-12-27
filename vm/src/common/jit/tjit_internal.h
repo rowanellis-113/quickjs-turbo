@@ -1228,7 +1228,7 @@ static inline uint32_t tjit_prescan_self_call_sites(
         if (tc_branch_target(bc, p, op) >= 0 || op == OP_return || op == OP_return_undef ||
             op == OP_return_async || op == OP_throw || op == OP_throw_error || op == OP_ret ||
             op == OP_tail_call || op == OP_tail_call_method || op == OP_for_of_next ||
-            op == OP_iterator_close || op == OP_for_in_next) {
+            op == OP_iterator_close || op == OP_for_in_next || op == OP_copy_data_properties) {
             rel_h = 0;
             for (int i = 0; i < 32; i++) {
                 cand_pc[i] = -1;

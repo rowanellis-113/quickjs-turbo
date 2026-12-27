@@ -965,6 +965,12 @@ def run_cohort_main(
         started_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
         date_started = datetime.datetime.now().strftime("%Y-%m-%d")
         host_label = args.host_label or detect_host_label()
+        tjit_bin = Path(runtime_engines["turbo_tjit"]["path"])
+        try:
+            lipo_out = subprocess.check_output(["lipo", "-archs", str(tjit_bin)], text=True).strip()
+            receipt_machine = lipo_out.split()[0] if lipo_out else platform.machine()
+        except Exception:
+            receipt_machine = platform.machine()
         receipt = dict(
             platform=platform_slug,
             tag=args.tag,
@@ -972,7 +978,7 @@ def run_cohort_main(
             started_utc=started_utc,
             finished_utc="",
             os=platform.platform(),
-            machine=platform.machine(),
+            machine=receipt_machine,
             affinity_cpu=affinity_label,
             host=host_label,
             memory_definition="peak RSS (maximum resident set size in bytes / 1024) from Darwin /usr/bin/time -l",

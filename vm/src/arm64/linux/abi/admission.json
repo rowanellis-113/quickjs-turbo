@@ -9,7 +9,7 @@
     "src/common/call/large-code-policy.inc": "400f532cbcba9e505a142768f8ddbfb1a8b54e99b60297ec75dff963979d1061",
     "src/common/regexp/interpreter-literal.inc": "1afa968ea62f8ff247c984aeb81a12ef3c5f903419056c450207b648f0dd4b69",
     "tools/common/elf/admission_c.py": "c288e4ff83321d2de1eca92b40efe11de39c3d6b420c8819f8f5df68b534f272",
-    "tools/arm64/vm/admission.py": "78a873014502d940bcc076ac0d584a82f60116b7b93586747ab27743b63abe27",
+    "tools/arm64/vm/admission.py": "165bddfec3b822916e3babbb4e4169145ab8ccd55a9fd324e7522c0d95930f56",
     "asm/arm64/common/register-regexp.inc": "44c0517fcb2e46cc6287575c20ecf25bb5760aa9593aaa057218e3b5309ce882"
   },
   "opcode": "Actual compiler OP_regexp;source definition1byte/pop2/push1/no immediate",

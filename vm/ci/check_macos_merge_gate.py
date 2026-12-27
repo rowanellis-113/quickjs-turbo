@@ -2348,6 +2348,268 @@ def check_xcframework_publish(work: Path, vm_source: Path):
     print(f"MERGE_GATE_XCFRAMEWORK_OK origin={next(iter(origins))} slices=3 lock_cancel=OK")
 
 
+def check_arm64_pregen_ndebug_probe(
+    work: Path,
+    vm_source: Path,
+    pregen_dir: Path,
+    debugger: str,
+    run_native: bool,
+):
+    ndebug_probe_text = (vm_source / "cmake/common/NdebugProbe.cmake").read_text(encoding="utf-8")
+    if "IMPORTED_TARGETS" in ndebug_probe_text:
+        raise AssertionError("NdebugProbe.cmake must not use CMake 3.21+ IMPORTED_TARGETS property")
+
+    sib_consumer_src = (
+        '#include "quickjs.h"\n'
+        "#include <stdio.h>\n"
+        "int main(void) {\n"
+        "    JSRuntime *rt = JS_NewRuntime();\n"
+        "    JSContext *ctx = JS_NewContext(rt);\n"
+        '    JSValue v = JS_Eval(ctx, "21 * 2", 6, "<sib>", JS_EVAL_TYPE_GLOBAL);\n'
+        "    int32_t out = -1;\n"
+        "    if (JS_IsException(v) || JS_ToInt32(ctx, &out, v) != 0) return 2;\n"
+        '    printf("%d\\n", (int)out);\n'
+        "    JS_FreeValue(ctx, v);\n"
+        "    JS_FreeContext(ctx);\n"
+        "    JS_FreeRuntime(rt);\n"
+        "    return out == 42 ? 0 : 3;\n"
+        "}\n"
+    )
+    # 1. Sibling sdk/ subdirectory with parent function + private non-GLOBAL IMPORTED warning target
+    for req_backend, exp_backend in (("AUTO", "PORTABLE"), ("MACOS_ARM64", "MACOS_ARM64")):
+        sib_case = work / f"arm64_sibling_sdk_parent_fn_{req_backend.lower()}"
+        sib_src = sib_case / "src"
+        (sib_src / "sdk").mkdir(parents=True, exist_ok=True)
+        (sib_src / "consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+        (sib_src / "sdk/CMakeLists.txt").write_text(
+            "add_library(sdk::priv_warn INTERFACE IMPORTED)\n"
+            "parent_apply_sdk_warn(sdk::priv_warn)\n"
+            "add_library(sdk_pub INTERFACE)\n"
+            "target_link_libraries(sdk_pub INTERFACE $<$<CONFIG:Release>:sdk::priv_warn>)\n",
+            encoding="utf-8",
+        )
+        (sib_src / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            f"project(gate_arm64_sib_{req_backend.lower()} LANGUAGES C)\n"
+            "function(parent_apply_sdk_warn tgt)\n"
+            "    set_target_properties(${tgt} PROPERTIES INTERFACE_COMPILE_OPTIONS -Wall)\n"
+            "endfunction()\n"
+            "add_subdirectory(sdk)\n"
+            "link_libraries(sdk_pub)\n"
+            'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+            'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+            f'set(QJS_FRAME_BACKEND "{req_backend}" CACHE STRING "" FORCE)\n'
+            f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+            "add_executable(gate_consumer consumer.c)\n"
+            "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+            encoding="utf-8",
+        )
+        sib_bld = sib_case / "bld"
+        cfg_sib = _run(
+            [
+                "cmake",
+                "-S",
+                str(sib_src),
+                "-B",
+                str(sib_bld),
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+            ]
+        )
+        if cfg_sib.returncode != 0:
+            raise AssertionError(
+                f"[arm64/sibling_sdk_parent_fn_{req_backend}] configure failed:\n{cfg_sib.stdout}\n{cfg_sib.stderr}"
+            )
+        sib_backend = json.loads((sib_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+        if sib_backend["effective"] != exp_backend:
+            raise AssertionError(
+                f"Expected {exp_backend} for arm64 sibling SDK parent-fn ({req_backend}), got {sib_backend}"
+            )
+        bld_sib = _run(
+            ["cmake", "--build", str(sib_bld), "--parallel", "4", "--target", "gate_consumer"]
+        )
+        if bld_sib.returncode != 0:
+            raise AssertionError(
+                f"[arm64/sibling_sdk_parent_fn_{req_backend}] build failed:\n{bld_sib.stdout}\n{bld_sib.stderr}"
+            )
+        if run_native:
+            out = _run([str(sib_bld / "gate_consumer")])
+            if out.returncode != 0 or out.stdout.strip() != "42":
+                raise AssertionError(
+                    f"ARM64 sibling SDK parent-fn ({req_backend}) consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+                )
+
+    # 2. Release + $<TARGET_NAME_IF_EXISTS:opt_undef> (-UNDEBUG): AUTO -> PORTABLE, explicit -> reject
+    bld_opt_ud = _check_case(
+        work,
+        name="arm64_opt_dep_release_undef_auto",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="AUTO",
+        expected_effective="PORTABLE",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef>)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Release",
+        use_pregen=True,
+    )
+    if run_native:
+        out = _run([str(bld_opt_ud / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"ARM64 TARGET_NAME_IF_EXISTS -UNDEBUG AUTO consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    _check_case(
+        work,
+        name="arm64_opt_dep_release_undef_explicit",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef>)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        allow_configure_reject=True,
+        config="Release",
+        use_pregen=True,
+    )
+
+    # 3. Sibling sdk/ parent-var -UNDEBUG: AUTO -> PORTABLE, explicit -> real-target ABI rejection
+    sib_u_case = work / "arm64_sibling_sdk_parent_var_undef_auto"
+    sib_u_src = sib_u_case / "src"
+    (sib_u_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_u_src / "consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+    (sib_u_src / "sdk/CMakeLists.txt").write_text(
+        "add_library(sdk::priv_undef INTERFACE IMPORTED)\n"
+        "if(PARENT_DISABLE_NDEBUG)\n"
+        "    set_target_properties(sdk::priv_undef PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+        "endif()\n"
+        "add_library(sdk_pub INTERFACE)\n"
+        "target_link_libraries(sdk_pub INTERFACE sdk::priv_undef)\n",
+        encoding="utf-8",
+    )
+    (sib_u_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_arm64_sib_undef LANGUAGES C)\n"
+        "set(PARENT_DISABLE_NDEBUG ON)\n"
+        "add_subdirectory(sdk)\n"
+        "link_libraries(sdk_pub)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    sib_u_bld = sib_u_case / "bld"
+    cfg_su = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_u_src),
+            "-B",
+            str(sib_u_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_su.returncode != 0:
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_auto] configure failed:\n{cfg_su.stdout}\n{cfg_su.stderr}"
+        )
+    su_backend = json.loads((sib_u_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if su_backend["effective"] != "PORTABLE":
+        raise AssertionError(
+            f"Expected PORTABLE fallback for arm64 sibling SDK parent-var -UNDEBUG, got {su_backend}"
+        )
+    bld_su = _run(
+        ["cmake", "--build", str(sib_u_bld), "--parallel", "4", "--target", "gate_consumer"]
+    )
+    if bld_su.returncode != 0:
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_auto] build failed:\n{bld_su.stdout}\n{bld_su.stderr}"
+        )
+    if run_native:
+        out = _run([str(sib_u_bld / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"ARM64 sibling SDK parent-var -UNDEBUG PORTABLE consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    sib_ue_case = work / "arm64_sibling_sdk_parent_var_undef_explicit"
+    sib_ue_src = sib_ue_case / "src"
+    (sib_ue_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_ue_src / "sdk/CMakeLists.txt").write_text(
+        (sib_u_src / "sdk/CMakeLists.txt").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (sib_ue_src / "CMakeLists.txt").write_text(
+        (sib_u_src / "CMakeLists.txt")
+        .read_text(encoding="utf-8")
+        .replace('QJS_FRAME_BACKEND "AUTO"', 'QJS_FRAME_BACKEND "MACOS_ARM64"')
+        .replace("add_executable(gate_consumer consumer.c)\n", "")
+        .replace("target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n", ""),
+        encoding="utf-8",
+    )
+    sib_ue_bld = sib_ue_case / "bld"
+    cfg_sue = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_ue_src),
+            "-B",
+            str(sib_ue_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0",
+        ]
+    )
+    if cfg_sue.returncode != 0:
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_explicit] unexpected configure failure:\n{cfg_sue.stdout}\n{cfg_sue.stderr}"
+        )
+    bld_sue = _run(["cmake", "--build", str(sib_ue_bld), "--parallel", "4", "--target", "qjs"])
+    sue_combined = bld_sue.stdout + "\n" + bld_sue.stderr
+    if bld_sue.returncode == 0:
+        raise AssertionError(
+            "[arm64/sibling_sdk_parent_var_undef_explicit] expected real target ABI rejection, but build succeeded"
+        )
+    sue_diags = _extract_diagnostic_lines(sue_combined)
+    if not any(substr in line for line in sue_diags for substr in DEFAULT_NDEBUG_ABI_ERRORS):
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_explicit] missing ABI diagnostic, got {sue_diags!r}"
+        )
+    print("MERGE_GATE_ARM64_NDEBUG_PROBE_OK sibling_sdk=OK opt_dep=OK parent_var_undef=OK")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", type=Path, required=True)
@@ -2368,6 +2630,9 @@ def main():
         )
         if args.arch == "arm64":
             check_arm64_interface_fp_options(work, vm_source, pregen_dir, args.debugger)
+            check_arm64_pregen_ndebug_probe(
+                work, vm_source, pregen_dir, args.debugger, args.run_consumer
+            )
         else:
             check_x86_debug_and_pregen_ndebug(
                 work, vm_source, pregen_dir, args.debugger, args.run_consumer

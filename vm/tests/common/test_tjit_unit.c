@@ -9196,6 +9196,147 @@ static int test_u85_short_recursion_and_interrupt(void)
     return 0;
 }
 
+static int test_u86_audit_aab26937_regressions(void)
+{
+    /* 1) Fresh runtime before mega_cache allocation: P1-3 istr_cache negative-cache
+     *    invalidation on 1-hop & 7-hop prototype chains + P2-3b Symbol OP_in cache */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        CHECK(rt != NULL, "u86 rt1");
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u86 ctx1");
+        const char *in_src =
+            "const p1 = {};\n"
+            "const c1 = Object.create(p1);\n"
+            "let chain = {};\n"
+            "const pDeep = chain;\n"
+            "for (let d = 0; d < 6; d++) chain = Object.create(chain);\n"
+            "const cDeep = Object.create(chain);\n"
+            "const sym = Symbol('u86s');\n"
+            "function hasK(o) { return 'k' in o; }\n"
+            "function hasS(o) { return sym in o; }\n"
+            "function getK(o) { return o['k']; }\n"
+            "let pre = 0;\n"
+            "for (let i = 0; i < 60; i++) {\n"
+            "  if (hasK(c1)) pre++;\n"
+            "  if (hasK(cDeep)) pre++;\n"
+            "  if (hasS(c1)) pre++;\n"
+            "  if (getK(c1) !== undefined) pre++;\n"
+            "  if (getK(cDeep) !== undefined) pre++;\n"
+            "}\n"
+            "p1.k = 11;\n"
+            "pDeep.k = 22;\n"
+            "p1[sym] = 33;\n"
+            "[pre, hasK(c1), hasK(cDeep), hasS(c1), getK(c1), getK(cDeep)].join(',');\n";
+        JSValue iv = JS_Eval(ctx, in_src, strlen(in_src), "<u86-in>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(iv), "u86 in eval");
+        const char *is = JS_ToCString(ctx, iv);
+        CHECK(is != NULL, "u86 in cstr");
+        int iok = (strcmp(is, "0,true,true,true,11,22") == 0);
+        if (!iok)
+            fprintf(stderr, "u86 in mismatch: got '%s'\n", is);
+        JS_FreeCString(ctx, is);
+        JS_FreeValue(ctx, iv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        CHECK(iok, "u86 in result match");
+    }
+
+    /* 2) P0-1 HOF Tier-1->Tier-2 elide_rest rkind==1 deopt (zero UAF/double-free/leak),
+     *    P1-2 arrow (...rest) HOF trailing array arg, P2-1 ctor + elide_args check_ctor,
+     *    P2-2 NFE put_loc_check_init recursion, P2-3a elided arguments[oob] identity & zero-alloc */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        CHECK(rt != NULL, "u86 rt2");
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u86 ctx2");
+        const char *src =
+            "'use strict';\n"
+            "let gFlip = 1;\n"
+            "let hofSum = 0;\n"
+            "function forwardAll(...rest) {\n"
+            "  let x = gFlip + 1;\n"
+            "  return (function(a, b, c) { return (a.v | 0) + b + c.length + (typeof x === 'string' ? 10 : 0); })(...rest);\n"
+            "}\n"
+            "function forwardTail(first, ...rest) {\n"
+            "  let x = gFlip + 1;\n"
+            "  return (function(idx, arr) { return (first.v | 0) + idx + arr.length + (typeof x === 'string' ? 20 : 0); })(...rest);\n"
+            "}\n"
+            "const objs = [];\n"
+            "for (let i = 0; i < 80; i++) objs.push({ v: i + 1 });\n"
+            "objs.forEach(function(el, i, a) {\n"
+            "  if (i === 55) gFlip = 's';\n"
+            "  hofSum += forwardAll(el, i, a);\n"
+            "});\n"
+            "gFlip = 1;\n"
+            "objs.forEach(function(...rest) {\n"
+            "  let x = gFlip + 1;\n"
+            "  if (rest[1] === 55) gFlip = 's';\n"
+            "  hofSum += (function(a, b, c) { return a.v + b + c.length + (typeof x === 'string' ? 1 : 0); })(...rest);\n"
+            "});\n"
+            "gFlip = 1;\n"
+            "objs.map(function(a, ...rest) {\n"
+            "  let x = gFlip + 1;\n"
+            "  if (rest[0] === 55) gFlip = 's';\n"
+            "  return (function(i, arr) { return a.v + i + arr.length + (typeof x === 'string' ? 2 : 0); })(...rest);\n"
+            "}).forEach(v => { hofSum += v; });\n"
+            "gFlip = 1;\n"
+            "const redRes = objs.reduce(function(acc, ...rest) {\n"
+            "  let x = gFlip + 1;\n"
+            "  if (rest[1] === 55) gFlip = 's';\n"
+            "  return acc + (function(el, i, arr) { return el.v + i + arr.length + (typeof x === 'string' ? 3 : 0); })(...rest);\n"
+            "}, 0);\n"
+            "const inspectMap = (v, i, arr) => v + i + arr.length;\n"
+            "const arrowMap = (...rest) => inspectMap(...rest);\n"
+            "let arrowMapSum = 0;\n"
+            "for (let k = 0; k < 50; k++) {\n"
+            "  const m = [10, 20, 30].map(arrowMap);\n"
+            "  arrowMapSum += m[0] + m[1] + m[2];\n"
+            "}\n"
+            "const inspectRed = (acc, v, i, arr) => acc + v + i + arr.length;\n"
+            "const arrowRed = (...rest) => inspectRed(...rest);\n"
+            "let arrowRedSum = 0;\n"
+            "for (let k = 0; k < 50; k++) arrowRedSum += [10, 20, 30].reduce(arrowRed, 0);\n"
+            "class ArgsCtor {\n"
+            "  constructor() { this.total = arguments.length + (arguments[0] | 0); }\n"
+            "}\n"
+            "let ctorSum = 0, ctorThrew = 0;\n"
+            "for (let k = 0; k < 50; k++) ctorSum += (new ArgsCtor(k)).total;\n"
+            "try { ArgsCtor(1); } catch (e) { if (e instanceof TypeError) ctorThrew = 1; }\n"
+            "const nfeFact = function self(n) {\n"
+            "  return n <= 1 ? 1 : (n + self(n - 1)) | 0;\n"
+            "};\n"
+            "let nfeSum = 0;\n"
+            "for (let k = 0; k < 50; k++) nfeSum += nfeFact(20);\n"
+            "function pickOob(a) {\n"
+            "  return (arguments[0] | 0) + (arguments[5] === undefined ? 10 : 0);\n"
+            "}\n"
+            "let oobPre = 0;\n"
+            "for (let k = 0; k < 50; k++) oobPre += pickOob(k);\n"
+            "Object.defineProperty(Object.prototype, 5, { get() { return this; }, configurable: true });\n"
+            "function sameThis() { return arguments[5] === arguments[5]; }\n"
+            "let sameOk = 1;\n"
+            "for (let k = 0; k < 50; k++) if (!sameThis(1, 2)) sameOk = 0;\n"
+            "delete Object.prototype[5];\n"
+            "[hofSum > 0, redRes > 0, arrowMapSum, arrowRedSum, ctorSum, ctorThrew, nfeSum, oobPre, sameOk].join(',');\n";
+        JSValue v = JS_Eval(ctx, src, strlen(src), "<u86-main>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(v), "u86 main eval");
+        const char *s = JS_ToCString(ctx, v);
+        CHECK(s != NULL, "u86 main cstr");
+        int ok = (strcmp(s, "true,true,3600,3600,1275,1,10500,1725,1") == 0);
+        if (!ok)
+            fprintf(stderr, "u86 main mismatch: got '%s'\n", s);
+        JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, v);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        CHECK(ok, "u86 main result match");
+    }
+
+    printf("U86 aab26937 audit P0/P1/P2/P3 regressions: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -9366,6 +9507,8 @@ int main(void)
     if (test_inlined_zero_slot_throw_catch_args() != 0)
         return 1;
     if (test_u85_short_recursion_and_interrupt() != 0)
+        return 1;
+    if (test_u86_audit_aab26937_regressions() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

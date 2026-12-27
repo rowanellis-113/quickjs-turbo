@@ -650,27 +650,11 @@ def _patch_constructors(text):
 
 
 def _patch_regexp_header(text):
-    text = replace_exact(
+    return replace_exact(
         text,
         "typedef struct js_linux_regexp_empty_proto_cache {",
         "typedef struct __attribute__((__may_alias__)) js_linux_regexp_empty_proto_cache {",
         "js_linux_regexp_empty_proto_cache may_alias struct",
-    )
-    return replace_exact(
-        text,
-        "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 192)",
-        '#include "macos-arm64-tls-ic.h"\n'
-        "QJS_MACOS_TLS_ASSERT_SLOT(js_linux_regexp_empty_proto_cache_t, 1,\n"
-        "                          QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
-        "                          QJS_MACOS_TLS_ALIGN_LINUX_RE_EMPTY_CACHE,\n"
-        '                          "macOS ARM64 linux_re_empty_cache layout");\n'
-        "static inline __attribute__((always_inline)) js_linux_regexp_empty_proto_cache_t *\n"
-        "js_linux_regexp_empty_cache_tls_ptr(void)\n"
-        "{\n"
-        "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_LINUX_RE_EMPTY_CACHE,\n"
-        "                                    js_linux_regexp_empty_proto_cache_t);\n"
-        "}",
-        "quickjs-linux-regexp.h unified TLS",
     )
 
 
