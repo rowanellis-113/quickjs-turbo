@@ -344,20 +344,20 @@ def build_jetstream_host_script(
             preload=preload,
             randomScript=random_script,
         )
-        host_js.write_text(
-            "globalThis.self = globalThis;\n"
-            "globalThis.performance = { now: () => os.now() / 1000 };\n"
-            "const __loadStart = os.now() / 1000;\n"
-            f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
-            "globalThis.__jetstream10 = { config: __cfg, now: () => os.now() / 1000, "
-            "loadStart: __loadStart, std };\n"
-            "globalThis.JetStream = { preload: __cfg.preload, "
-            "getString: async p => std.loadFile(p) };\n"
-            "if (__cfg.randomScript) std.loadScript(__cfg.randomScript);\n"
-            "for (const f of __cfg.files) std.loadScript(f);\n"
-            "std.loadScript('/bench/jetstream10-runner.js');\n",
-            encoding="utf-8",
-            newline="\n",
+        host_js.write_bytes(
+            (
+                "globalThis.self = globalThis;\n"
+                "globalThis.performance = { now: () => os.now() / 1000 };\n"
+                "const __loadStart = os.now() / 1000;\n"
+                f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
+                "globalThis.__jetstream10 = { config: __cfg, now: () => os.now() / 1000, "
+                "loadStart: __loadStart, std };\n"
+                "globalThis.JetStream = { preload: __cfg.preload, "
+                "getString: async p => std.loadFile(p) };\n"
+                "if (__cfg.randomScript) std.loadScript(__cfg.randomScript);\n"
+                "for (const f of __cfg.files) std.loadScript(f);\n"
+                "std.loadScript('/bench/jetstream10-runner.js');\n"
+            ).encode("utf-8")
         )
     else:
         cfg = dict(
@@ -369,16 +369,16 @@ def build_jetstream_host_script(
             randomScript=random_script,
             binaryPreloads={},
         )
-        host_js.write_text(
-            "let __step = 0;\n"
-            f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
-            "globalThis.__jetExtra = { config: __cfg, now: () => os.now() / 1000, "
-            "read: p => std.loadFile(p), load: p => std.loadScript(p), "
-            "flush: () => std.out.flush(), readline: () => (__step++ === 0 ? 'GO' : 'CHECK'), "
-            "exit: n => std.exit(n) };\n"
-            "std.loadScript('/bench/jetstream-extra-runner.js');\n",
-            encoding="utf-8",
-            newline="\n",
+        host_js.write_bytes(
+            (
+                "let __step = 0;\n"
+                f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
+                "globalThis.__jetExtra = { config: __cfg, now: () => os.now() / 1000, "
+                "read: p => std.loadFile(p), load: p => std.loadScript(p), "
+                "flush: () => std.out.flush(), readline: () => (__step++ === 0 ? 'GO' : 'CHECK'), "
+                "exit: n => std.exit(n) };\n"
+                "std.loadScript('/bench/jetstream-extra-runner.js');\n"
+            ).encode("utf-8")
         )
     preopens = {"/jet": prep_dir, "/bench": bench_dir, "/run": scratch_dir}
     return ["--std", f"/run/{host_js.name}"], preopens
@@ -486,7 +486,7 @@ def bench_micro56(
         'std.open = (_, m) => (m === "w" ? { puts() {}, close() {} } : null);\n'
     )
     body = "\n".join(line for line in src_lines if not line.startswith("import * as "))
-    shared_script.write_text(f"{header}{body}\n", encoding="utf-8", newline="\n")
+    shared_script.write_bytes(f"{header}{body}\n".encode("utf-8"))
     geomeans = []
     totals = []
     for _ in range(runs):
@@ -689,7 +689,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="qjs-wasm-bench-") as tmp:
         scratch_dir = Path(tmp)
         node_runner = scratch_dir / "wasi_runner.mjs"
-        node_runner.write_text(NODE_WASI_RUNNER_MJS, encoding="utf-8", newline="\n")
+        node_runner.write_bytes(NODE_WASI_RUNNER_MJS.encode("utf-8"))
 
         if "size" in modes:
             result["binary_size"] = {}
@@ -770,7 +770,7 @@ def main() -> int:
     text = json.dumps(result, indent=2) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding="utf-8", newline="\n")
+        args.out.write_bytes(text.encode("utf-8"))
         print(f"WROTE {args.out}")
     else:
         print(text)

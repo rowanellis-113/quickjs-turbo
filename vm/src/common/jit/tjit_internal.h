@@ -1092,6 +1092,22 @@ static inline int tjit_op_guarantees_nonref_result(int op)
     }
 }
 
+static inline int tjit_call_is_direct_return_tail(const uint8_t *bc, uint32_t bc_len,
+                                                  uint32_t next_pos)
+{
+    if (next_pos >= bc_len)
+        return 0;
+    uint8_t nop = bc[next_pos];
+    if (nop == OP_return)
+        return 1;
+    if (nop == OP_goto8 || nop == OP_goto16 || nop == OP_goto) {
+        int32_t gt = tc_branch_target(bc, next_pos, nop);
+        if (gt >= 0 && (uint32_t)gt < bc_len && bc[(uint32_t)gt] == OP_return)
+            return 1;
+    }
+    return 0;
+}
+
 static inline uint32_t tjit_prescan_self_call_sites(
     const JSFunctionBytecode *b, const uint8_t *bc, uint32_t bc_len, const uint8_t *boundaries,
     const int32_t *pc_labels, const TJitCallICSite *cic_pool, const TJitCode *prev_jc,
@@ -1526,6 +1542,7 @@ static uint8_t *tjit_ensure_light_call_stub(TJitRuntime *jrt);
 
 static void tjit_capture_backtrace_if_needed(JSContext *ctx);
 static void tjit_materialize_thin_self_chain(TJitState *leaf_st);
+static int tjit_tco_poll_interrupts(TJitState *st, JSContext *ctx);
 static void tjit_lazy_init_leaf_sf(TJitState *st);
 static inline void tjit_ensure_leaf_sf_pc(TJitState *st, uint32_t pc_advance)
 {

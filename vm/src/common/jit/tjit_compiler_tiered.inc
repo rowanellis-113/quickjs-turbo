@@ -904,7 +904,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     const int32_t sf_bytes =
         (int32_t)((sizeof(JSStackFrame) + (need_vrefs ? 64u : 0u) + 15u) & ~(size_t)15u);
     const int32_t cst_off = var_off + var_bytes + sf_bytes;
-    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 440 : 216);
+    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 488 : 216);
     int32_t stk_margin = ((fold_sub + 1024 + 511) & ~511) * TJIT_STACK_MARGIN_SCALE;
     if (stk_margin < 1536 * TJIT_STACK_MARGIN_SCALE)
         stk_margin = 1536 * TJIT_STACK_MARGIN_SCALE;
@@ -962,6 +962,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     x_mov_mr(c, X_RBX, 192, X_RCX); /* caller_pc */
     if (cu->max_inl_slots > 0) {
         x_mov_mr(c, X_RBX, 200, X_RBP);
+        x_mov_mr(c, X_RBX, 480, X_RBP);
         x_lea(c, X_RBP, X_RBX, 480);
         x_mov32_mi32(c, X_RBP, -64, 0);
     }
@@ -1248,6 +1249,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
 
         if (cu->self_tco_lbl >= 0) {
             int32_t tco_call_fb = tb_new_label(c);
+            int32_t tco_irq_lbl = tb_new_label(c);
             tb_bind(c, cu->self_tco_lbl);
 #ifdef QJS_DEBUGGER
             x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
@@ -1264,8 +1266,18 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_cmp64_mi32(c, X_RBX, offsetof(TJitState, sf), 0);
             x_jcc(c, X_CC_NE, tco_call_fb);
             if (cu->use_thin_self_st) {
+                int32_t tco_mode_ok = tb_new_label(c);
                 x_test32_mi(c, X_RBX, 164, TJIT_CALL_MODE_THIN_SELF);
+                x_jcc(c, X_CC_NE, tco_mode_ok);
+                x_cmp64_mi32(c, X_RBX, offsetof(TJitState, ctx), 0);
                 x_jcc(c, X_CC_E, tco_call_fb);
+                x_cmp32_mi(c, X_RBX, 160, (int32_t)b->arg_count);
+                x_jcc(c, X_CC_NE, tco_call_fb);
+                x_movzx8_rm(c, X_RAX, X_RBX, 164);
+                x_and32_ri(c, X_RAX, ~2);
+                x_cmp32_ri(c, X_RAX, 4);
+                x_jcc(c, X_CC_NE, tco_call_fb);
+                tb_bind(c, tco_mode_ok);
             } else {
                 x_cmp32_mi(c, X_RBX, 160, (int32_t)b->arg_count);
                 x_jcc(c, X_CC_NE, tco_call_fb);
@@ -1285,13 +1297,27 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
                 x_jcc(c, X_CC_S, tco_call_fb);
             }
             x_cmp32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
-            x_jcc(c, X_CC_LE, tco_call_fb);
+            x_jcc(c, X_CC_LE, tco_irq_lbl);
             x_sub32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
             for (int k = 0; k < b->arg_count; k++) {
                 x_movdqu_rm(c, 0, X_R9, k * 16);
                 x_movdqu_mr(c, X_R15, k * 16, 0);
             }
             x_mov_rr(c, X_R13, X_RSP);
+            x_jmp(c, cu->body_start_lbl);
+
+            tb_bind(c, tco_irq_lbl);
+            for (int k = 0; k < b->arg_count; k++) {
+                x_movdqu_rm(c, 0, X_R9, k * 16);
+                x_movdqu_mr(c, X_R15, k * 16, 0);
+            }
+            x_mov_rr(c, X_R13, X_RSP);
+            x_mov_rr(c, X_RDI, X_RBX);
+            x_mov_rr(c, X_RSI, X_R12);
+            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_tco_poll_interrupts);
+            x_call_c_reg(c, X_RAX);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
             x_jmp(c, cu->body_start_lbl);
 
             tb_bind(c, tco_call_fb);

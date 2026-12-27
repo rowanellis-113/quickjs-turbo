@@ -5,7 +5,8 @@ set(frame_unavailable "")
 set(_qjs_macos_all_flags
     "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_DEBUG} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL} ${CMAKE_EXE_LINKER_FLAGS}"
 )
-if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|watchOS|visionOS)$" OR NOT CMAKE_SIZEOF_VOID_P
+                                                                           EQUAL 8)
     set(frame_unavailable "macOS x86-64 native backend requires an Apple LP64 x86-64 target")
 elseif(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
     set(frame_unavailable "macOS x86-64 native backend requires AppleClang or Clang")
@@ -108,11 +109,46 @@ if(NOT frame_unavailable)
             set(frame_unavailable
                 "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json"
             )
+        elseif(DEFINED _qjs_apple_expected_pregen_jit)
+            file(READ "${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json" _qjs_x86_pg_manifest)
+            string(
+                JSON
+                _qjs_x86_pg_jit
+                ERROR_VARIABLE
+                _qjs_x86_pg_jit_err
+                GET
+                "${_qjs_x86_pg_manifest}"
+                baseline_jit)
+            if(_qjs_x86_pg_jit_err)
+                set(_qjs_x86_pg_jit "OFF")
+                set(_qjs_x86_pg_bp
+                    "${QJS_PREGEN_DIR}/macos_x86_64/generated/backports/BACKPORTS.json")
+                if(EXISTS "${_qjs_x86_pg_bp}")
+                    file(READ "${_qjs_x86_pg_bp}" _qjs_x86_pg_bp_txt)
+                    string(
+                        JSON
+                        _qjs_x86_bp_jit
+                        ERROR_VARIABLE
+                        _qjs_x86_bp_jit_err
+                        GET
+                        "${_qjs_x86_pg_bp_txt}"
+                        baseline_jit)
+                    if(NOT _qjs_x86_bp_jit_err AND _qjs_x86_bp_jit)
+                        set(_qjs_x86_pg_jit "ON")
+                    endif()
+                endif()
+            endif()
+            unset(_qjs_x86_pg_manifest)
+            if(NOT _qjs_x86_pg_jit STREQUAL "${_qjs_apple_expected_pregen_jit}")
+                set(frame_unavailable
+                    "MACOS_X86_64 pregen bundle has baseline_jit=${_qjs_x86_pg_jit}, while target requires QJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} (re-export pregen with -DQJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} for iOS/tvOS/watchOS/visionOS/Mac Catalyst or zero-JIT builds)"
+                )
+            endif()
         endif()
     elseif(NOT frame_unavailable)
-        find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+        find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(NOT Python3_Interpreter_FOUND)
-            set(frame_unavailable "macOS native generation requires Python 3.10 or newer")
+            set(frame_unavailable "macOS native generation requires Python 3.9 or newer")
         endif()
         find_program(QJS_MACOS_OTOOL NAMES otool)
         find_program(QJS_MACOS_DWARFDUMP NAMES dwarfdump)

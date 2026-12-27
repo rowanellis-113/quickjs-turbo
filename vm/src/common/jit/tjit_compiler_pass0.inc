@@ -264,7 +264,7 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
                 sarg == OP_SPECIAL_OBJECT_IMPORT_META ||
                 (sarg == OP_SPECIAL_OBJECT_NEW_TARGET && cu->is_coro))
                 cu->has_special_obj = 1;
-        } else if (op == OP_check_ctor) {
+        } else if (op == OP_init_ctor || op == OP_check_ctor || op == OP_check_ctor_return) {
             cu->has_special_obj = 1;
         }
         if (op == OP_call0 || op == OP_call1 || op == OP_call2 || op == OP_call3 || op == OP_call ||
@@ -1653,7 +1653,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             cu->has_self_fast_entry = 1;
             cu->use_thin_self_st = thin_ok ? 1 : 0;
             cu->self_fast_entry_lbl = tb_new_label(&cu->tc.code);
-            if (b->var_count == 0 && !cu->has_loop_backedge && cu->dfg.res_xmm_mask == 0u &&
+            if (b->var_count == 0 && !cu->has_loop_backedge && cu->dfg.loop_cnt == 0 &&
                 cu->lbbv_blk_cnt == 0)
                 cu->self_tco_lbl = tb_new_label(&cu->tc.code);
             if (cu->use_thin_self_st)

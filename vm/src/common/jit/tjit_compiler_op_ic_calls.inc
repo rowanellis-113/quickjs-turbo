@@ -2046,10 +2046,17 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             x_jcc(c, X_CC_NE, sc_miss);
             x_mov_ri32(c, X_RDX, (int32_t)sc_mode);
             x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)(bc + pos));
-            x_call_lbl(c, cu->self_fast_entry_lbl);
-            x_test32_rr(c, X_RAX, X_RAX);
-            x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
-            x_jmp(c, sc_done);
+            if (!cu->is_coro && !cu->has_catch_op && cu->self_tco_lbl >= 0 &&
+                cu->tc.cur_dfg_lp1 == 0 && cu->sp_valid && cu->sp_h &&
+                cu->sp_h[pos] == (int32_t)argc + 1 &&
+                tjit_call_is_direct_return_tail(bc, cu->bc_len, pos + (uint32_t)sz)) {
+                x_jmp(c, cu->self_tco_lbl);
+            } else {
+                x_call_lbl(c, cu->self_fast_entry_lbl);
+                x_test32_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
+                x_jmp(c, sc_done);
+            }
             tb_bind(c, sc_miss);
             if (cu->thin_mat_lbl >= 0)
                 x_call_lbl(c, cu->thin_mat_lbl);

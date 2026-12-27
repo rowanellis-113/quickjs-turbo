@@ -14,6 +14,9 @@ static int tjit_finish_exec_state(JSContext *ctx, JSRuntime *rt, TJitRuntime *jr
                 *p = JS_NewInt32(ctx, (int32_t)(ptag & 0x1ffffu));
             } else if (unlikely((ptag & ~0x1ffffu) == TJIT_TAG_CATCH_BASE)) {
                 *p = JS_MKVAL(JS_TAG_CATCH_OFFSET, (int32_t)(ptag & 0x1ffffu));
+            } else if (unlikely(ptag == TJIT_TAG_BORROWED_SELF)) {
+                *p = (st->exit_kind == TJIT_EXIT_EXCEPTION) ? JS_UNDEFINED
+                                                            : JS_DupValue(ctx, st->func_obj);
             }
         }
         for (JSValue *p = exec_sbuf; p + 1 < st->sp; p++) {

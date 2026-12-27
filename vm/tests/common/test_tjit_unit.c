@@ -9078,7 +9078,32 @@ static int test_u85_short_recursion_and_interrupt(void)
     JS_FreeValue(ctx, exc);
     JS_SetInterruptHandler(rt, NULL, NULL);
 
-    /* 4) Also verify self-TCO loop polls interrupts and aborts cleanly */
+    /* 4) Also verify self-TCO loop polls interrupts and aborts cleanly, and executes
+     *    250,000+ tail calls in true O(1) C stack space with and without an interrupt handler */
+    {
+        const char *tco_long =
+            "function tloopCount(n, acc) { return n <= 0 ? acc : tloopCount(n - 1, acc + 1); }\n"
+            "tloopCount(250000, 0);";
+        JSValue lv1 =
+            JS_Eval(ctx, tco_long, strlen(tco_long), "<u85-tco-long1>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(lv1), "u85 tco 250k no-irq eval");
+        int32_t lres1 = 0;
+        CHECK(JS_ToInt32(ctx, &lres1, lv1) == 0 && lres1 == 250000,
+              "u85 tco 250k no-irq == 250000");
+        JS_FreeValue(ctx, lv1);
+
+        g_u85_irq_ticks = 0;
+        g_u85_irq_abort_at = 0;
+        JS_SetInterruptHandler(rt, u85_interrupt_cb, NULL);
+        JSValue lv2 =
+            JS_Eval(ctx, "tloopCount(250000, 7);", 22, "<u85-tco-long2>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(lv2), "u85 tco 250k with-irq eval");
+        int32_t lres2 = 0;
+        CHECK(JS_ToInt32(ctx, &lres2, lv2) == 0 && lres2 == 250007,
+              "u85 tco 250k with-irq == 250007");
+        JS_FreeValue(ctx, lv2);
+        CHECK(g_u85_irq_ticks >= 20, "u85 tco 250k polled >= 20 times in O(1) stack");
+    }
     g_u85_irq_ticks = 0;
     g_u85_irq_abort_at = 2;
     JS_SetInterruptHandler(rt, u85_interrupt_cb, NULL);

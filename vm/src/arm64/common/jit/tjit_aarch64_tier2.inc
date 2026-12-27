@@ -9346,9 +9346,15 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     a64_b_cond_lbl(c, A64_CC_NE, sc_miss);
                     a64_add_ri(c, 1, A64_X5, A64_TJIT_BC, (int64_t)pos);
                     a64_mov_ri32(c, A64_X2, sc_mode);
-                    a64_bl_lbl(c, cu->self_fast_entry_lbl);
-                    a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
-                    a64_b_lbl(c, call_done_lbl);
+                    if (cu->self_tco_lbl >= 0 && cu->cur_lp1 == 0 && cu->sp_h &&
+                        cu->sp_h[pos] == (int32_t)argc + 1 &&
+                        tjit_call_is_direct_return_tail(bc, bc_len, pos + (uint32_t)sz)) {
+                        a64_b_lbl(c, cu->self_tco_lbl);
+                    } else {
+                        a64_bl_lbl(c, cu->self_fast_entry_lbl);
+                        a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
+                        a64_b_lbl(c, call_done_lbl);
+                    }
                     tb_bind_label(c, sc_miss);
                     call_mode &= ~4;
                 }
@@ -11415,6 +11421,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
 
             if (cu->self_tco_lbl >= 0) {
                 int32_t tco_call_fb = tb_new_label(c);
+                int32_t tco_irq_lbl = tb_new_label(c);
                 tb_bind_label(c, cu->self_tco_lbl);
 #ifdef QJS_DEBUGGER
                 a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
@@ -11432,8 +11439,19 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_ldr64(c, A64_X12, A64_TJIT_ST, (int64_t)offsetof(TJitState, sf));
                 a64_cbnz_lbl(c, 1, A64_X12, tco_call_fb);
                 if (cu->use_thin_self_st) {
+                    int32_t tco_mode_ok = tb_new_label(c);
                     a64_ldrb(c, A64_X12, A64_TJIT_ST, 164);
-                    a64_tbz_lbl(c, A64_X12, 6, tco_call_fb);
+                    a64_tbnz_lbl(c, A64_X12, 6, tco_mode_ok);
+                    a64_ldr64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, ctx));
+                    a64_cbz_lbl(c, 1, A64_X13, tco_call_fb);
+                    a64_ldr32(c, A64_X13, A64_TJIT_ST, 160);
+                    a64_cmp_ri(c, 0, A64_X13, (int32_t)b->arg_count);
+                    a64_b_cond_lbl(c, A64_CC_NE, tco_call_fb);
+                    a64_mov_ri32(c, A64_X13, ~2);
+                    a64_and_rr(c, 0, A64_X12, A64_X12, A64_X13);
+                    a64_cmp_ri(c, 0, A64_X12, 4);
+                    a64_b_cond_lbl(c, A64_CC_NE, tco_call_fb);
+                    tb_bind_label(c, tco_mode_ok);
                 } else {
                     a64_ldr32(c, A64_X12, A64_TJIT_ST, 160);
                     a64_cmp_ri(c, 0, A64_X12, (int32_t)b->arg_count);
@@ -11459,7 +11477,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_ldr32(c, A64_X12, A64_TJIT_CTX,
                           (int64_t)offsetof(JSContext, interrupt_counter));
                 a64_subs_ri32(c, A64_X12, A64_X12, 1);
-                a64_b_cond_lbl(c, A64_CC_LE, tco_call_fb);
+                a64_b_cond_lbl(c, A64_CC_LE, tco_irq_lbl);
                 a64_str32(c, A64_X12, A64_TJIT_CTX,
                           (int64_t)offsetof(JSContext, interrupt_counter));
                 for (int k = 0; k < b->arg_count; k++) {
@@ -11467,6 +11485,18 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                     a64_stp_jsval(c, A64_X12, A64_X13, A64_TJIT_ARG, k * 16);
                 }
                 a64_add_ri(c, 1, A64_TJIT_SP, A64_SP, stk_off);
+                a64_b_lbl(c, cu->body_start_lbl);
+
+                tb_bind_label(c, tco_irq_lbl);
+                for (int k = 0; k < b->arg_count; k++) {
+                    a64_ldp_jsval(c, A64_X12, A64_X13, A64_X9, k * 16);
+                    a64_stp_jsval(c, A64_X12, A64_X13, A64_TJIT_ARG, k * 16);
+                }
+                a64_add_ri(c, 1, A64_TJIT_SP, A64_SP, stk_off);
+                a64_mov_rr(c, 1, A64_X0, A64_TJIT_ST);
+                a64_mov_rr(c, 1, A64_X1, A64_TJIT_CTX);
+                a64_call_abs(c, (uint64_t)(uintptr_t)tjit_tco_poll_interrupts);
+                a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
                 a64_b_lbl(c, cu->body_start_lbl);
 
                 tb_bind_label(c, tco_call_fb);

@@ -2297,14 +2297,39 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("--ng-src", bs_opts)
         self.assertIn("--ng-bin", bs_opts)
 
-        # Verify bench_macos.py uses 5-way cohort and excludes Node --jitless
-        macos_bench_src = (repo_root / "vm/tools/x86/macos/bench_macos.py").read_text(
+        # Verify bench_macos.py (x86 + arm64) and shared macos_cohort.py use 5-way cohort
+        # and exclude Node --jitless, and pin_darwin_core gracefully falls back on Apple Silicon.
+        macos_x86_src = (repo_root / "vm/tools/x86/macos/bench_macos.py").read_text(
             encoding="utf-8"
         )
-        self.assertNotIn('"--jitless"', macos_bench_src)
-        self.assertIn('"turbo-tjit"', macos_bench_src)
-        self.assertIn('"turbo-tvm"', macos_bench_src)
-        self.assertIn('"portable"', macos_bench_src)
+        macos_arm64_src = (repo_root / "vm/tools/arm64/macos/bench_macos.py").read_text(
+            encoding="utf-8"
+        )
+        macos_cohort_src = (repo_root / "vm/tools/common/bench/macos_cohort.py").read_text(
+            encoding="utf-8"
+        )
+        for src in (macos_x86_src, macos_arm64_src, macos_cohort_src):
+            self.assertNotIn('"--jitless"', src)
+        self.assertIn("MACOS_X86_64", macos_x86_src)
+        self.assertIn("MACOS_ARM64", macos_arm64_src)
+        self.assertIn('"turbo-tjit"', macos_cohort_src)
+        self.assertIn('"turbo-tvm"', macos_cohort_src)
+        self.assertIn('"portable"', macos_cohort_src)
+        mc_spec = importlib.util.spec_from_file_location(
+            "qjs_bench_macos_cohort", bench_dir / "macos_cohort.py"
+        )
+        assert mc_spec and mc_spec.loader
+        cohort_mod = importlib.util.module_from_spec(mc_spec)
+        mc_spec.loader.exec_module(cohort_mod)
+        self.assertEqual(
+            cohort_mod.FORWARD_ORDER,
+            ("turbo-tjit", "turbo-tvm", "portable", "ng", "bellard"),
+        )
+        self.assertEqual(
+            cohort_mod.REPORT_ROW_ORDER,
+            ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng"),
+        )
+        self.assertIn("darwin-default-qos-unpinned", macos_cohort_src)
 
         for os_name, arch in (
             ("linux", "x86_64"),
