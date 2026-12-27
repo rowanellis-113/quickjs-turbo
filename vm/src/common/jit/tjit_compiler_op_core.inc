@@ -1096,6 +1096,12 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
              (b->vardefs ? !b->vardefs[b->arg_count + idx].is_captured : !cu->tc.has_fclosure_op));
         int known_init = (tdz_trackable && (cu->tdz_checked_mask & (UINT64_C(1) << idx)));
         if (op == OP_get_loc_check && known_init) {
+            if (tc_is_self_callee_push_pc(cu, pos)) {
+                tc_flush_tos(&cu->tc);
+                x_load_jsval(c, X_RAX, X_RDX, X_R14, (int32_t)(idx * 16));
+                tc_emit_self_callee_push_rax_rdx(cu);
+                break;
+            }
             if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
                 TJitSlotEntry *se = tc_sc_find(&cu->tc, 0, idx);
                 if (se && se->ktag == TJIT_KTAG_F64) {
@@ -1173,7 +1179,9 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
             x_load_jsval(c, X_RAX, X_RDX, X_R14, (int32_t)(idx * 16));
             x_cmp32_ri(c, X_RDX, JS_TAG_UNINITIALIZED);
             x_jcc(c, X_CC_E, slow);
-            if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
+            if (tc_is_self_callee_push_pc(cu, pos)) {
+                tc_emit_self_callee_push_rax_rdx(cu);
+            } else if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
                 tc_vs_push_borrow(&cu->tc, X_R14, (int32_t)(idx * 16));
             } else {
                 x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);

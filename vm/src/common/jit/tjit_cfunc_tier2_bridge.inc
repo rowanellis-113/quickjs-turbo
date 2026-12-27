@@ -714,13 +714,16 @@ static __maybe_unused void tjit_materialize_thin_self_chain(TJitState *leaf_st)
             uint8_t *lfsp = lraw - lcst;
             leaf_st->ctx = lb->realm;
             leaf_st->b = lb;
-            leaf_st->var_buf = (JSValue *)(lraw - sf_bytes - (int32_t)lb->var_count * 16);
+            leaf_st->var_buf = (lb->var_count > 0)
+                                   ? (JSValue *)(lraw - sf_bytes - (int32_t)lb->var_count * 16)
+                                   : (JSValue *)(lraw - sf_bytes);
             leaf_st->stack_buf = (JSValue *)(lfsp + lstk);
             leaf_st->sp = leaf_st->stack_buf;
             leaf_st->cpool = lb->cpool;
             leaf_st->var_refs = lfn->u.func.var_refs;
             leaf_st->this_obj = JS_UNDEFINED;
             leaf_st->new_target = JS_UNDEFINED;
+            leaf_st->argv = (JSValueConst *)leaf_st->arg_buf;
             leaf_st->argc = (int32_t)lb->arg_count;
             leaf_st->exit_kind = TJIT_EXIT_RETURN;
             *(int32_t *)(lraw + 160) = leaf_st->argc;
@@ -5635,15 +5638,15 @@ static __maybe_unused uint8_t *tjit_ensure_free_val_stub(TJitRuntime *jrt)
     tb_bind(c, fr_c_lbl);
 #endif
     /* Entry RSP is 16k - 8; sub rsp, 8 aligns RSP to 16 bytes for SysV C calls.
-     * tjit_asm_free_val_st avoids materializing st->sf unless slow exotic finalizers run! */
+     * Pass X_R12 (JSContext *ctx) directly so THIN_SELF frames (st->ctx == NULL)
+     * can free rc == 1 values without materializing the thin chain! */
     tb_bind(c, non_rc1_c_lbl);
     x_mov_rr(c, X_RSI, X_RAX);
     tb_bind(c, c_with_rsi_lbl);
     x_sub64_ri(c, X_RSP, 8);
-    x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
     x_mov32_rr(c, X_RDX, X_RDX);
-    x_mov_rr(c, X_RDI, X_RBX);
-    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_val_st);
+    x_mov_rr(c, X_RDI, X_R12);
+    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_val_ctx);
     x_call_c_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
     x_ret(c);

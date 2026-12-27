@@ -10044,9 +10044,13 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 a64_ldp_jsval(c, A64_X0, A64_X1, A64_TJIT_LOC, (int32_t)(idx * 16u));
                 a64_cmp_ri(c, 0, A64_X1, JS_TAG_UNINITIALIZED);
                 a64_b_cond_lbl(c, A64_CC_EQ, slow_lbl);
-                a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X8);
-                a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
-                a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                if (a64_t2_is_self_callee_push_pc(cu, pos)) {
+                    a64_t2_emit_self_callee_push_x0_x1(cu);
+                } else {
+                    a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X8);
+                    a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                }
                 tb_bind_label(c, cont_lbl);
                 break;
             }
@@ -11288,6 +11292,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_mvn_rr(c, 1, A64_X12, A64_X12);
                 a64_str64(c, A64_X12, A64_TJIT_ST, 200);
                 a64_str64(c, A64_XZR, A64_TJIT_ST, (int64_t)offsetof(TJitState, ctx));
+                a64_str64(c, A64_TJIT_ARG, A64_TJIT_ST, (int64_t)offsetof(TJitState, arg_buf));
                 a64_mov_ri32(
                     c, A64_X12,
                     (int32_t)((uint32_t)(uint16_t)cst_off | ((uint32_t)(uint16_t)stk_off << 16)));

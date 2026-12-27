@@ -1249,10 +1249,11 @@ static inline uint32_t tjit_prescan_self_call_sites(
                            vidx < (uint32_t)b->closure_var_count &&
                            b->closure_var[vidx].var_name == b->func_name);
         } else if ((op >= OP_get_loc0 && op <= OP_get_loc3) || op == OP_get_loc8 ||
-                   op == OP_get_loc) {
-            uint32_t lidx = (op == OP_get_loc8)  ? bc[p + 1u]
-                            : (op == OP_get_loc) ? get_u16(bc + p + 1u)
-                                                 : (uint32_t)(op - OP_get_loc0);
+                   op == OP_get_loc || op == OP_get_loc_check) {
+            uint32_t lidx = (op == OP_get_loc8) ? bc[p + 1u]
+                            : (op == OP_get_loc || op == OP_get_loc_check)
+                                ? get_u16(bc + p + 1u)
+                                : (uint32_t)(op - OP_get_loc0);
             is_cand = 1;
             is_st_match =
                 (b->func_name != JS_ATOM_NULL && b->vardefs && lidx < (uint32_t)b->var_count &&
@@ -1524,6 +1525,7 @@ static uint8_t *tjit_ensure_light_call_stub(TJitRuntime *jrt);
 #endif
 
 static void tjit_capture_backtrace_if_needed(JSContext *ctx);
+static void tjit_materialize_thin_self_chain(TJitState *leaf_st);
 static void tjit_lazy_init_leaf_sf(TJitState *st);
 static inline void tjit_ensure_leaf_sf_pc(TJitState *st, uint32_t pc_advance)
 {
@@ -1533,6 +1535,7 @@ static inline void tjit_ensure_leaf_sf_pc(TJitState *st, uint32_t pc_advance)
 }
 static void tjit_asm_free_obj(JSContext *ctx, JSObject *obj);
 static void tjit_asm_free_vals(JSContext *ctx, JSValue *vals, uint32_t n);
+static void tjit_asm_free_val_ctx(JSContext *ctx, void *ptr, int32_t tag);
 static void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_t tag);
 static inline int tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p);
 static inline int tjit_af6_exec_enabled(void)

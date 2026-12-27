@@ -750,9 +750,9 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mod_fast_op(JSContext
     return 0;
 }
 
-static __maybe_unused void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_t tag)
+static __maybe_unused void tjit_asm_free_val_ctx(JSContext *ctx, void *ptr, int32_t tag)
 {
-    JSRuntime *rt = st->ctx->rt;
+    JSRuntime *rt = ctx->rt;
     if (unlikely(JS_REF_COUNT(ptr) > 1)) {
         int32_t nrc = --JS_REF_COUNT(ptr);
         if (unlikely(nrc == 1 && tag == JS_TAG_OBJECT &&
@@ -770,7 +770,14 @@ static __maybe_unused void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_
         tjit_release_bi(rt, (JSBigInt *)ptr);
         return;
     }
-    JS_FreeValue(st->ctx, JS_MKPTR(tag, ptr));
+    JS_FreeValue(ctx, JS_MKPTR(tag, ptr));
+}
+
+static __maybe_unused void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_t tag)
+{
+    if (unlikely(st->ctx == NULL))
+        tjit_materialize_thin_self_chain(st);
+    tjit_asm_free_val_ctx(st->ctx, ptr, tag);
 }
 
 static __maybe_unused void tjit_slow_free_val(TJitState *st, void *ptr, int32_t tag)

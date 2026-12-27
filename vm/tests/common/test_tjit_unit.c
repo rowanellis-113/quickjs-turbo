@@ -9089,6 +9089,44 @@ static int test_u85_short_recursion_and_interrupt(void)
     JS_FreeValue(ctx, exc);
     JS_SetInterruptHandler(rt, NULL, NULL);
 
+    /* 5) Gate A-1 regression: >=640B THIN_SELF frame freeing rc==1 string via dec_rc_rax_stub */
+    {
+        size_t cap = 8192;
+        char *big_src = (char *)malloc(cap);
+        CHECK(big_src != NULL, "u85 big_src alloc");
+        size_t off = (size_t)snprintf(big_src, cap,
+                                      "var gThinStr = 'init';\n"
+                                      "function bigThinRec(n) {\n"
+                                      "  if (!n) {\n"
+                                      "    let s = gThinStr;\n"
+                                      "    gThinStr = 1;\n"
+                                      "    s = 2;\n"
+                                      "    return s;\n"
+                                      "  }\n"
+                                      "  let r = bigThinRec(n - 1);\n");
+        for (int bi = 0; bi < 180 && off + 48 < cap; bi++)
+            off += (size_t)snprintf(big_src + off, cap - off, "  if (!n) return %d;\n", bi);
+        off += (size_t)snprintf(
+            big_src + off, cap - off,
+            "  return r;\n"
+            "}\n"
+            "Object.defineProperty(globalThis, 'bigThinRec', { writable: false, configurable: "
+            "false });\n"
+            "let bigSum = 0;\n"
+            "for (let iter = 0; iter < 500; iter++) {\n"
+            "  gThinStr = 'dyn_' + iter;\n"
+            "  bigSum += bigThinRec(4);\n"
+            "}\n"
+            "bigSum;\n");
+        JSValue bv = JS_Eval(ctx, big_src, off, "<u85-big-thin>", JS_EVAL_TYPE_GLOBAL);
+        free(big_src);
+        CHECK(!JS_IsException(bv), "u85 bigThinRec eval");
+        int32_t bres = 0;
+        CHECK(JS_ToInt32(ctx, &bres, bv) == 0, "u85 bigThinRec to_i32");
+        JS_FreeValue(ctx, bv);
+        CHECK(bres == 1000, "u85 bigThinRec sum == 1000");
+    }
+
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
     printf("U85 short recursion, tail TCO & interrupt polling parity: PASS\n");
