@@ -4370,6 +4370,17 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
     x_jcc(c, X_CC_LE, pop_miss_lbl);
     x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
     x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitMegaTransEntry, new_shape));
+#ifdef QJS_PROPERTY_IC
+    {
+        int32_t pw_ok = tb_new_label(c);
+        x_test8_mi(c, X_RAX, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+        x_jcc(c, X_CC_E, pw_ok);
+        x_and8_mi(c, X_RAX, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+        x_mov_rm(c, X_RSI, X_RAX, offsetof(JSShape, proto));
+        x_add32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+        tb_bind(c, pw_ok);
+    }
+#endif
     x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
     x_mov_mr(c, X_R8, offsetof(JSObject, shape), X_RAX);
     x_movzx16_rm(c, X_RSI, X_RDI, offsetof(TJitMegaTransEntry, slot));
@@ -8237,6 +8248,17 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
             x_jcc(c, X_CC_LE, c_fast_lbl);
             x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
             x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitMegaTransEntry, new_shape));
+#ifdef QJS_PROPERTY_IC
+            {
+                int32_t pw_ok = tb_new_label(c);
+                x_test8_mi(c, X_RAX, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+                x_jcc(c, X_CC_E, pw_ok);
+                x_and8_mi(c, X_RAX, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+                x_mov_rm(c, X_RDX, X_RAX, offsetof(JSShape, proto));
+                x_add32_mi(c, X_RDX, TJIT_RC_OFF, 1);
+                tb_bind(c, pw_ok);
+            }
+#endif
             x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
             x_mov_mr(c, X_R8, offsetof(JSObject, shape), X_RAX);
             x_movzx16_rm(c, X_RDX, X_RDI, offsetof(TJitMegaTransEntry, slot));

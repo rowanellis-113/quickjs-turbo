@@ -2031,6 +2031,44 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 }
             }
         }
+        if (cu->has_self_fast_entry && cu->self_call_modes && cu->self_call_modes[pos] != 0u &&
+            !is_method && !ipl && dcs && cca_cm_done < 0) {
+            uint8_t sc_mode = cu->self_call_modes[pos];
+            if ((call_mode & 2) != 0)
+                sc_mode |= 2u;
+            tc_flush_tos(&cu->tc);
+            int32_t sc_miss = tb_new_label(c), sc_done = tb_new_label(c);
+            if (argc == 0u)
+                x_mov_rr(c, X_R9, X_R13);
+            else
+                x_lea(c, X_R9, X_R13, -(int32_t)(argc * 16u));
+            x_cmp32_mi(c, X_R9, -8, TJIT_TAG_BORROWED_SELF);
+            x_jcc(c, X_CC_NE, sc_miss);
+            x_mov_ri32(c, X_RDX, (int32_t)sc_mode);
+            x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)(bc + pos));
+            x_call_lbl(c, cu->self_fast_entry_lbl);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
+            x_jmp(c, sc_done);
+            tb_bind(c, sc_miss);
+            if (cu->thin_mat_lbl >= 0)
+                x_call_lbl(c, cu->thin_mat_lbl);
+            if (!(!cic_site &&
+                  tc_emit_x64_tier2_call_dispatch(cu, pos, argc, call_mode & ~4, t2_cic, dcs))) {
+                x_mov_ri32(c, X_RSI, (int32_t)argc);
+                x_mov_ri32(c, X_RDX, call_mode & ~4);
+                x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)(bc + pos));
+                if (cic_site)
+                    x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)cic_site);
+                x_call_stub(c, jrt, dcs);
+                x_test32_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
+            }
+            tb_bind(c, sc_done);
+            break;
+        }
+        if (cu->thin_mat_lbl >= 0)
+            x_call_lbl(c, cu->thin_mat_lbl);
         tc_flush_tos(&cu->tc);
         if (ipl && dcs) {
             int32_t dcs_fb = tb_new_label(c), call_done = tb_new_label(c);
@@ -2274,8 +2312,68 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 }
             }
         }
+        const int can_direct_ret = (!cu->is_coro && !cu->has_catch_op && cu->sp_valid && cu->sp_h &&
+                                    cu->sp_h[pos] == (int32_t)argc + 1 + is_method);
+        int call_mode = (!ipl && dcs && cu->borrow_call_modes && cu->borrow_call_modes[pos] != 0)
+                            ? (int)cu->borrow_call_modes[pos]
+                            : is_method;
+        if (!ipl && dcs && call_mode == is_method && cu->tc.vs_depth > 0 &&
+            (argc == 1u || argc == 2u)) {
+            int hb = 0;
+            if (argc == 1u) {
+                if (cu->tc.vs_depth == 2)
+                    tc_vs_flush_bottom(&cu->tc);
+                if (tc_vs_is_nonref_or_borrow(cu->tc.vs[0].kind, cu->tc.vs[0].tag, &hb)) {
+                    tc_emit_push_vslot_code_nodup(c, cu->tc.vs[0].kind, cu->tc.vs[0].base_reg,
+                                                  cu->tc.vs[0].disp, cu->tc.vs[0].imm,
+                                                  cu->tc.vs[0].tag);
+                    cu->tc.vs_depth = 0;
+                    call_mode = is_method | 2;
+                }
+            } else if (argc == 2u && cu->tc.vs_depth == 2) {
+                if (tc_vs_is_nonref_or_borrow(cu->tc.vs[0].kind, cu->tc.vs[0].tag, &hb) &&
+                    tc_vs_is_nonref_or_borrow(cu->tc.vs[1].kind, cu->tc.vs[1].tag, &hb)) {
+                    tc_emit_push_vslot_code_nodup(c, cu->tc.vs[0].kind, cu->tc.vs[0].base_reg,
+                                                  cu->tc.vs[0].disp, cu->tc.vs[0].imm,
+                                                  cu->tc.vs[0].tag);
+                    tc_emit_push_vslot_code_nodup(c, cu->tc.vs[1].kind, cu->tc.vs[1].base_reg,
+                                                  cu->tc.vs[1].disp, cu->tc.vs[1].imm,
+                                                  cu->tc.vs[1].tag);
+                    cu->tc.vs_depth = 0;
+                    call_mode = is_method | 2;
+                }
+            }
+        }
+        tc_flush_tos(&cu->tc);
         if (dcs) {
             int32_t tc_done = tb_new_label(c);
+            if (cu->has_self_fast_entry && cu->self_call_modes && cu->self_call_modes[pos] != 0u &&
+                !is_method && !ipl) {
+                uint8_t sc_mode = cu->self_call_modes[pos];
+                if ((call_mode & 2) != 0)
+                    sc_mode |= 2u;
+                int32_t sc_miss = tb_new_label(c);
+                if (argc == 0u)
+                    x_mov_rr(c, X_R9, X_R13);
+                else
+                    x_lea(c, X_R9, X_R13, -(int32_t)(argc * 16u));
+                x_cmp32_mi(c, X_R9, -8, TJIT_TAG_BORROWED_SELF);
+                x_jcc(c, X_CC_NE, sc_miss);
+                x_mov_ri32(c, X_RDX, (int32_t)sc_mode);
+                x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)(bc + pos));
+                if (can_direct_ret && cu->self_tco_lbl >= 0) {
+                    x_jmp(c, cu->self_tco_lbl);
+                } else {
+                    x_call_lbl(c, cu->self_fast_entry_lbl);
+                    x_test32_rr(c, X_RAX, X_RAX);
+                    x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
+                    x_jmp(c, tc_done);
+                }
+                tb_bind(c, sc_miss);
+                call_mode &= ~4;
+            }
+            if (cu->thin_mat_lbl >= 0)
+                x_call_lbl(c, cu->thin_mat_lbl);
             if (ipl) {
                 int32_t tc_fb = tb_new_label(c);
                 tc_emit_inlined_callee(&cu->tc, ctx, jrt, b, pos, ipl_idx, (uint32_t)sz, ipl, tc_fb,
@@ -2284,11 +2382,11 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             }
             int emitted_tc_poly =
                 (!cic_site && cu->tier >= 2)
-                    ? tc_emit_x64_tier2_call_dispatch(cu, pos, argc, is_method, t2_cic, dcs)
+                    ? tc_emit_x64_tier2_call_dispatch(cu, pos, argc, call_mode, t2_cic, dcs)
                     : 0;
             if (!emitted_tc_poly) {
                 x_mov_ri32(c, X_RSI, (int32_t)argc);
-                x_mov_ri32(c, X_RDX, is_method);
+                x_mov_ri32(c, X_RDX, call_mode);
                 x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)(bc + pos));
                 if (cic_site)
                     x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)cic_site);
@@ -2299,10 +2397,16 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             tb_bind(c, tc_done);
             x_sub64_ri(c, X_R13, 16);
             x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
-            x_store_jsval(c, X_RBX, offsetof(TJitState, result), X_RAX, X_RDX);
-            x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
-            x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
-            x_jmp(c, cu->exit_return_clean_lbl);
+            if (can_direct_ret) {
+                x_jmp(c, cu->fast_ret_dispatch_lbl);
+            } else {
+                if (cu->thin_mat_lbl >= 0)
+                    x_call_lbl(c, cu->thin_mat_lbl);
+                x_store_jsval(c, X_RBX, offsetof(TJitState, result), X_RAX, X_RDX);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+                x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
+                x_jmp(c, cu->exit_return_clean_lbl);
+            }
         } else {
             int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_CALL_TAIL, pos, cu->tc.exit_return_lbl,
                                        -1, argc, (uint32_t)is_method);
@@ -2529,11 +2633,36 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
     }
 
     /* Returns */
-    case OP_return:
+    case OP_return: {
+        int can_direct_ret =
+            (!cu->is_coro && !cu->has_catch_op && cu->sp_valid && cu->sp_h && cu->sp_h[pos] == 1);
         if (cu->tc.vs_depth == 2)
             tc_vs_flush_bottom(&cu->tc);
         if (cu->tc.vs_depth == 1) {
             uint8_t vk = cu->tc.vs[0].kind;
+            if (can_direct_ret) {
+                if (vk == TJIT_VS_CONST_IMM) {
+                    x_mov_ri32(c, X_RAX, cu->tc.vs[0].imm);
+                    x_mov_ri32(c, X_RDX, cu->tc.vs[0].tag);
+                } else if (vk == TJIT_VS_INT_RAX || vk == TJIT_VS_BOOL_RAX) {
+                    x_mov32_rr(c, X_RAX, X_RAX);
+                    if (vk == TJIT_VS_BOOL_RAX)
+                        x_mov_ri32(c, X_RDX, JS_TAG_BOOL);
+                    else
+                        x_xor32_rr(c, X_RDX, X_RDX);
+                } else if (vk == TJIT_VS_F64_XMM0) {
+                    x_movq_rx(c, X_RAX, 0);
+                    x_mov_ri32(c, X_RDX, JS_TAG_FLOAT64);
+                } else if (vk != TJIT_VS_VAL_REG) {
+                    x_load_jsval(c, X_RAX, X_RDX, cu->tc.vs[0].base_reg, cu->tc.vs[0].disp);
+                    x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+                }
+                cu->tc.vs_depth = 0;
+                x_jmp(c, cu->fast_ret_dispatch_lbl);
+                break;
+            }
+            if (cu->thin_mat_lbl >= 0)
+                x_call_lbl(c, cu->thin_mat_lbl);
             if (vk == TJIT_VS_CONST_IMM) {
                 x_mov_mi32(c, X_RBX, offsetof(TJitState, result), cu->tc.vs[0].imm);
                 x_mov_mi32(c, X_RBX, offsetof(TJitState, result) + 8, cu->tc.vs[0].tag);
@@ -2560,12 +2689,27 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         }
         x_sub64_ri(c, X_R13, 16);
         x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
+        if (can_direct_ret) {
+            x_jmp(c, cu->fast_ret_dispatch_lbl);
+            break;
+        }
+        if (cu->thin_mat_lbl >= 0)
+            x_call_lbl(c, cu->thin_mat_lbl);
         x_store_jsval(c, X_RBX, offsetof(TJitState, result), X_RAX, X_RDX);
         x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
         x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
         x_jmp(c, cu->exit_return_clean_lbl);
         break;
+    }
     case OP_return_undef:
+        if (!cu->is_coro && !cu->has_catch_op && cu->sp_valid && cu->sp_h && cu->sp_h[pos] == 0) {
+            x_xor32_rr(c, X_RAX, X_RAX);
+            x_mov_ri32(c, X_RDX, JS_TAG_UNDEFINED);
+            x_jmp(c, cu->fast_ret_dispatch_lbl);
+            break;
+        }
+        if (cu->thin_mat_lbl >= 0)
+            x_call_lbl(c, cu->thin_mat_lbl);
         x_mov_mi32(c, X_RBX, offsetof(TJitState, result), 0);
         x_mov_mi32(c, X_RBX, offsetof(TJitState, result) + 8, JS_TAG_UNDEFINED);
         x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
@@ -2782,6 +2926,13 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 }
                 if (gvtag == JS_TAG_OBJECT || gvtag == JS_TAG_SYMBOL || gvtag == JS_TAG_STRING ||
                     gvtag == JS_TAG_BIG_INT) {
+                    if (gvtag == JS_TAG_OBJECT && tc_is_self_callee_push_pc(cu, pos)) {
+                        tc_flush_tos(&cu->tc);
+                        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)JS_VALUE_GET_PTR(gvv));
+                        x_mov_ri32(c, X_RDX, JS_TAG_OBJECT);
+                        tc_emit_self_callee_push_rax_rdx(cu);
+                        break;
+                    }
                     tc_vs_prepare_push_rax(&cu->tc);
                     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)JS_VALUE_GET_PTR(gvv));
                     x_mov_ri32(c, X_RDX, gvtag);
@@ -2813,9 +2964,13 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
                 x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
                 x_cmp32_ri(c, X_RDX, JS_TAG_UNINITIALIZED);
                 x_jcc(c, X_CC_E, slow);
-                x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
-                x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
-                x_add64_ri(c, X_R13, 16);
+                if (tc_is_self_callee_push_pc(cu, pos)) {
+                    tc_emit_self_callee_push_rax_rdx(cu);
+                } else {
+                    x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+                    x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+                    x_add64_ri(c, X_R13, 16);
+                }
                 tb_bind(c, cont);
                 break;
             }
@@ -2890,6 +3045,15 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             tc_vs_prepare_push_rax(&cu->tc);
             x_movd_rx(c, X_RAX, ve->xmm);
             tc_vs_push_reg(&cu->tc, TJIT_VS_INT_RAX);
+            break;
+        }
+        if (tc_is_self_callee_push_pc(cu, pos)) {
+            tc_flush_tos(&cu->tc);
+            x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, var_refs));
+            x_mov_rm(c, X_R9, X_R9, (int32_t)(idx * 8));
+            x_mov_rm(c, X_R9, X_R9, offsetof(JSVarRef, pvalue));
+            x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
+            tc_emit_self_callee_push_rax_rdx(cu);
             break;
         }
         if (tc_is_borrow_push_pc(cu, pos)) {
@@ -3167,9 +3331,15 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
             break;
         }
         if (arg == OP_SPECIAL_OBJECT_THIS_FUNC && !cu->is_coro) {
-            x_load_jsval(c, X_RAX, X_RDX, X_RBX, offsetof(TJitState, func_obj));
-            x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
-            x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+            x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, func_obj));
+            if (tc_is_self_callee_push_pc(cu, pos)) {
+                x_mov_mr(c, X_R13, 0, X_RAX);
+                x_mov_mi32(c, X_R13, 8, TJIT_TAG_BORROWED_SELF);
+            } else {
+                x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
+                x_mov_mr(c, X_R13, 0, X_RAX);
+                x_mov_mi32(c, X_R13, 8, JS_TAG_OBJECT);
+            }
             x_add64_ri(c, X_R13, 16);
             break;
         }

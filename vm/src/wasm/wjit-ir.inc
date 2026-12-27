@@ -44,10 +44,10 @@ enum {
 #define QJS_WJIT_PCMAP_DEPTH(m_) (((m_) >> 16) & 0xffu)
 #define QJS_WJIT_PCMAP_FLAGS(m_) (((m_) >> 24) & 0xffu)
 
-#define QJS_WJIT_MAX_BC_LEN 4096u
+#define QJS_WJIT_MAX_BC_LEN 6144u
 #define QJS_WJIT_MAX_REGS 120u
 #define QJS_WJIT_MAX_BLOCKS 256u
-#define QJS_WJIT_MAX_IR 3072u
+#define QJS_WJIT_MAX_IR 4096u
 #define QJS_WJIT_DEFAULT_HOT 24u
 
 /* Fixed-width 64-bit 3-address Register-IR instruction. */

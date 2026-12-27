@@ -2426,6 +2426,17 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
 
             /* Initialize pre-normalized RAX (JSObject*) with RCX (JSShape*) & link onto rt->gc_obj_list! */
             tb_bind(c, obj_popped);
+#ifdef QJS_PROPERTY_IC
+            {
+                int32_t pw_ok = tb_new_label(c);
+                x_test8_mi(c, X_RCX, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+                x_jcc(c, X_CC_E, pw_ok);
+                x_and8_mi(c, X_RCX, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+                x_mov_rm(c, X_RDI, X_RCX, offsetof(JSShape, proto));
+                x_add32_mi(c, X_RDI, TJIT_RC_OFF, 1);
+                tb_bind(c, pw_ok);
+            }
+#endif
             x_mov32_mi32(c, X_RAX, TJIT_RC_OFF, 1);
             x_add32_mi(c, X_RCX, TJIT_RC_OFF, 1);
             x_mov_mr(c, X_RAX, offsetof(JSObject, shape), X_RCX);

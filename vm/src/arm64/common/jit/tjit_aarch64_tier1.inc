@@ -769,7 +769,10 @@ static int a64_emit_folded_direct_frame_common(TJitBuf *c, TJitRuntime *jrt,
     a64_str64(c, A64_XZR, A64_TJIT_ST, (int64_t)offsetof(TJitState, sf));
     a64_stp64(c, A64_TJIT_LOC, A64_TJIT_ARG, A64_TJIT_ST, (int32_t)offsetof(TJitState, var_buf));
     a64_stp64(c, A64_TJIT_SP, A64_XZR, A64_TJIT_ST, (int32_t)offsetof(TJitState, sp));
-    a64_ldr64(c, A64_X12, A64_X11, (int64_t)offsetof(JSFunctionBytecode, cpool));
+    if (b->cpool_count > 0)
+        a64_ldr64(c, A64_X12, A64_X11, (int64_t)offsetof(JSFunctionBytecode, cpool));
+    else
+        a64_movz(c, 1, A64_X12, 0, 0);
     if (b->closure_var_count > 0) {
         a64_ldr64(c, A64_X15, A64_X10, (int64_t)offsetof(JSObject, u.func.var_refs));
         a64_stp64(c, A64_X12, A64_X15, A64_TJIT_ST, (int32_t)offsetof(TJitState, cpool));
@@ -779,9 +782,8 @@ static int a64_emit_folded_direct_frame_common(TJitBuf *c, TJitRuntime *jrt,
     a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
     a64_stp_jsval(c, A64_X10, A64_X13, A64_TJIT_ST, (int32_t)offsetof(TJitState, func_obj));
     a64_stp_jsval(c, A64_XZR, A64_X14, A64_TJIT_ST, (int32_t)offsetof(TJitState, new_target));
-    a64_str64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
-    a64_str32(c, A64_X1, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
-    a64_str32(c, A64_XZR, A64_TJIT_ST, (int64_t)offsetof(TJitState, exit_kind));
+    a64_uxtw(c, A64_X12, A64_X1);
+    a64_stp64(c, A64_X9, A64_X12, A64_TJIT_ST, (int32_t)offsetof(TJitState, argv));
     a64_str64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
     a64_b_lbl(c, body_start_lbl);
 
@@ -4913,7 +4915,17 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
         if (cu->has_loop_backedge) {
             init_t2_cd = (jrt->threshold <= 1u) ? 2u : 4u;
         } else if (bc_len <= 640u) {
-            init_t2_cd = (jrt->threshold <= 1u) ? 4u : 24u;
+            uint32_t sc_n =
+                cu->has_js_call
+                    ? tjit_prescan_self_call_sites(b, cu->bc, bc_len, cu->boundaries, cu->pc_labels,
+                                                   NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL)
+                    : 0u;
+            init_t2_cd =
+                (jrt->threshold <= 1u)
+                    ? 4u
+                    : (sc_n > 0u
+                           ? 8u
+                           : ((!jrt->threshold_custom && jrt->compiled_funcs >= 120u) ? 96u : 24u));
         }
     }
 

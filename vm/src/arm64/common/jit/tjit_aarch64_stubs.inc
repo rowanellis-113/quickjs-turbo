@@ -6464,6 +6464,21 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
 
             /* Initialize X0 (JSObject*) with X4 (JSShape*) and link onto rt->gc_obj_list */
             tb_bind_label(c, obj_popped);
+#ifdef QJS_PROPERTY_IC
+            {
+                int32_t pw_ok = tb_new_label(c);
+                a64_ldrb(c, A64_X12, A64_X4, (int64_t)offsetof(JSShape, is_hashed));
+                a64_tbz_lbl(c, A64_X12, 6, pw_ok);
+                a64_mov_ri32(c, A64_X13, (int32_t)(uint8_t)~JS_IC_PROTO_WEAK);
+                a64_and_rr(c, 0, A64_X12, A64_X12, A64_X13);
+                a64_strb(c, A64_X12, A64_X4, (int64_t)offsetof(JSShape, is_hashed));
+                a64_ldr64(c, A64_X13, A64_X4, (int64_t)offsetof(JSShape, proto));
+                a64_ldr32(c, A64_X12, A64_X13, A64_QJS_REF_COUNT_OFF);
+                a64_add_ri(c, 0, A64_X12, A64_X12, 1);
+                a64_str32(c, A64_X12, A64_X13, A64_QJS_REF_COUNT_OFF);
+                tb_bind_label(c, pw_ok);
+            }
+#endif
             a64_mov_ri32(c, A64_X12, 1);
             a64_str32(c, A64_X12, A64_X0, A64_QJS_REF_COUNT_OFF);
             a64_ldr32(c, A64_X12, A64_X4, A64_QJS_REF_COUNT_OFF);
