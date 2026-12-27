@@ -99,7 +99,7 @@ def format_cmake(paths, write):
             changes[path] = formatted
     if write:
         for path, formatted in changes.items():
-            path.write_text(formatted, encoding="utf-8", newline="\n")
+            path.write_bytes(formatted.encode("utf-8"))
     elif changes:
         print("CMake formatting required:", file=sys.stderr)
         for path in changes:

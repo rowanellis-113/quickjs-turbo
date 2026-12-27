@@ -880,6 +880,20 @@ jobs:
           check_apple_target iphoneos-arm64 iOS iphoneos arm64 14.0 MACOS_ARM64 OFF
           check_apple_target iphonesim-arm64 iOS iphonesimulator arm64 14.0 MACOS_ARM64 OFF
           check_apple_target iphonesim-x86_64 iOS iphonesimulator x86_64 14.0 MACOS_X86_64 OFF
+          # Also verify Darwin-host sysroot-only iOS & Mac Catalyst (-macabi) + explicit QJS_BASELINE_JIT=ON stay strictly JIT-OFF
+          check_apple_target darwin-sysroot-iphoneos "" iphoneos arm64 14.0 MACOS_ARM64 OFF
+          cmake -S vm -B build/apple-maccatalyst-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_C_FLAGS="-target arm64-apple-ios14.0-macabi" \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_BASELINE_JIT=ON \
+            -DQJS_PROPERTY_IC=ON \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_ENABLE_INSTALL=OFF
+          python3 -c 'import json; d = json.load(open("build/apple-maccatalyst-arm64/interpreter-backend.json", encoding="utf-8")); bp = json.load(open("build/apple-maccatalyst-arm64/generated/backports/BACKPORTS.json", encoding="utf-8")); assert d["effective"] == "MACOS_ARM64" and bp["baseline_jit"] is False, (d, bp)'
+          cmake --build build/apple-maccatalyst-arm64 --parallel 4 --target qjs
+          ! nm build/apple-maccatalyst-arm64/libqjs.a | grep -Eq 'tjit_compile_function|rjit_compile|pthread_jit_write_protect_np'
           # Verify single-pass multi-arch AUTO cleanly falls back to PORTABLE
           cmake -S vm -B build/macos-multiarch-portable -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \

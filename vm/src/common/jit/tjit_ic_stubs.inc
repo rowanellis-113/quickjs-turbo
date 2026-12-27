@@ -18,6 +18,34 @@ static __maybe_unused int tjit_slow_interrupt(TJitState *st)
     return 0;
 }
 
+static __maybe_unused int tjit_tco_poll_interrupts(TJitState *st, JSContext *ctx)
+{
+    JSRuntime *rt = ctx->rt;
+    if (likely(!rt->interrupt_handler)) {
+        ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
+        return 0;
+    }
+    if (st->ctx == NULL)
+        tjit_materialize_thin_self_chain(st);
+    st->sp = st->stack_buf;
+    st->pc = st->b->byte_code_buf;
+    JSStackFrame *created_sf = NULL;
+    if (st->sf == NULL) {
+        tjit_lazy_init_leaf_sf(st);
+        created_sf = st->sf;
+    }
+    st->sf->cur_pc = st->pc;
+    if (__js_poll_interrupts(ctx)) {
+        tjit_capture_backtrace_if_needed(ctx);
+        return 1;
+    }
+    if (created_sf && rt->current_stack_frame == created_sf) {
+        rt->current_stack_frame = created_sf->prev_frame;
+        st->sf = NULL;
+    }
+    return 0;
+}
+
 #ifdef QJS_DEBUGGER
 static __maybe_unused int tjit_slow_debug_nop(TJitState *st, uint32_t pc_off)
 {
@@ -25,6 +53,10 @@ static __maybe_unused int tjit_slow_debug_nop(TJitState *st, uint32_t pc_off)
     JSRuntime *rt = ctx->rt;
     if (unlikely(qjs_debug_session_active(rt))) {
         tjit_ensure_leaf_sf_pc(st, 1);
+        for (JSValue *p = st->stack_buf; p < st->sp; p++) {
+            if (unlikely(JS_VALUE_GET_TAG(*p) == TJIT_TAG_BORROWED_SELF))
+                *p = JS_DupValue(ctx, st->func_obj);
+        }
         QJSDebugFrame tmp_df;
         bool pushed_df = false;
         uint8_t ro_args = ((st->b->arg_count > 0 && st->b->tjit_code &&
@@ -750,9 +782,9 @@ static __maybe_unused __attribute__((hot)) int tjit_bigint_mod_fast_op(JSContext
     return 0;
 }
 
-static __maybe_unused void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_t tag)
+static __maybe_unused void tjit_asm_free_val_ctx(JSContext *ctx, void *ptr, int32_t tag)
 {
-    JSRuntime *rt = st->ctx->rt;
+    JSRuntime *rt = ctx->rt;
     if (unlikely(JS_REF_COUNT(ptr) > 1)) {
         int32_t nrc = --JS_REF_COUNT(ptr);
         if (unlikely(nrc == 1 && tag == JS_TAG_OBJECT &&
@@ -770,7 +802,18 @@ static __maybe_unused void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_
         tjit_release_bi(rt, (JSBigInt *)ptr);
         return;
     }
-    JS_FreeValue(st->ctx, JS_MKPTR(tag, ptr));
+    JS_FreeValue(ctx, JS_MKPTR(tag, ptr));
+}
+
+static __maybe_unused void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_t tag)
+{
+    if (unlikely(st->ctx == NULL)) {
+        JSValue *saved_sp = st->sp;
+        tjit_materialize_thin_self_chain(st);
+        if (st->b && (uintptr_t)(saved_sp - st->stack_buf) <= (uintptr_t)st->b->stack_size)
+            st->sp = saved_sp;
+    }
+    tjit_asm_free_val_ctx(st->ctx, ptr, tag);
 }
 
 static __maybe_unused void tjit_slow_free_val(TJitState *st, void *ptr, int32_t tag)
@@ -4370,6 +4413,17 @@ static __maybe_unused uint8_t *tjit_build_mega_put_stub_common(TJitRuntime *jrt,
     x_jcc(c, X_CC_LE, pop_miss_lbl);
     x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
     x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitMegaTransEntry, new_shape));
+#ifdef QJS_PROPERTY_IC
+    {
+        int32_t pw_ok = tb_new_label(c);
+        x_test8_mi(c, X_RAX, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+        x_jcc(c, X_CC_E, pw_ok);
+        x_and8_mi(c, X_RAX, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+        x_mov_rm(c, X_RSI, X_RAX, offsetof(JSShape, proto));
+        x_add32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+        tb_bind(c, pw_ok);
+    }
+#endif
     x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
     x_mov_mr(c, X_R8, offsetof(JSObject, shape), X_RAX);
     x_movzx16_rm(c, X_RSI, X_RDI, offsetof(TJitMegaTransEntry, slot));
@@ -8237,6 +8291,17 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_put_stub(TJitRuntime *jrt)
             x_jcc(c, X_CC_LE, c_fast_lbl);
             x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
             x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitMegaTransEntry, new_shape));
+#ifdef QJS_PROPERTY_IC
+            {
+                int32_t pw_ok = tb_new_label(c);
+                x_test8_mi(c, X_RAX, offsetof(JSShape, is_hashed), JS_IC_PROTO_WEAK);
+                x_jcc(c, X_CC_E, pw_ok);
+                x_and8_mi(c, X_RAX, offsetof(JSShape, is_hashed), (uint8_t)~JS_IC_PROTO_WEAK);
+                x_mov_rm(c, X_RDX, X_RAX, offsetof(JSShape, proto));
+                x_add32_mi(c, X_RDX, TJIT_RC_OFF, 1);
+                tb_bind(c, pw_ok);
+            }
+#endif
             x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
             x_mov_mr(c, X_R8, offsetof(JSObject, shape), X_RAX);
             x_movzx16_rm(c, X_RDX, X_RDI, offsetof(TJitMegaTransEntry, slot));

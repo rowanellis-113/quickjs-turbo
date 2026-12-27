@@ -1,18 +1,18 @@
 # Apple CMake Integration (macOS, iOS & iPadOS)
 
-QuickJS-Turbo uses **zero JIT** and allocates **0 RWX** memory pages, so its ahead-of-time native Mach-O register VMs (`MACOS_ARM64` and `MACOS_X86_64`) are directly compliant with Apple Hardened Runtime and App Store review policies across macOS, iOS, and iPadOS.
+On **macOS (`TARGET_OS_OSX`)**, QuickJS-Turbo enables its native Mach-O register VMs (`MACOS_ARM64` and `MACOS_X86_64`) together with the three-tier Baseline JIT (`TJIT+RJIT`) by default under hardware-enforced W^X (`MAP_JIT` + Apple Silicon APRR thread write-protect / Intel strict `mprotect` `RW` → `RX`, **0 simultaneous RWX**; if Hardened Runtime lacks `com.apple.security.cs.allow-jit`, TJIT+RJIT gracefully falls back at runtime to the ahead-of-time Mach-O register VM, or can be compiled out completely via `-DQJS_BASELINE_JIT=OFF`). On **iOS, iPadOS, tvOS, watchOS, visionOS, and Mac Catalyst**, CMake and `<TargetConditionals.h>` strictly compile out all TJIT+RJIT code (`QJS_BASELINE_JIT_EFFECTIVE=OFF`, zero `MAP_JIT` / `pthread_jit_write_protect_np` symbols) while keeping the full ahead-of-time native Mach-O register VMs (`MACOS_ARM64` / `MACOS_X86_64`) active for 100% App Store compliance.
 
 ## Backend Selection Matrix
 
-`QJS_FRAME_BACKEND=AUTO` inspects `CMAKE_OSX_ARCHITECTURES` on Apple platforms (`Darwin`, `iOS`, `tvOS`, `visionOS`) so both native and cross-architecture builds automatically select the matching Mach-O register VM:
+`QJS_FRAME_BACKEND=AUTO` inspects `CMAKE_OSX_ARCHITECTURES` on Apple platforms (`Darwin`, `iOS`, `tvOS`, `watchOS`, `visionOS`) so both native and cross-architecture builds automatically select the matching Mach-O register VM:
 
 | Target Platform | Architecture | Selected Backend (`AUTO`) | Notes |
 | --- | --- | --- | --- |
-| macOS (Apple Silicon) | `arm64` | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (0 RWX); cross-compilable from Intel macOS too. |
-| macOS (Intel) | `x86_64` | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM (0 RWX); cross-compilable from Apple Silicon too. |
-| iOS & iPadOS Device | `arm64` (`iphoneos`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (0 RWX, App Store compliant); `QJS_BUILD_CLI=OFF` auto-defaulted. |
-| iOS & iPadOS Simulator | `arm64` (`iphonesimulator`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
-| iOS & iPadOS Simulator | `x86_64` (`iphonesimulator`) | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM; `QJS_BUILD_CLI=OFF` auto-defaulted. |
+| macOS (Apple Silicon) | `arm64` | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM + default-ON TJIT+RJIT (`MAP_JIT` APRR W^X; pass `-DQJS_BASELINE_JIT=OFF` for zero-JIT builds); cross-compilable from Intel macOS too. |
+| macOS (Intel) | `x86_64` | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM + default-ON TJIT+RJIT (strict W^X; pass `-DQJS_BASELINE_JIT=OFF` for zero-JIT builds); cross-compilable from Apple Silicon too. |
+| iOS & iPadOS Device / Mac Catalyst | `arm64` (`iphoneos` / `macabi`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (**zero JIT**, 0 RWX, App Store compliant); `QJS_BUILD_CLI=OFF` auto-defaulted on iOS. |
+| iOS & iPadOS Simulator | `arm64` (`iphonesimulator`) | **`MACOS_ARM64`** | Native Mach-O ARM64 register VM + CVM (**zero JIT**); `QJS_BUILD_CLI=OFF` auto-defaulted. |
+| iOS & iPadOS Simulator / Mac Catalyst | `x86_64` (`iphonesimulator` / `macabi`) | **`MACOS_X86_64`** | Native Mach-O x86-64 register VM + CVM (**zero JIT**); `QJS_BUILD_CLI=OFF` auto-defaulted on iOS. |
 | Property inline caches disabled | `arm64` | `PORTABLE` | The native ARM64 generator requires `QJS_PROPERTY_IC=ON`. |
 | Single-pass fat / Sanitizers / `arm64e` / `Debug` | `arm64;x86_64` / `arm64e` / ASan / `Debug` | `PORTABLE` *(auto fallback)* | Build per-arch slices separately for native Mach-O backends, or let `AUTO` fall back to `PORTABLE`. Default `Debug` builds (without `-DNDEBUG`, 40-byte `JSString`) fall back to `PORTABLE` on both `arm64` and `x86_64` (and fail fast when `MACOS_ARM64` or `MACOS_X86_64` is explicitly requested). |
 
@@ -54,7 +54,7 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 
 > **Note for multi-config generators (`-G Xcode`, `-G "Ninja Multi-Config"`)**:
 > - Source-generated native assembly requires `-G Ninja` (for `compile_commands.json` and build ordering).
-> - To use `-G Xcode` or `-G "Ninja Multi-Config"` with a Release pregen bundle (`MACOS_ARM64` / `MACOS_X86_64`), export the bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path> -DCMAKE_CONFIGURATION_TYPES=Release` (or another Release-ABI configuration list without `Debug`, because `Debug` and `Release` have incompatible `JSString` struct layouts: `40 B` vs `24 B`).
+> - To use `-G Xcode` or `-G "Ninja Multi-Config"` with a Release pregen bundle (`MACOS_ARM64` / `MACOS_X86_64`), export the bundle once with Ninja (`python3 vm/tools/common/export-pregen.py`), then pass `-DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<path> -DCMAKE_CONFIGURATION_TYPES=Release` (or another Release-ABI configuration list without `Debug`, because `Debug` and `Release` have incompatible `JSString` struct layouts: `40 B` vs `24 B`). For **iOS / tvOS / watchOS / visionOS / Mac Catalyst** (or `-DQJS_BASELINE_JIT=OFF` macOS builds), configure the Ninja export build with `-DQJS_BASELINE_JIT=OFF` (or `-DCMAKE_SYSTEM_NAME=iOS`) so `PREGEN-MANIFEST.json` records `"baseline_jit": "OFF"`; if a `baseline_jit=ON` macOS bundle is passed to an iOS/Catalyst `AUTO` build, CMake automatically falls back to `PORTABLE`.
 > - If `CMAKE_CONFIGURATION_TYPES` still includes `Debug` (without `-DNDEBUG`), `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` for the entire multi-config tree on both `arm64` and `x86_64`, while explicit `MACOS_ARM64` / `MACOS_X86_64` fails fast at configure time with the ABI reason.
 > - Without pregen, `QJS_FRAME_BACKEND=AUTO` falls back to `PORTABLE` on multi-config generators and on default `Debug` builds (without `-DNDEBUG`) on both `arm64` and `x86_64`. On `x86_64`, single-config `Debug` with explicit `-DNDEBUG` (24-byte `JSString`) remains compatible with `MACOS_X86_64` (source and Release pregen).
 > - In single-pass `add_subdirectory` embedding, configure-time checks reject known incompatibilities (`Debug` without `-DNDEBUG`, sanitizers, multi-arch fat builds, unsupported compiler flags), while final ABI verification (`NDEBUG`, `sizeof(JSString)`, force-included headers, conditional interface target flags, and `MACOS_ARM64` effective compile options) is enforced directly on the real `qjs-core` and `qjs` targets.

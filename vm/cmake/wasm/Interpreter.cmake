@@ -17,7 +17,7 @@ if(QJS_USE_PREGEN_ASM)
 endif()
 
 # Prepare overlaid generated/backports/quickjs.c before generating quickjs-wasm32.c.
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 set(qjs_wasm_backport_args
     "${Python3_EXECUTABLE}"
     -B

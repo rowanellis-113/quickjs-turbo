@@ -6,7 +6,7 @@ if(QJS_WASM_SIMD128)
     list(APPEND qjs_wasm_compile_flags -msimd128)
 endif()
 
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 set(qjs_wasm_portable_bp_args
     "${Python3_EXECUTABLE}"
     -B

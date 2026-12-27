@@ -74,6 +74,8 @@ _Static_assert(JS_TAG_BIG_INT == -9 && JS_TAG_SHORT_BIG_INT == 7, "TJIT BigInt t
 #define TJIT_TURBO_FAST_CLOS 0x48u
 #define TJIT_TURBO_CAP64 0x04u
 #define TJIT_TAG_FAST_ARR_ITER 0x7f00
+#define TJIT_TAG_BORROWED_SELF 0x7f01
+#define TJIT_CALL_MODE_THIN_SELF 0x40
 #define TJIT_TAG_CATCH_BASE 0x20000000u
 #define TJIT_TAG_GOSUB_BASE 0x40000000u
 
@@ -850,6 +852,486 @@ static inline int32_t tc_branch_target(const uint8_t *bc, uint32_t pos, int op)
         return -1;
     }
 }
+static inline int tjit_is_non_bailout_op_common(const uint8_t *bc, uint32_t pos, int op)
+{
+    switch (op) {
+    case OP_invalid:
+    case OP_eval:
+    case OP_apply_eval:
+    case OP_import:
+    case OP_init_ctor:
+    case OP_put_super_value:
+    case OP_with_get_var:
+    case OP_with_put_var:
+    case OP_with_delete_var:
+    case OP_with_make_ref:
+    case OP_with_get_ref:
+    case OP_with_get_ref_undef:
+    case OP_make_loc_ref:
+    case OP_make_arg_ref:
+    case OP_make_var_ref_ref:
+    case OP_make_var_ref:
+    case OP_get_ref_value:
+    case OP_put_ref_value:
+    case OP_define_var:
+    case OP_check_define_var:
+    case OP_define_func:
+    case OP_delete_var:
+    case OP_using_dispose_init:
+    case OP_using_dispose:
+    case OP_using_dispose_async:
+    case OP_using_dispose_merge:
+    case OP_using_dispose_end:
+    case OP_using_check:
+    case OP_for_await_of_start:
+    case OP_return_async:
+    case OP_initial_yield:
+    case OP_yield:
+    case OP_yield_star:
+    case OP_async_yield_star:
+    case OP_await:
+        return 0;
+    case OP_special_object:
+        return bc[pos + 1] == OP_SPECIAL_OBJECT_THIS_FUNC;
+    default:
+        return op > 0 && op < OP_COUNT;
+    }
+}
+
+static inline int tjit_is_thin_self_safe_op(const uint8_t *bc, uint32_t pos, int op)
+{
+    switch (op) {
+    case OP_nop:
+    case OP_drop:
+    case OP_dup:
+    case OP_dup1:
+    case OP_dup2:
+    case OP_dup3:
+    case OP_insert2:
+    case OP_insert3:
+    case OP_insert4:
+    case OP_perm3:
+    case OP_perm4:
+    case OP_perm5:
+    case OP_swap:
+    case OP_swap2:
+    case OP_nip:
+    case OP_nip1:
+    case OP_rot3l:
+    case OP_rot3r:
+    case OP_rot4l:
+    case OP_rot5l:
+    case OP_undefined:
+    case OP_null:
+    case OP_push_false:
+    case OP_push_true:
+    case OP_push_minus1:
+    case OP_push_0:
+    case OP_push_1:
+    case OP_push_2:
+    case OP_push_3:
+    case OP_push_4:
+    case OP_push_5:
+    case OP_push_6:
+    case OP_push_7:
+    case OP_push_i8:
+    case OP_push_i16:
+    case OP_push_i32:
+    case OP_push_const8:
+    case OP_push_const:
+    case OP_push_atom_value:
+    case OP_push_empty_string:
+    case OP_push_bigint_i32:
+    case OP_get_loc0:
+    case OP_get_loc1:
+    case OP_get_loc2:
+    case OP_get_loc3:
+    case OP_get_loc8:
+    case OP_get_loc:
+    case OP_get_loc_check:
+    case OP_get_loc0_loc1:
+    case OP_put_loc0:
+    case OP_put_loc1:
+    case OP_put_loc2:
+    case OP_put_loc3:
+    case OP_put_loc8:
+    case OP_put_loc:
+    case OP_put_loc_check:
+    case OP_put_loc_check_init:
+    case OP_set_loc0:
+    case OP_set_loc1:
+    case OP_set_loc2:
+    case OP_set_loc3:
+    case OP_set_loc8:
+    case OP_set_loc:
+    case OP_set_loc_uninitialized:
+    case OP_inc_loc:
+    case OP_dec_loc:
+    case OP_add_loc:
+    case OP_get_arg0:
+    case OP_get_arg1:
+    case OP_get_arg2:
+    case OP_get_arg3:
+    case OP_get_arg:
+    case OP_get_var_ref0:
+    case OP_get_var_ref1:
+    case OP_get_var_ref2:
+    case OP_get_var_ref3:
+    case OP_get_var_ref:
+    case OP_get_var_ref_check:
+    case OP_put_var_ref0:
+    case OP_put_var_ref1:
+    case OP_put_var_ref2:
+    case OP_put_var_ref3:
+    case OP_put_var_ref:
+    case OP_put_var_ref_check:
+    case OP_put_var_ref_check_init:
+    case OP_set_var_ref0:
+    case OP_set_var_ref1:
+    case OP_set_var_ref2:
+    case OP_set_var_ref3:
+    case OP_set_var_ref:
+    case OP_get_var:
+    case OP_get_var_undef:
+    case OP_put_var:
+    case OP_put_var_init:
+    case OP_neg:
+    case OP_plus:
+    case OP_dec:
+    case OP_inc:
+    case OP_post_dec:
+    case OP_post_inc:
+    case OP_not:
+    case OP_lnot:
+    case OP_typeof:
+    case OP_mul:
+    case OP_div:
+    case OP_mod:
+    case OP_add:
+    case OP_sub:
+    case OP_pow:
+    case OP_shl:
+    case OP_sar:
+    case OP_shr:
+    case OP_and:
+    case OP_xor:
+    case OP_or:
+    case OP_lt:
+    case OP_lte:
+    case OP_gt:
+    case OP_gte:
+    case OP_eq:
+    case OP_neq:
+    case OP_strict_eq:
+    case OP_strict_neq:
+    case OP_is_undefined:
+    case OP_is_null:
+    case OP_is_undefined_or_null:
+    case OP_typeof_is_undefined:
+    case OP_typeof_is_function:
+    case OP_if_false8:
+    case OP_if_true8:
+    case OP_if_false:
+    case OP_if_true:
+    case OP_goto8:
+    case OP_goto16:
+    case OP_goto:
+    case OP_return:
+    case OP_return_undef:
+        return 1;
+    case OP_special_object:
+        return bc[pos + 1] == OP_SPECIAL_OBJECT_THIS_FUNC;
+    default:
+        return 0;
+    }
+}
+
+static inline int tjit_op_guarantees_nonref_result(int op)
+{
+    switch (op) {
+    case OP_push_minus1:
+    case OP_push_0:
+    case OP_push_1:
+    case OP_push_2:
+    case OP_push_3:
+    case OP_push_4:
+    case OP_push_5:
+    case OP_push_6:
+    case OP_push_7:
+    case OP_push_i8:
+    case OP_push_i16:
+    case OP_push_i32:
+    case OP_undefined:
+    case OP_null:
+    case OP_push_false:
+    case OP_push_true:
+    case OP_push_bigint_i32:
+    case OP_shr:
+    case OP_lnot:
+    case OP_lt:
+    case OP_lte:
+    case OP_gt:
+    case OP_gte:
+    case OP_eq:
+    case OP_neq:
+    case OP_strict_eq:
+    case OP_strict_neq:
+    case OP_is_undefined:
+    case OP_is_null:
+    case OP_is_undefined_or_null:
+    case OP_typeof_is_undefined:
+    case OP_typeof_is_function:
+    case OP_instanceof:
+    case OP_in:
+    case OP_private_in:
+    case OP_delete:
+    case OP_delete_var:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static inline int tjit_call_is_direct_return_tail(const uint8_t *bc, uint32_t bc_len,
+                                                  uint32_t next_pos)
+{
+    if (next_pos >= bc_len)
+        return 0;
+    uint8_t nop = bc[next_pos];
+    if (nop == OP_return)
+        return 1;
+    if (nop == OP_goto8 || nop == OP_goto16 || nop == OP_goto) {
+        int32_t gt = tc_branch_target(bc, next_pos, nop);
+        if (gt >= 0 && (uint32_t)gt < bc_len && bc[(uint32_t)gt] == OP_return)
+            return 1;
+    }
+    return 0;
+}
+
+static inline uint32_t tjit_prescan_self_call_sites(
+    const JSFunctionBytecode *b, const uint8_t *bc, uint32_t bc_len, const uint8_t *boundaries,
+    const int32_t *pc_labels, const TJitCallICSite *cic_pool, const TJitCode *prev_jc,
+    uint64_t bc_free_epoch, const uint8_t *inlined_call_pcs, uint8_t *out_self_push_pcs,
+    uint8_t *out_self_call_modes, int *out_all_non_bailout, int *out_thin_self_safe)
+{
+    int32_t cand_pc[32];
+    uint8_t cand_static[32];
+    uint8_t slot_nonref[32];
+    int32_t rel_h = 0;
+    uint32_t matched = 0;
+    int all_ok = 1;
+    int thin_ok = 1;
+
+    for (int i = 0; i < 32; i++) {
+        cand_pc[i] = -1;
+        cand_static[i] = 0;
+        slot_nonref[i] = 0;
+    }
+
+    for (uint32_t p = 0; p < bc_len;) {
+        int op = bc[p];
+        int sz = tc_opcode_size(op);
+        if (sz <= 0 || p + (uint32_t)sz > bc_len) {
+            all_ok = 0;
+            thin_ok = 0;
+            break;
+        }
+        if (p == 0u || (boundaries && ((boundaries[p >> 3] >> (p & 7u)) & 1u)) ||
+            (pc_labels && pc_labels[p] >= 0)) {
+            rel_h = 0;
+            for (int i = 0; i < 32; i++) {
+                cand_pc[i] = -1;
+                cand_static[i] = 0;
+                slot_nonref[i] = 0;
+            }
+        }
+        if (!tjit_is_non_bailout_op_common(bc, p, op))
+            all_ok = 0;
+
+        if ((op >= OP_call0 && op <= OP_call3) || op == OP_call || op == OP_tail_call) {
+            int is_tail = (op == OP_tail_call);
+            uint32_t argc =
+                (op == OP_call || is_tail) ? get_u16(bc + p + 1u) : (uint32_t)(op - OP_call0);
+            int32_t npop = (int32_t)argc + 1;
+            int is_inl =
+                inlined_call_pcs != NULL && ((inlined_call_pcs[p >> 3] >> (p & 7u)) & 1u) != 0u;
+            int matched_here = 0;
+            if (!is_inl && argc == (uint32_t)b->arg_count && argc <= 4u && rel_h >= npop &&
+                (rel_h - npop) < 32) {
+                int32_t h_fn = rel_h - npop;
+                int32_t c_pc = cand_pc[h_fn];
+                uint8_t c_st = cand_static[h_fn];
+                if (c_pc >= 0) {
+                    int cic_self = 0, cic_other = 0;
+                    if (cic_pool && prev_jc && prev_jc->call_ic_cnt > 0u) {
+                        for (uint32_t ci = 0; ci < prev_jc->call_ic_cnt; ci++) {
+                            const TJitCallICSite *cs = &cic_pool[prev_jc->call_ic_base + ci];
+                            if (cs->pc_off == p) {
+                                if (cs->epoch == bc_free_epoch && cs->count >= 1u) {
+                                    if (!cs->megamorphic && cs->count == 1u &&
+                                        tjit_cic_target_bc(cs->targets[0]) == b)
+                                        cic_self = 1;
+                                    else
+                                        cic_other = 1;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    if (cic_self || (!cic_other && c_st)) {
+                        uint8_t cm = 4u;
+                        int all_args_nr = 1;
+                        for (uint32_t ai = 0; ai < argc; ai++) {
+                            if ((h_fn + 1 + (int32_t)ai) >= 32 ||
+                                !slot_nonref[h_fn + 1 + (int32_t)ai]) {
+                                all_args_nr = 0;
+                                break;
+                            }
+                        }
+                        if (argc == 0u || all_args_nr)
+                            cm |= 2u;
+                        if (out_self_push_pcs && out_self_call_modes) {
+                            out_self_push_pcs[(uint32_t)c_pc >> 3] |=
+                                (uint8_t)(1u << ((uint32_t)c_pc & 7u));
+                            out_self_call_modes[p] = cm;
+                        }
+                        matched++;
+                        matched_here = 1;
+                    }
+                }
+            }
+            if (!matched_here)
+                thin_ok = 0;
+            if (is_tail || rel_h < npop) {
+                rel_h = 0;
+                for (int i = 0; i < 32; i++) {
+                    cand_pc[i] = -1;
+                    cand_static[i] = 0;
+                    slot_nonref[i] = 0;
+                }
+            } else {
+                int32_t base_h = rel_h - npop;
+                for (int32_t k = base_h; k < 32; k++) {
+                    cand_pc[k] = -1;
+                    cand_static[k] = 0;
+                    slot_nonref[k] = 0;
+                }
+                rel_h = base_h + 1;
+            }
+            p += (uint32_t)sz;
+            continue;
+        }
+
+        if (!tjit_is_thin_self_safe_op(bc, p, op))
+            thin_ok = 0;
+
+        if (tc_branch_target(bc, p, op) >= 0 || op == OP_return || op == OP_return_undef ||
+            op == OP_return_async || op == OP_throw || op == OP_throw_error || op == OP_ret ||
+            op == OP_tail_call || op == OP_tail_call_method || op == OP_for_of_next ||
+            op == OP_iterator_close || op == OP_for_in_next) {
+            rel_h = 0;
+            for (int i = 0; i < 32; i++) {
+                cand_pc[i] = -1;
+                cand_static[i] = 0;
+                slot_nonref[i] = 0;
+            }
+            p += (uint32_t)sz;
+            continue;
+        }
+
+        int32_t npop = (int32_t)tc_op_npop[op];
+        int32_t npush = (int32_t)tc_op_npush[op];
+        if (op == OP_call_method || op == OP_call_constructor)
+            npop = (int32_t)get_u16(bc + p + 1u) + 2;
+        else if (op == OP_array_from)
+            npop = (int32_t)get_u16(bc + p + 1u);
+        else if (op == OP_eval)
+            npop = (int32_t)get_u16(bc + p + 1u) + 1;
+
+        int is_cand = 0;
+        int is_st_match = 0;
+        if (op == OP_special_object && bc[p + 1u] == OP_SPECIAL_OBJECT_THIS_FUNC) {
+            is_cand = 1;
+            is_st_match = 1;
+        } else if (op == OP_get_var) {
+            uint32_t atom = get_u32(bc + p + 1u);
+            is_cand = 1;
+            is_st_match = (b->func_name != JS_ATOM_NULL && atom == (uint32_t)b->func_name);
+        } else if ((op >= OP_get_var_ref0 && op <= OP_get_var_ref3) || op == OP_get_var_ref) {
+            uint32_t vidx =
+                (op == OP_get_var_ref) ? get_u16(bc + p + 1u) : (uint32_t)(op - OP_get_var_ref0);
+            is_cand = 1;
+            is_st_match = (b->func_name != JS_ATOM_NULL && b->closure_var &&
+                           vidx < (uint32_t)b->closure_var_count &&
+                           b->closure_var[vidx].var_name == b->func_name);
+        } else if ((op >= OP_get_loc0 && op <= OP_get_loc3) || op == OP_get_loc8 ||
+                   op == OP_get_loc || op == OP_get_loc_check) {
+            uint32_t lidx = (op == OP_get_loc8) ? bc[p + 1u]
+                            : (op == OP_get_loc || op == OP_get_loc_check)
+                                ? get_u16(bc + p + 1u)
+                                : (uint32_t)(op - OP_get_loc0);
+            is_cand = 1;
+            is_st_match =
+                (b->func_name != JS_ATOM_NULL && b->vardefs && lidx < (uint32_t)b->var_count &&
+                 b->vardefs[b->arg_count + lidx].var_name == b->func_name);
+        } else if ((op >= OP_get_arg0 && op <= OP_get_arg3) || op == OP_get_arg) {
+            uint32_t aidx =
+                (op == OP_get_arg) ? get_u16(bc + p + 1u) : (uint32_t)(op - OP_get_arg0);
+            is_cand = 1;
+            is_st_match =
+                (b->func_name != JS_ATOM_NULL && b->vardefs && aidx < (uint32_t)b->arg_count &&
+                 b->vardefs[aidx].var_name == b->func_name);
+        }
+
+        int out_nr = tjit_op_guarantees_nonref_result(op);
+        if ((op == OP_push_const8 || op == OP_push_const) && b->cpool) {
+            uint32_t cidx = (op == OP_push_const8) ? bc[p + 1u] : get_u32(bc + p + 1u);
+            if (cidx < (uint32_t)b->cpool_count && !JS_VALUE_HAS_REF_COUNT(b->cpool[cidx]))
+                out_nr = 1;
+        } else if ((op == OP_add || op == OP_sub || op == OP_mul || op == OP_div || op == OP_mod) &&
+                   rel_h >= 2 && (rel_h - 2) < 32) {
+            /* Binary numeric op where at least one operand is a known numeric immediate (e.g. `n - 1`)
+             * can NEVER return a BigInt (BigInt mixed with Number throws TypeError), and for `sub/mul/div/mod`
+             * `ToNumeric` only ever produces Int32 or Float64 (never a refcounted String/Object)! */
+            if (op != OP_add && (slot_nonref[rel_h - 1] == 2u || slot_nonref[rel_h - 2] == 2u))
+                out_nr = 2;
+        }
+        if ((op >= OP_push_minus1 && op <= OP_push_7) || op == OP_push_i8 || op == OP_push_i16 ||
+            op == OP_push_i32)
+            out_nr = 2;
+
+        if (rel_h < npop) {
+            rel_h = 0;
+            for (int i = 0; i < 32; i++) {
+                cand_pc[i] = -1;
+                cand_static[i] = 0;
+                slot_nonref[i] = 0;
+            }
+        } else {
+            int32_t base_h = rel_h - npop;
+            for (int32_t k = base_h; k < 32; k++) {
+                cand_pc[k] = -1;
+                cand_static[k] = 0;
+                slot_nonref[k] = 0;
+            }
+            if (is_cand && npop == 0 && npush == 1 && base_h < 32) {
+                cand_pc[base_h] = (int32_t)p;
+                cand_static[base_h] = (uint8_t)is_st_match;
+            }
+            if (npush == 1 && base_h < 32 && out_nr > 0)
+                slot_nonref[base_h] = (uint8_t)out_nr;
+            rel_h = base_h + npush;
+        }
+        p += (uint32_t)sz;
+    }
+
+    if (out_all_non_bailout)
+        *out_all_non_bailout = all_ok;
+    if (out_thin_self_safe)
+        *out_thin_self_safe = (all_ok && thin_ok) ? 1 : 0;
+    return matched;
+}
+
 static __maybe_unused void tjit_begin_compile_pic_deps(TJitRuntime *jrt, JSFunctionBytecode *b);
 static __maybe_unused void tjit_end_compile_pic_deps(TJitRuntime *jrt);
 static __maybe_unused void tjit_finalize_compile_pic_deps(TJitRuntime *jrt, TJitCode *jc);
@@ -1059,6 +1541,8 @@ static uint8_t *tjit_ensure_light_call_stub(TJitRuntime *jrt);
 #endif
 
 static void tjit_capture_backtrace_if_needed(JSContext *ctx);
+static void tjit_materialize_thin_self_chain(TJitState *leaf_st);
+static int tjit_tco_poll_interrupts(TJitState *st, JSContext *ctx);
 static void tjit_lazy_init_leaf_sf(TJitState *st);
 static inline void tjit_ensure_leaf_sf_pc(TJitState *st, uint32_t pc_advance)
 {
@@ -1068,6 +1552,7 @@ static inline void tjit_ensure_leaf_sf_pc(TJitState *st, uint32_t pc_advance)
 }
 static void tjit_asm_free_obj(JSContext *ctx, JSObject *obj);
 static void tjit_asm_free_vals(JSContext *ctx, JSValue *vals, uint32_t n);
+static void tjit_asm_free_val_ctx(JSContext *ctx, void *ptr, int32_t tag);
 static void tjit_asm_free_val_st(TJitState *st, void *ptr, int32_t tag);
 static inline int tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p);
 static inline int tjit_af6_exec_enabled(void)

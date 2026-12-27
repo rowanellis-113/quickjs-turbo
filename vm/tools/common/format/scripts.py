@@ -119,7 +119,7 @@ def format_sources(language, write):
             changes[path] = formatted
     for path, formatted in changes.items():
         if write:
-            path.write_text(formatted, encoding="utf-8", newline="\n")
+            path.write_bytes(formatted.encode("utf-8"))
         else:
             print("Formatting required:", path.relative_to(ROOT).as_posix())
     print(language, "format:", len(paths), "files;", len(changes), "changed")

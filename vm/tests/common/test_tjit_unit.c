@@ -9041,6 +9041,236 @@ static int test_u84_elide_args_rest_in_and_large_t2_parity(void)
     return 0;
 }
 
+static int g_u85_irq_ticks = 0;
+static int g_u85_irq_abort_at = 0;
+static int u85_interrupt_cb(JSContext *ctx, void *opaque)
+{
+    (void)ctx;
+    (void)opaque;
+    g_u85_irq_ticks++;
+    return (g_u85_irq_abort_at > 0 && g_u85_irq_ticks >= g_u85_irq_abort_at) ? 1 : 0;
+}
+
+static int test_u85_short_recursion_and_interrupt(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    CHECK(rt != NULL, "u85 rt");
+    JSContext *ctx = JS_NewContext(rt);
+    CHECK(ctx != NULL, "u85 ctx");
+
+    /* 1) Self recursion, NFE recursion, multi-arg tail recursion, Error.stack across THIN_SELF,
+     *    live binding reassignment mid-recursion, and exception unwind with borrowed self */
+    const char *src =
+        "function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }\n"
+        "const nfe = function rec(n) { return n < 2 ? n : rec(n - 1) + rec(n - 2); };\n"
+        "function tak(x, y, z) {\n"
+        "  if (y >= x) return z;\n"
+        "  return tak(tak(x - 1, y, z), tak(y - 1, z, x), tak(z - 1, x, y));\n"
+        "}\n"
+        "function ack(m, n) {\n"
+        "  if (m === 0) return n + 1;\n"
+        "  if (n === 0) return ack(m - 1, 1);\n"
+        "  return ack(m - 1, ack(m, n - 1));\n"
+        "}\n"
+        "function traceDepth(n) {\n"
+        "  if (n === 0) return new Error('leaf').stack;\n"
+        "  return String(traceDepth(n - 1));\n"
+        "}\n"
+        "let dyn = function d(n) {\n"
+        "  if (n === 2) { dyn = function(k) { return k + 100; }; }\n"
+        "  return n <= 0 ? 1 : 1 + dyn(n - 1);\n"
+        "};\n"
+        "function throwArg() { throw new Error('arg_boom'); }\n"
+        "function unwindSelf(n) {\n"
+        "  if (n > 0) return unwindSelf(n - 1) + 1;\n"
+        "  return unwindSelf(throwArg());\n"
+        "}\n"
+        "let caught = '';\n"
+        "for (let i = 0; i < 40; i++) {\n"
+        "  try { unwindSelf(4); } catch (e) { caught = e.message; }\n"
+        "}\n"
+        "let ovf = false;\n"
+        "function inf(n) { return inf(n + 1) + 1; }\n"
+        "try { inf(0); } catch (e) { ovf = (e instanceof RangeError); }\n"
+        "let st = '';\n"
+        "for (let i = 0; i < 80; i++) st = traceDepth(8);\n"
+        "const okStack = st.indexOf('traceDepth') >= 0;\n"
+        "let dynRes = 0;\n"
+        "for (let i = 0; i < 80; i++) {\n"
+        "  dyn = function d(n) {\n"
+        "    if (n === 2) { dyn = function(k) { return k + 100; }; }\n"
+        "    return n <= 0 ? 1 : 1 + dyn(n - 1);\n"
+        "  };\n"
+        "  dynRes = dyn(6);\n"
+        "}\n"
+        "function crossLeaf(a, b) {\n"
+        "  if (a === 0) return new Error('cross').stack;\n"
+        "  return crossLeaf(a - 1, b);\n"
+        "}\n"
+        "let crossDyn = null;\n"
+        "let crossOk = true;\n"
+        "for (let i = 0; i < 60; i++) {\n"
+        "  crossDyn = function cd(n) {\n"
+        "    if (n === 1) { crossDyn = function(k) { return crossLeaf(2, k); }; }\n"
+        "    return n <= 0 ? '' : crossDyn(n - 1);\n"
+        "  };\n"
+        "  const cs = crossDyn(6);\n"
+        "  if (cs.indexOf('crossLeaf') < 0 || cs.indexOf('cd') < 0) crossOk = false;\n"
+        "}\n"
+        "[fib(20), nfe(20), tak(18, 12, 6), ack(3, 4), caught, ovf, okStack, dynRes, crossOk].join(',');\n";
+
+    JSValue v = JS_Eval(ctx, src, strlen(src), "<u85>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(v), "u85 eval exception");
+    const char *s = JS_ToCString(ctx, v);
+    CHECK(s != NULL, "u85 to cstring");
+    int ok_cmp = (strcmp(s, "6765,6765,7,125,arg_boom,true,true,106,true") == 0);
+    if (!ok_cmp)
+        fprintf(stderr, "u85 mismatch: got '%s'\n", s);
+    JS_FreeCString(ctx, s);
+    JS_FreeValue(ctx, v);
+    CHECK(ok_cmp, "u85 result match");
+
+    /* 2) Regression test for interrupt_counter polling across >90,000 pure recursive JS calls */
+    g_u85_irq_ticks = 0;
+    g_u85_irq_abort_at = 0;
+    JS_SetInterruptHandler(rt, u85_interrupt_cb, NULL);
+    const char *irq_src =
+        "function rsum(n) { return n < 2 ? 1 : rsum(n - 1) + rsum(n - 2); } rsum(23);";
+    JSValue iv = JS_Eval(ctx, irq_src, strlen(irq_src), "<u85-irq>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(iv), "u85 irq eval");
+    int32_t ires = 0;
+    CHECK(JS_ToInt32(ctx, &ires, iv) == 0, "u85 irq to_i32");
+    JS_FreeValue(ctx, iv);
+    CHECK(ires == 46368, "u85 irq value");
+    CHECK(g_u85_irq_ticks >= 5, "u85 interrupt handler polled during pure recursion");
+
+    /* 3) Also verify interrupt abort unwinds cleanly from deep THIN_SELF recursion */
+    g_u85_irq_ticks = 0;
+    g_u85_irq_abort_at = 2;
+    JSValue av = JS_Eval(ctx, "rsum(30);", 9, "<u85-abort>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(JS_IsException(av), "u85 abort must throw");
+    JSValue exc = JS_GetException(ctx);
+    JS_FreeValue(ctx, exc);
+    JS_SetInterruptHandler(rt, NULL, NULL);
+
+    /* 4) Also verify self-TCO loop polls interrupts and aborts cleanly, and executes
+     *    250,000+ tail calls in true O(1) C stack space with and without an interrupt handler */
+    {
+        const char *tco_long =
+            "function tloopCount(n, acc) { return n <= 0 ? acc : tloopCount(n - 1, acc + 1); }\n"
+            "tloopCount(250000, 0);";
+        JSValue lv1 =
+            JS_Eval(ctx, tco_long, strlen(tco_long), "<u85-tco-long1>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(lv1), "u85 tco 250k no-irq eval");
+        int32_t lres1 = 0;
+        CHECK(JS_ToInt32(ctx, &lres1, lv1) == 0 && lres1 == 250000,
+              "u85 tco 250k no-irq == 250000");
+        JS_FreeValue(ctx, lv1);
+
+        g_u85_irq_ticks = 0;
+        g_u85_irq_abort_at = 0;
+        JS_SetInterruptHandler(rt, u85_interrupt_cb, NULL);
+        JSValue lv2 =
+            JS_Eval(ctx, "tloopCount(250000, 7);", 22, "<u85-tco-long2>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(lv2), "u85 tco 250k with-irq eval");
+        int32_t lres2 = 0;
+        CHECK(JS_ToInt32(ctx, &lres2, lv2) == 0 && lres2 == 250007,
+              "u85 tco 250k with-irq == 250007");
+        JS_FreeValue(ctx, lv2);
+        CHECK(g_u85_irq_ticks >= 20, "u85 tco 250k polled >= 20 times in O(1) stack");
+    }
+    g_u85_irq_ticks = 0;
+    g_u85_irq_abort_at = 2;
+    JS_SetInterruptHandler(rt, u85_interrupt_cb, NULL);
+    const char *tco_irq = "function tloop(n) { return tloop(n + 1); } tloop(0);";
+    JSValue tv = JS_Eval(ctx, tco_irq, strlen(tco_irq), "<u85-tco-abort>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(JS_IsException(tv), "u85 tco abort must throw");
+    exc = JS_GetException(ctx);
+    JS_FreeValue(ctx, exc);
+    JS_SetInterruptHandler(rt, NULL, NULL);
+
+    /* 5) Gate A-1 regression: >=640B THIN_SELF frame freeing rc==1 string via dec_rc_rax_stub */
+    {
+        size_t cap = 8192;
+        char *big_src = (char *)malloc(cap);
+        CHECK(big_src != NULL, "u85 big_src alloc");
+        size_t off = (size_t)snprintf(big_src, cap,
+                                      "var gThinStr = 'init';\n"
+                                      "function bigThinRec(n) {\n"
+                                      "  if (!n) {\n"
+                                      "    let s = gThinStr;\n"
+                                      "    gThinStr = 1;\n"
+                                      "    s = 2;\n"
+                                      "    return s;\n"
+                                      "  }\n"
+                                      "  let r = bigThinRec(n - 1);\n");
+        for (int bi = 0; bi < 180 && off + 48 < cap; bi++)
+            off += (size_t)snprintf(big_src + off, cap - off, "  if (!n) return %d;\n", bi);
+        off += (size_t)snprintf(
+            big_src + off, cap - off,
+            "  return r;\n"
+            "}\n"
+            "Object.defineProperty(globalThis, 'bigThinRec', { writable: false, configurable: "
+            "false });\n"
+            "let bigSum = 0;\n"
+            "for (let iter = 0; iter < 500; iter++) {\n"
+            "  gThinStr = 'dyn_' + iter;\n"
+            "  bigSum += bigThinRec(4);\n"
+            "}\n"
+            "bigSum;\n");
+        JSValue bv = JS_Eval(ctx, big_src, off, "<u85-big-thin>", JS_EVAL_TYPE_GLOBAL);
+        free(big_src);
+        CHECK(!JS_IsException(bv), "u85 bigThinRec eval");
+        int32_t bres = 0;
+        CHECK(JS_ToInt32(ctx, &bres, bv) == 0, "u85 bigThinRec to_i32");
+        JS_FreeValue(ctx, bv);
+        CHECK(bres == 1000, "u85 bigThinRec sum == 1000");
+    }
+
+    /* 6) Folded direct-call & self-entry guards for super/private-brand & new.target */
+    {
+        const char *guard_src =
+            "class Base { m(k) { return k + 7; } }\n"
+            "class Sub extends Base {\n"
+            "  #v = 10;\n"
+            "  callSuper(k) { return super.m(k); }\n"
+            "  getPriv() { return this.#v; }\n"
+            "}\n"
+            "const sub = new Sub();\n"
+            "function callViaFolded(obj, n) {\n"
+            "  let s = 0;\n"
+            "  for (let i = 0; i < n; i++) s += obj.callSuper(i) + obj.getPriv();\n"
+            "  return s;\n"
+            "}\n"
+            "function CtorSelf(n) {\n"
+            "  if (new.target) {\n"
+            "    this.v = n <= 0 ? 1 : CtorSelf(n - 1);\n"
+            "    return;\n"
+            "  }\n"
+            "  return n <= 0 ? 1 : CtorSelf(n - 1) + 1;\n"
+            "}\n"
+            "let csum = 0;\n"
+            "for (let i = 0; i < 60; i++) csum += (new CtorSelf(4)).v;\n"
+            "[callViaFolded(sub, 60), csum].join(',');\n";
+        JSValue gv =
+            JS_Eval(ctx, guard_src, strlen(guard_src), "<u85-guards>", JS_EVAL_TYPE_GLOBAL);
+        CHECK(!JS_IsException(gv), "u85 guards eval");
+        const char *gs = JS_ToCString(ctx, gv);
+        CHECK(gs != NULL, "u85 guards to cstring");
+        int gok = (strcmp(gs, "2790,240") == 0);
+        if (!gok)
+            fprintf(stderr, "u85 guards mismatch: got '%s'\n", gs);
+        JS_FreeCString(ctx, gs);
+        JS_FreeValue(ctx, gv);
+        CHECK(gok, "u85 guards result match");
+    }
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    printf("U85 short recursion, tail TCO & interrupt polling parity: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -9209,6 +9439,8 @@ int main(void)
         return 1;
     printf("U84 elide_args/elide_rest + OP_in fast stub + >4KB T2 parity: PASS\n");
     if (test_inlined_zero_slot_throw_catch_args() != 0)
+        return 1;
+    if (test_u85_short_recursion_and_interrupt() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

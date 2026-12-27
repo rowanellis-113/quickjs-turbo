@@ -181,7 +181,7 @@ def main():
         if old != new:
             changed.append(relative)
             if args.write:
-                path.write_text(new, encoding="utf-8", newline="\n")
+                path.write_bytes(new.encode("utf-8"))
     if failures:
         print("\n".join(failures), file=sys.stderr)
     if args.check and changed:

@@ -1529,7 +1529,7 @@ static inline __attribute__((hot)) __maybe_unused int tjit_try_fast_free_str_rc1
 #ifdef ENABLE_DUMPS
     if (unlikely(check_dump_flag(rt, JS_DUMP_FREE)))
         return 0;
-#else
+#endif
     if (unlikely(!qjs_tjit_pools_allowed(rt) || rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE ||
                  rt->hybrid_free_active || rt->hybrid_sync_free_budget != 0 ||
                  rt->malloc_state.malloc_limit != 0 || sv->atom_type))
@@ -1566,7 +1566,6 @@ static inline __attribute__((hot)) __maybe_unused int tjit_try_fast_free_str_rc1
         }
     }
     return 0;
-#endif
 }
 
 static inline __attribute__((hot)) __maybe_unused int

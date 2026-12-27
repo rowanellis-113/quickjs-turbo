@@ -250,6 +250,8 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                                     uint8_t *cv_st =
                                         jrt ? tjit_ensure_cmp_val_stub(jrt, OP_strict_eq) : NULL;
                                     if (cv_st) {
+                                        if (cu->thin_mat_lbl >= 0)
+                                            x_call_lbl(c, cu->thin_mat_lbl);
                                         x_mov32_rm(c, X_RDX, X_R13, -24);
                                         x_mov32_rm(c, X_R8, X_R13, -8);
                                         x_call_stub(c, jrt, cv_st);
@@ -624,6 +626,12 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
                  : ((op == OP_get_loc8)  ? bc[pos + 1]
                     : (op == OP_get_loc) ? get_u16(bc + pos + 1)
                                          : (uint32_t)(op - OP_get_loc0));
+        if (tc_is_self_callee_push_pc(cu, pos)) {
+            tc_flush_tos(&cu->tc);
+            x_load_jsval(c, X_RAX, X_RDX, breg, (int32_t)(idx * 16));
+            tc_emit_self_callee_push_rax_rdx(cu);
+            break;
+        }
         if (tc_can_borrow_slot(&cu->tc, is_a, idx)) {
             TJitSlotEntry *se = tc_sc_find(&cu->tc, is_a, idx);
             if (se && se->ktag == TJIT_KTAG_F64) {
@@ -1088,6 +1096,12 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
              (b->vardefs ? !b->vardefs[b->arg_count + idx].is_captured : !cu->tc.has_fclosure_op));
         int known_init = (tdz_trackable && (cu->tdz_checked_mask & (UINT64_C(1) << idx)));
         if (op == OP_get_loc_check && known_init) {
+            if (tc_is_self_callee_push_pc(cu, pos)) {
+                tc_flush_tos(&cu->tc);
+                x_load_jsval(c, X_RAX, X_RDX, X_R14, (int32_t)(idx * 16));
+                tc_emit_self_callee_push_rax_rdx(cu);
+                break;
+            }
             if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
                 TJitSlotEntry *se = tc_sc_find(&cu->tc, 0, idx);
                 if (se && se->ktag == TJIT_KTAG_F64) {
@@ -1165,7 +1179,9 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
             x_load_jsval(c, X_RAX, X_RDX, X_R14, (int32_t)(idx * 16));
             x_cmp32_ri(c, X_RDX, JS_TAG_UNINITIALIZED);
             x_jcc(c, X_CC_E, slow);
-            if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
+            if (tc_is_self_callee_push_pc(cu, pos)) {
+                tc_emit_self_callee_push_rax_rdx(cu);
+            } else if (tc_can_borrow_slot(&cu->tc, 0, idx)) {
                 tc_vs_push_borrow(&cu->tc, X_R14, (int32_t)(idx * 16));
             } else {
                 x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
@@ -2546,6 +2562,8 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
         if (bi_md) {
             x_jmp(c, cont);
             tb_bind(c, try_bi);
+            if (cu->thin_mat_lbl >= 0)
+                x_call_lbl(c, cu->thin_mat_lbl);
             x_call_stub(c, jrt, bi_md);
             tc_sc_emit_reload_live_xmm(c, &cu->tc);
             x_test32_rr(c, X_RAX, X_RAX);
@@ -3120,6 +3138,8 @@ static inline int tc_try_emit_core_opcode(TJitCompileCtx *cu, uint32_t *p_pos, i
         {
             uint8_t *cv_st = jrt ? tjit_ensure_cmp_val_stub(jrt, op) : NULL;
             if (cv_st) {
+                if (cu->thin_mat_lbl >= 0)
+                    x_call_lbl(c, cu->thin_mat_lbl);
                 x_call_stub(c, jrt, cv_st);
                 x_test32_rr(c, X_RAX, X_RAX);
                 x_jcc(c, X_CC_NE, slow);

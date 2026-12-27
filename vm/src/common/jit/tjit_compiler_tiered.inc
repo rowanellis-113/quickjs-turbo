@@ -904,7 +904,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     const int32_t sf_bytes =
         (int32_t)((sizeof(JSStackFrame) + (need_vrefs ? 64u : 0u) + 15u) & ~(size_t)15u);
     const int32_t cst_off = var_off + var_bytes + sf_bytes;
-    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 440 : 216);
+    const int32_t fold_sub = cst_off + ((cu->max_inl_slots > 0) ? 488 : 216);
     int32_t stk_margin = ((fold_sub + 1024 + 511) & ~511) * TJIT_STACK_MARGIN_SCALE;
     if (stk_margin < 1536 * TJIT_STACK_MARGIN_SCALE)
         stk_margin = 1536 * TJIT_STACK_MARGIN_SCALE;
@@ -946,8 +946,10 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     x_jcc(c, X_CC_LE, stk_ovf_lbl);
     x_sub32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
 
+    const int need_xmm0_undef = (b->var_count > 0 || cu->real_uses_this) ? 1 : 0;
     x_sub64_ri(c, X_RSP, fold_sub);
-    tjit_emit_load_undef_xmm0(c);
+    if (need_xmm0_undef)
+        tjit_emit_load_undef_xmm0(c);
 
     /* Save caller RBX into RDI BEFORE setting RBX = RSP + cst_off! */
     x_mov_rr(c, X_RDI, X_RBX);
@@ -960,6 +962,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     x_mov_mr(c, X_RBX, 192, X_RCX); /* caller_pc */
     if (cu->max_inl_slots > 0) {
         x_mov_mr(c, X_RBX, 200, X_RBP);
+        x_mov_mr(c, X_RBX, 480, X_RBP);
         x_lea(c, X_RBP, X_RBX, 480);
         x_mov32_mi32(c, X_RBP, -64, 0);
     }
@@ -973,8 +976,13 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     x_mov_rr(c, X_R15, X_R9);
 
     /* Populate this_obj before clobbering EDX */
-    if (!cu->uses_this) {
-        x_movdqu_mr(c, X_RBX, (int32_t)offsetof(TJitState, this_obj), 0);
+    if (!cu->real_uses_this) {
+        if (need_xmm0_undef) {
+            x_movdqu_mr(c, X_RBX, (int32_t)offsetof(TJitState, this_obj), 0);
+        } else {
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, this_obj), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, this_obj) + 8, JS_TAG_UNDEFINED);
+        }
     } else {
         int32_t th_u = tb_new_label(c), th_dn = tb_new_label(c);
         x_test32_ri(c, X_RDX, 1);
@@ -1012,8 +1020,12 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
     x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
     x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_R13);
-    x_mov_rm(c, X_RAX, X_R11, offsetof(JSFunctionBytecode, cpool));
-    x_mov_mr(c, X_RBX, offsetof(TJitState, cpool), X_RAX);
+    if (b->cpool_count > 0) {
+        x_mov_rm(c, X_RAX, X_R11, offsetof(JSFunctionBytecode, cpool));
+        x_mov_mr(c, X_RBX, offsetof(TJitState, cpool), X_RAX);
+    } else {
+        x_mov_mi32(c, X_RBX, offsetof(TJitState, cpool), 0);
+    }
     if (b->closure_var_count > 0) {
         x_mov_rm(c, X_RAX, X_R10, offsetof(JSObject, u.func.var_refs));
         x_mov_mr(c, X_RBX, offsetof(TJitState, var_refs), X_RAX);
@@ -1021,8 +1033,13 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_mov_mi32(c, X_RBX, offsetof(TJitState, var_refs), 0);
     }
     x_mov_mr(c, X_RBX, offsetof(TJitState, func_obj), X_R10);
-    x_mov32_mi32(c, X_RBX, offsetof(TJitState, func_obj) + 8, JS_TAG_OBJECT);
-    x_movdqu_mr(c, X_RBX, (int32_t)offsetof(TJitState, new_target), 0);
+    x_mov_mi32(c, X_RBX, offsetof(TJitState, func_obj) + 8, JS_TAG_OBJECT);
+    if (need_xmm0_undef) {
+        x_movdqu_mr(c, X_RBX, (int32_t)offsetof(TJitState, new_target), 0);
+    } else {
+        x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, new_target), 0);
+        x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, new_target) + 8, JS_TAG_UNDEFINED);
+    }
     x_mov_mr(c, X_RBX, offsetof(TJitState, argv), X_R9);
     x_mov32_mr(c, X_RBX, offsetof(TJitState, argc), X_RSI);
     x_jmp(c, cu->body_start_lbl);
@@ -1053,6 +1070,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_sub32_ri(c, X_R8, 1);
         x_jcc(c, X_CC_NE, up_cp);
         tb_bind(c, up_pd);
+        if (!need_xmm0_undef)
+            tjit_emit_load_undef_xmm0(c);
         x_mov_ri32(c, X_R8, b->arg_count);
         x_sub32_rr(c, X_R8, X_RSI);
         tb_bind(c, up_pl);
@@ -1067,6 +1086,353 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     tb_bind(c, stk_ovf_lbl);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)jrt->dcs_lanes[5]);
     x_jmp_reg(c, X_RAX);
+
+    /* Dedicated Direct Self-Recursion Entry & Lazy-State Materializer */
+    if (cu->has_self_fast_entry && cu->self_fast_entry_lbl >= 0) {
+        int32_t self_ovf_lbl = tb_new_label(c);
+        x_align_code_nop(c, 15u);
+        tb_bind(c, cu->self_fast_entry_lbl);
+        x_arch_entry(c);
+#ifdef QJS_DEBUGGER
+        {
+            int32_t s_dok = tb_new_label(c);
+            x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
+            x_cmp64_mi32(c, X_RAX, offsetof(JSRuntime, debugger), 0);
+            x_jcc(c, X_CC_E, s_dok);
+            x_mov_rm(c, X_RAX, X_RAX, offsetof(JSRuntime, debugger));
+            x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, eval_top), 0);
+            x_jcc(c, X_CC_NE, self_ovf_lbl);
+            x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, active_session), 0);
+            x_jcc(c, X_CC_E, s_dok);
+            x_cmp8_mi(c, X_RAX, offsetof(QJSDebugHostHead, debug_interp_enabled), 0);
+            x_jcc(c, X_CC_NE, self_ovf_lbl);
+            tb_bind(c, s_dok);
+        }
+#endif
+        x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
+        x_lea(c, X_RDI, X_RSP, -stk_margin);
+        x_cmp64_rm(c, X_RDI, X_RAX, offsetof(JSRuntime, stack_limit));
+        x_jcc(c, X_CC_B, self_ovf_lbl);
+        x_cmp32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
+        x_jcc(c, X_CC_LE, self_ovf_lbl);
+        x_sub32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
+
+        x_sub64_ri(c, X_RSP, fold_sub);
+        x_mov_rr(c, X_RDI, X_RBX);
+        x_lea(c, X_RBX, X_RSP, cst_off);
+        x_mov_mi32(c, X_RBX, offsetof(TJitState, sf), 0);
+        x_mov_mr(c, X_RBX, 168, X_R14);
+        x_mov_mr(c, X_RBX, 176, X_R15);
+        x_mov_mr(c, X_RBX, 184, X_RDI);
+        x_mov_mr(c, X_RBX, 192, X_RCX);
+
+        x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitState, func_obj));
+        x_mov_mr(c, X_RBX, offsetof(TJitState, func_obj), X_RAX);
+        x_mov_mi32(c, X_RBX, offsetof(TJitState, func_obj) + 8, JS_TAG_OBJECT);
+        if (b->closure_var_count > 0) {
+            x_mov_rm(c, X_RAX, X_RDI, offsetof(TJitState, var_refs));
+            x_mov_mr(c, X_RBX, offsetof(TJitState, var_refs), X_RAX);
+        }
+
+        x_mov_rr(c, X_R13, X_RSP);
+        if (b->var_count > 0) {
+            x_lea(c, X_R14, X_RSP, var_off);
+            tjit_emit_load_undef_xmm0(c);
+            for (int k = 0; k < b->var_count; k++)
+                x_movdqu_mr(c, X_R14, k * 16, 0);
+        }
+        x_mov_rr(c, X_R15, X_R9);
+
+        if (cu->use_thin_self_st) {
+            x_mov_rr(c, X_RAX, X_RSP);
+            x_alu64_ri(c, 6, X_RAX, -1);
+            x_mov_mr(c, X_RBX, 208, X_RAX);
+            x_mov_mi32(c, X_RBX, offsetof(TJitState, ctx), 0);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
+            x_mov32_mi32(c, X_RBX, 160, (int32_t)(uint16_t)cst_off);
+            x_or32_ri(c, X_RDX, TJIT_CALL_MODE_THIN_SELF);
+            x_mov32_mr(c, X_RBX, 164, X_RDX);
+            if (b->cpool_count > 0) {
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)b);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, b), X_RAX);
+            }
+        } else {
+            if (b->var_count == 0)
+                x_lea(c, X_R14, X_RSP, var_off);
+            x_mov32_mi32(c, X_RBX, 160, (int32_t)b->arg_count);
+            x_mov32_mr(c, X_RBX, 164, X_RDX);
+            x_mov_rr(c, X_RAX, X_RSP);
+            x_alu64_ri(c, 6, X_RAX, -1);
+            x_mov_mr(c, X_RBX, 208, X_RAX);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, ctx), X_R12);
+            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)b);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, b), X_RAX);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_R14);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_R13);
+            if (b->cpool_count > 0) {
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)b->cpool);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, cpool), X_RAX);
+            } else {
+                x_mov_mi32(c, X_RBX, offsetof(TJitState, cpool), 0);
+            }
+            if (b->closure_var_count == 0)
+                x_mov_mi32(c, X_RBX, offsetof(TJitState, var_refs), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, this_obj), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, this_obj) + 8, JS_TAG_UNDEFINED);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, new_target), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, new_target) + 8, JS_TAG_UNDEFINED);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, argv), X_R15);
+            x_mov32_mi32(c, X_RBX, offsetof(TJitState, argc), (int32_t)b->arg_count);
+            x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), 0);
+        }
+        x_jmp(c, cu->body_start_lbl);
+
+        tb_bind(c, self_ovf_lbl);
+        if (cu->thin_mat_lbl >= 0)
+            x_call_lbl(c, cu->thin_mat_lbl);
+        x_mov_rm(c, X_R10, X_RBX, offsetof(TJitState, func_obj));
+        x_mov_mi32(c, X_R9, -8, JS_TAG_OBJECT);
+        x_mov_ri64(c, X_R11, (uint64_t)(uintptr_t)b);
+        x_mov_rm(c, X_R8, X_R11, offsetof(JSFunctionBytecode, tjit_code));
+        x_mov_ri32(c, X_RSI, (int32_t)b->arg_count);
+        x_or32_ri(c, X_RDX, 4);
+        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)jrt->dcs_lanes[5]);
+        x_jmp_reg(c, X_RAX);
+
+        if (cu->thin_mat_lbl >= 0) {
+            int32_t tm_done = tb_new_label(c);
+            tb_bind(c, cu->thin_mat_lbl);
+            x_cmp64_mi32(c, X_RBX, offsetof(TJitState, ctx), 0);
+            x_jcc(c, X_CC_NE, tm_done);
+            x_push(c, X_RAX);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, ctx), X_R12);
+            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)b);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, b), X_RAX);
+            if (b->var_count > 0) {
+                x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_R14);
+            } else {
+                x_lea(c, X_RAX, X_RBX, -cst_off + var_off);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_RAX);
+                x_mov_mr(c, X_RBX, 168, X_R14);
+            }
+            x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+            x_lea(c, X_RAX, X_RBX, -cst_off);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_RAX);
+            x_alu64_ri(c, 6, X_RAX, -1);
+            x_mov_mr(c, X_RBX, 208, X_RAX);
+            if (b->cpool_count > 0) {
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)b->cpool);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, cpool), X_RAX);
+            } else {
+                x_mov_mi32(c, X_RBX, offsetof(TJitState, cpool), 0);
+            }
+            if (b->closure_var_count == 0)
+                x_mov_mi32(c, X_RBX, offsetof(TJitState, var_refs), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, this_obj), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, this_obj) + 8, JS_TAG_UNDEFINED);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, new_target), 0);
+            x_mov_mi32(c, X_RBX, (int32_t)offsetof(TJitState, new_target) + 8, JS_TAG_UNDEFINED);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, argv), X_R15);
+            x_mov32_mi32(c, X_RBX, offsetof(TJitState, argc), (int32_t)b->arg_count);
+            x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), 0);
+            x_mov32_mi32(c, X_RBX, 160, (int32_t)b->arg_count);
+            x_movzx8_rm(c, X_RAX, X_RBX, 164);
+            x_and32_ri(c, X_RAX, ~TJIT_CALL_MODE_THIN_SELF);
+            x_mov32_mr(c, X_RBX, 164, X_RAX);
+            x_pop(c, X_RAX);
+            tb_bind(c, tm_done);
+            x_ret(c);
+        }
+
+        if (cu->self_tco_lbl >= 0) {
+            int32_t tco_call_fb = tb_new_label(c);
+            int32_t tco_irq_lbl = tb_new_label(c);
+            tb_bind(c, cu->self_tco_lbl);
+#ifdef QJS_DEBUGGER
+            x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
+            x_cmp64_mi32(c, X_RAX, offsetof(JSRuntime, debugger), 0);
+            x_jcc(c, X_CC_NE, tco_call_fb);
+#endif
+            x_lea(c, X_RAX, X_RSP, cst_off);
+            x_cmp64_rr(c, X_RBX, X_RAX);
+            x_jcc(c, X_CC_NE, tco_call_fb);
+            x_mov_rr(c, X_RAX, X_RSP);
+            x_alu64_ri(c, 6, X_RAX, -1);
+            x_cmp64_rm(c, X_RAX, X_RBX, 208);
+            x_jcc(c, X_CC_NE, tco_call_fb);
+            x_cmp64_mi32(c, X_RBX, offsetof(TJitState, sf), 0);
+            x_jcc(c, X_CC_NE, tco_call_fb);
+            if (cu->use_thin_self_st) {
+                int32_t tco_mode_ok = tb_new_label(c);
+                x_test32_mi(c, X_RBX, 164, TJIT_CALL_MODE_THIN_SELF);
+                x_jcc(c, X_CC_NE, tco_mode_ok);
+                x_cmp64_mi32(c, X_RBX, offsetof(TJitState, ctx), 0);
+                x_jcc(c, X_CC_E, tco_call_fb);
+                x_cmp32_mi(c, X_RBX, 160, (int32_t)b->arg_count);
+                x_jcc(c, X_CC_NE, tco_call_fb);
+                x_movzx8_rm(c, X_RAX, X_RBX, 164);
+                x_and32_ri(c, X_RAX, ~2);
+                x_cmp32_ri(c, X_RAX, 4);
+                x_jcc(c, X_CC_NE, tco_call_fb);
+                tb_bind(c, tco_mode_ok);
+            } else {
+                x_cmp32_mi(c, X_RBX, 160, (int32_t)b->arg_count);
+                x_jcc(c, X_CC_NE, tco_call_fb);
+                x_movzx8_rm(c, X_RAX, X_RBX, 164);
+                x_and32_ri(c, X_RAX, ~2);
+                x_cmp32_ri(c, X_RAX, 4);
+                x_jcc(c, X_CC_NE, tco_call_fb);
+            }
+            if (b->arg_count > 0) {
+                x_mov32_rm(c, X_RAX, X_R15, 8);
+                x_or32_rm(c, X_RAX, X_R9, 8);
+                for (int k = 1; k < b->arg_count; k++) {
+                    x_or32_rm(c, X_RAX, X_R15, k * 16 + 8);
+                    x_or32_rm(c, X_RAX, X_R9, k * 16 + 8);
+                }
+                x_test32_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_S, tco_call_fb);
+            }
+            x_cmp32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
+            x_jcc(c, X_CC_LE, tco_irq_lbl);
+            x_sub32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
+            for (int k = 0; k < b->arg_count; k++) {
+                x_movdqu_rm(c, 0, X_R9, k * 16);
+                x_movdqu_mr(c, X_R15, k * 16, 0);
+            }
+            x_mov_rr(c, X_R13, X_RSP);
+            x_jmp(c, cu->body_start_lbl);
+
+            tb_bind(c, tco_irq_lbl);
+            for (int k = 0; k < b->arg_count; k++) {
+                x_movdqu_rm(c, 0, X_R9, k * 16);
+                x_movdqu_mr(c, X_R15, k * 16, 0);
+            }
+            x_mov_rr(c, X_R13, X_RSP);
+            x_mov_rr(c, X_RDI, X_RBX);
+            x_mov_rr(c, X_RSI, X_R12);
+            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_tco_poll_interrupts);
+            x_call_c_reg(c, X_RAX);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
+            x_jmp(c, cu->body_start_lbl);
+
+            tb_bind(c, tco_call_fb);
+            x_call_lbl(c, cu->self_fast_entry_lbl);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, cu->tc.exit_exception_lbl);
+            x_sub64_ri(c, X_R13, 16);
+            x_load_jsval(c, X_RAX, X_RDX, X_R13, 0);
+            x_jmp(c, cu->fast_ret_dispatch_lbl);
+        }
+    }
+
+    /* Direct Register-Return Fast Epilogue Dispatch (skips st->result/sp/exit_kind/clean-drain round-trip!) */
+    if (can_fast_ep && cu->fast_ret_dispatch_lbl >= 0) {
+        int32_t fr_not_fold = tb_new_label(c);
+        int32_t fr_spill_ep = tb_new_label(c);
+        int32_t fr_commit_r9 = tb_new_label(c);
+        tb_bind(c, cu->fast_ret_dispatch_lbl);
+        cu->fast_ret_dispatch_lbl = -1;
+        x_lea(c, X_RCX, X_RSP, cst_off);
+        x_cmp64_rr(c, X_RBX, X_RCX);
+        x_jcc(c, X_CC_NE, fr_not_fold);
+        x_mov_rr(c, X_RCX, X_RSP);
+        x_alu64_ri(c, 6, X_RCX, -1);
+        x_cmp64_rm(c, X_RCX, X_RBX, 208);
+        x_jcc(c, X_CC_NE, fr_not_fold);
+        x_cmp64_mi32(c, X_RBX, offsetof(TJitState, sf), 0);
+        x_jcc(c, X_CC_NE, fr_spill_ep);
+        if (!no_ref_locs && b->var_count > 0) {
+            if (b->var_count <= 8) {
+                x_mov32_rm(c, X_RCX, X_R14, 8);
+                for (int k = 1; k < b->var_count; k++)
+                    x_or32_rm(c, X_RCX, X_R14, k * 16 + 8);
+                x_test32_rr(c, X_RCX, X_RCX);
+                x_jcc(c, X_CC_S, fr_spill_ep);
+            } else {
+                x_jmp(c, fr_spill_ep);
+            }
+        }
+        x_movzx8_rm(c, X_RCX, X_RBX, 164);
+        if (cu->has_self_fast_entry && cu->use_thin_self_st) {
+            int32_t fr_not_thin = tb_new_label(c);
+            int32_t fr_thin_ok = tb_new_label(c);
+            x_cmp32_ri(c, X_RCX, TJIT_CALL_MODE_THIN_SELF | 6);
+            x_jcc(c, X_CC_E, fr_thin_ok);
+            x_cmp32_ri(c, X_RCX, TJIT_CALL_MODE_THIN_SELF | 4);
+            x_jcc(c, X_CC_NE, fr_not_thin);
+            if (b->arg_count > 0) {
+                x_mov32_rm(c, X_RSI, X_R15, 8);
+                for (int k = 1; k < b->arg_count; k++)
+                    x_or32_rm(c, X_RSI, X_R15, k * 16 + 8);
+                x_test32_rr(c, X_RSI, X_RSI);
+                x_jcc(c, X_CC_S, fr_spill_ep);
+            }
+            tb_bind(c, fr_thin_ok);
+            x_store_jsval(c, X_R15, -16, X_RAX, X_RDX);
+            x_mov_rr(c, X_R13, X_R15);
+            x_mov_mi32(c, X_RBX, 208, 0);
+            if (b->var_count > 0)
+                x_mov_rm(c, X_R14, X_RBX, 168);
+            x_mov_rm(c, X_R15, X_RBX, 176);
+            x_mov_rm(c, X_RBX, X_RBX, 184);
+            x_add64_ri(c, X_RSP, fold_sub);
+            x_xor32_rr(c, X_RAX, X_RAX);
+            x_ret(c);
+            tb_bind(c, fr_not_thin);
+        }
+        if (!cu->has_arg_mut) {
+            x_cmp32_ri(c, X_RCX, 6);
+            x_jcc(c, X_CC_E, fr_commit_r9);
+        }
+        if (cu->has_self_fast_entry && !cu->use_thin_self_st) {
+            int32_t fr_not_s4 = tb_new_label(c);
+            x_cmp32_ri(c, X_RCX, 4);
+            x_jcc(c, X_CC_NE, fr_not_s4);
+            if (b->arg_count > 0) {
+                x_mov32_rm(c, X_RSI, X_R15, 8);
+                for (int k = 1; k < b->arg_count; k++)
+                    x_or32_rm(c, X_RSI, X_R15, k * 16 + 8);
+                x_test32_rr(c, X_RSI, X_RSI);
+                x_jcc(c, X_CC_S, fr_spill_ep);
+            }
+            x_jmp(c, fr_commit_r9);
+            tb_bind(c, fr_not_s4);
+        }
+        x_jmp(c, fr_spill_ep);
+
+        tb_bind(c, fr_commit_r9);
+        x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));
+        x_store_jsval(c, X_R9, -16, X_RAX, X_RDX);
+        x_mov_rr(c, X_R13, X_R9);
+        x_mov_mi32(c, X_RBX, 208, 0);
+        if (cu->max_inl_slots > 0)
+            x_mov_rm(c, X_RBP, X_RBX, 200);
+        x_mov_rm(c, X_R14, X_RBX, 168);
+        x_mov_rm(c, X_R15, X_RBX, 176);
+        x_mov_rm(c, X_RBX, X_RBX, 184);
+        x_add64_ri(c, X_RSP, fold_sub);
+        x_xor32_rr(c, X_RAX, X_RAX);
+        x_ret(c);
+
+        tb_bind(c, fr_spill_ep);
+        if (cu->thin_mat_lbl >= 0)
+            x_call_lbl(c, cu->thin_mat_lbl);
+        x_store_jsval(c, X_RBX, offsetof(TJitState, result), X_RAX, X_RDX);
+        x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+        x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
+        x_jmp(c, cu->folded_epilogue_lbl);
+
+        tb_bind(c, fr_not_fold);
+        x_store_jsval(c, X_RBX, offsetof(TJitState, result), X_RAX, X_RDX);
+        x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+        x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
+        x_jmp(c, cu->tc.exit_return_lbl);
+    }
 
     /* M3 & S1/S4: Fast Inline Folded Epilogue routing RC == 1 / overflow directly to folded_shared_epilogue_stub */
     tb_bind(c, cu->folded_epilogue_lbl);
@@ -1332,14 +1698,25 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
     const int pre_eff_stk = tc_calc_eff_max_stk(cu);
     const int pre_no_ref = tc_prove_no_ref_locals(cu);
     tc_try_emit_folded_direct_frame(cu, pre_eff_stk, pre_no_ref);
+    if (cu->fast_ret_dispatch_lbl >= 0) {
+        tb_bind(c, cu->fast_ret_dispatch_lbl);
+        if (cu->thin_mat_lbl >= 0 && c->labels[cu->thin_mat_lbl] >= 0)
+            x_call_lbl(c, cu->thin_mat_lbl);
+        x_store_jsval(c, X_RBX, offsetof(TJitState, result), X_RAX, X_RDX);
+        x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+        x_mov32_mi32(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
+        x_jmp(c, cu->exit_return_clean_lbl);
+        cu->fast_ret_dispatch_lbl = -1;
+    }
     int32_t osr_hdr_lbls[32];
     uint32_t osr_hdr_pcs[32];
     uint32_t osr_hdr_shim_cnt = 0;
-    tc_emit_cold_slow_tail(
-        &cu->tc, c, jrt, b, bc_len, cu->is_coro, cu->elide_rest_loc, cu->max_inl_slots,
-        cu->has_catch_op, cu->exit_return_clean_lbl, cu->frame_rsp_sub, cu->has_folded_entry,
-        cu->folded_cst_off, cu->folded_sub, cu->folded_epilogue_lbl, cu->has_loop_backedge,
-        cu->force_no_spec, &cu->dfg, cu->inl_plans, osr_hdr_pcs, osr_hdr_lbls, &osr_hdr_shim_cnt);
+    tc_emit_cold_slow_tail(&cu->tc, c, jrt, b, bc_len, cu->is_coro, cu->elide_rest_loc,
+                           cu->max_inl_slots, cu->has_catch_op, cu->exit_return_clean_lbl,
+                           cu->frame_rsp_sub, cu->has_folded_entry, cu->folded_cst_off,
+                           cu->folded_sub, cu->folded_epilogue_lbl, cu->thin_mat_lbl,
+                           cu->has_loop_backedge, cu->force_no_spec, &cu->dfg, cu->inl_plans,
+                           osr_hdr_pcs, osr_hdr_lbls, &osr_hdr_shim_cnt);
     int32_t osr_tramp_lbl = -1;
     if (!cu->is_coro && (cu->has_loop_backedge || cu->force_no_spec) && cu->elide_rest_loc < 0 &&
         cu->elide_args_loc < 0) {
@@ -1430,8 +1807,10 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
                                                         ? 128u
                                                         : (cu->call_ic_cnt > 0 ? 96u : 48u)))));
         }
+        if (cu->self_call_site_cnt > 0u && !cu->is_coro && init_t2_cd > 8u)
+            init_t2_cd = 8u;
         if (!jrt->threshold_custom && jrt->compiled_funcs >= 160u && !cu->has_loop_backedge &&
-            init_t2_cd < 128u)
+            cu->self_call_site_cnt == 0u && init_t2_cd < 128u)
             init_t2_cd = 128u;
     }
     uint8_t *rx = tjit_arena_publish_buf_ex(jrt, c, init_t2_cd > 0);

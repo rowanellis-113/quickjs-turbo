@@ -49,9 +49,9 @@ int main(void) { return 0; }"
         set(frame_unavailable "WASM32_TURBO requires a 32-bit __wasm32__ Clang target")
     endif()
     if(NOT QJS_USE_PREGEN_ASM)
-        find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+        find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(NOT Python3_Interpreter_FOUND)
-            set(frame_unavailable "WASM32_TURBO generation requires Python 3.10 or newer")
+            set(frame_unavailable "WASM32_TURBO generation requires Python 3.9 or newer")
         endif()
     elseif(NOT EXISTS "${QJS_PREGEN_DIR}/wasm32_turbo/PREGEN-MANIFEST.json")
         set(frame_unavailable

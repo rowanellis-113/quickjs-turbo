@@ -2004,6 +2004,105 @@ def check_x86_debug_and_pregen_ndebug(
     )
 
 
+def check_apple_non_macos_jit_gate(
+    work: Path,
+    vm_source: Path,
+    pregen_dir: Path,
+    arch: str,
+    backend: str,
+    debugger: str,
+):
+    # Verify Mac Catalyst via add_compile_options(-target <arch>-apple-ios14.0-macabi) + explicit
+    # QJS_BASELINE_JIT=ON keeps native Mach-O TVM active while compiling out 100% of TJIT+RJIT,
+    # and that passing a macOS baseline_jit=ON pregen bundle cleanly falls back to PORTABLE under AUTO
+    # (and fails fast with an actionable diagnostic when the Mach-O backend is explicitly forced).
+    macabi_triple = f"{arch}-apple-ios14.0-macabi"
+    cat_bld = _check_case(
+        work,
+        name="catalyst_dir_opt_jit_off",
+        vm_source=vm_source,
+        pregen_dir=None,
+        arch=arch,
+        backend="AUTO",
+        debugger=debugger,
+        setup_cmake=f"add_compile_options(-target {macabi_triple})",
+        headers={},
+        expect_build_ok=True,
+        extra_cmake=("-DQJS_BASELINE_JIT=ON",),
+        use_pregen=False,
+        expected_effective=backend,
+    )
+    bp = json.loads((cat_bld / "qjs_sub/generated/backports/BACKPORTS.json").read_text("utf-8"))
+    if bp.get("baseline_jit") is not False:
+        raise AssertionError(f"[{arch}] Expected Mac Catalyst baseline_jit=False, got {bp}")
+    nm_out = _run(["nm", str(cat_bld / "qjs_sub/libqjs.a")]).stdout
+    for forbidden_sym in ("tjit_compile_function", "rjit_compile", "pthread_jit_write_protect_np"):
+        if forbidden_sym in nm_out:
+            raise AssertionError(
+                f"[{arch}] Forbidden JIT symbol {forbidden_sym!r} leaked into Mac Catalyst libqjs.a"
+            )
+
+    # AUTO + macOS baseline_jit=ON pregen bundle on Mac Catalyst MUST fall back cleanly to PORTABLE
+    _check_case(
+        work,
+        name="catalyst_pregen_jit_on_auto_portable",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch=arch,
+        backend="AUTO",
+        debugger=debugger,
+        setup_cmake=f"add_compile_options(-target {macabi_triple})",
+        headers={},
+        expect_build_ok=True,
+        use_pregen=True,
+        expected_effective="PORTABLE",
+    )
+
+    # Explicit Mach-O backend + macOS baseline_jit=ON pregen bundle on Mac Catalyst MUST fail fast
+    _check_case(
+        work,
+        name="catalyst_pregen_jit_on_explicit_reject",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch=arch,
+        backend=backend,
+        debugger=debugger,
+        setup_cmake=f"add_compile_options(-target {macabi_triple})",
+        headers={},
+        expect_build_ok=False,
+        expect_err_substrs=("pregen bundle has baseline_jit=ON",),
+        use_pregen=True,
+        allow_configure_reject=True,
+    )
+
+    # Sysroot path under /xren/watchman/... MUST NOT false-positive as xros/watchos on pure macOS
+    sdk_res = _run(["xcrun", "--show-sdk-path"])
+    if sdk_res.returncode == 0 and sdk_res.stdout.strip():
+        tricky_parent = work / "xren" / "watchman"
+        tricky_parent.mkdir(parents=True, exist_ok=True)
+        tricky_sdk = tricky_parent / "MacOSX.sdk"
+        if not tricky_sdk.exists():
+            os.symlink(sdk_res.stdout.strip(), tricky_sdk)
+        tricky_bld = _check_case(
+            work,
+            name="macos_sysroot_xr_watch_no_false_positive",
+            vm_source=vm_source,
+            pregen_dir=pregen_dir,
+            arch=arch,
+            backend="AUTO",
+            debugger=debugger,
+            setup_cmake="",
+            headers={},
+            expect_build_ok=True,
+            extra_cmake=(f"-DCMAKE_OSX_SYSROOT={tricky_sdk.as_posix()}",),
+            use_pregen=True,
+            expected_effective=backend,
+        )
+        if not (tricky_bld / "qjs_sub/libqjs.a").is_file():
+            raise AssertionError(f"[{arch}] Missing libqjs.a in tricky sysroot case")
+    print(f"MERGE_GATE_APPLE_JIT_BOUNDARY_OK arch={arch} backend={backend}")
+
+
 def check_consumer(
     work: Path,
     vm_source: Path,
@@ -2275,6 +2374,9 @@ def main():
             )
         check_consumer(
             work, vm_source, pregen_dir, args.arch, args.backend, args.debugger, args.run_consumer
+        )
+        check_apple_non_macos_jit_gate(
+            work, vm_source, pregen_dir, args.arch, args.backend, args.debugger
         )
         if args.check_xcframework:
             check_xcframework_publish(work, vm_source)

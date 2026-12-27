@@ -352,7 +352,8 @@ static __maybe_unused int tjit_slow_instanceof(TJitState *st, TJitInstanceOfCach
                     if (prs_fhi && !(prs_fhi->flags & JS_PROP_TMASK) &&
                         JS_IsCFunction(ctx, pr->u.value, js_function_hasInstance, 0)) {
                         JSShapeProperty *prs_p = find_own_property(&pr, rhs, JS_ATOM_prototype);
-                        if (prs_p && !(prs_p->flags & JS_PROP_TMASK) &&
+                        if ((rhs->shape->is_hashed & 1u) != 0 && prs_p &&
+                            !(prs_p->flags & JS_PROP_TMASK) &&
                             JS_VALUE_GET_TAG(pr->u.value) == JS_TAG_OBJECT) {
                             for (int ci = 0; ci < n_chain; ci++)
                                 chain[ci]->is_prototype = true;
@@ -377,7 +378,8 @@ static __maybe_unused int tjit_slow_instanceof(TJitState *st, TJitInstanceOfCach
                 } else if (cp && custom_sp && !(custom_sp->flags & JS_PROP_TMASK) &&
                            JS_VALUE_GET_TAG(custom_pr->u.value) == JS_TAG_OBJECT) {
                     JSObject *cfn = JS_VALUE_GET_OBJ(custom_pr->u.value);
-                    if (cfn->class_id == JS_CLASS_BYTECODE_FUNCTION &&
+                    if ((rhs->shape->is_hashed & 1u) != 0 && (cp->shape->is_hashed & 1u) != 0 &&
+                        cfn->class_id == JS_CLASS_BYTECODE_FUNCTION &&
                         cfn->u.func.function_bytecode &&
                         cfn->u.func.function_bytecode->realm == ctx) {
                         for (int ci = 0; ci < n_chain; ci++)

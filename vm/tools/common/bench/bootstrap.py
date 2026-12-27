@@ -822,6 +822,9 @@ def _build_cmake_native(
     out_bin: Path,
     jobs: int,
     rebuild: bool,
+    *,
+    expect_native_backend: bool = False,
+    expect_baseline_jit: bool | None = None,
 ) -> Path:
     host_os, _ = _host_os_arch()
     env = os.environ.copy()
@@ -838,6 +841,8 @@ def _build_cmake_native(
         "target": target,
         "extra_args": list(extra_args),
         "use_ninja": use_ninja,
+        "expect_native_backend": expect_native_backend,
+        "expect_baseline_jit": expect_baseline_jit,
         "env_fp": build_env_fingerprint(env),
     }
     want_key = hashlib.sha256(
@@ -849,13 +854,38 @@ def _build_cmake_native(
     if build_dir.exists() and (rebuild or not _stamp_matches(out_bin, want_key)):
         shutil.rmtree(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
-    cfg_cmd = ["cmake", "-S", str(src_dir), "-B", str(build_dir)]
+    cfg_cmd = [
+        "cmake",
+        "-S",
+        str(src_dir),
+        "-B",
+        str(build_dir),
+        f"-DPython3_EXECUTABLE={sys.executable}",
+    ]
     if use_ninja:
         cfg_cmd += ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"]
     elif host_os != "windows":
         cfg_cmd += ["-DCMAKE_BUILD_TYPE=Release"]
     cfg_cmd += ["-DQJS_BUILD_CLI=ON", *extra_args]
     _run(cfg_cmd, env=env)
+
+    if expect_native_backend:
+        backend_json = build_dir / "interpreter-backend.json"
+        if backend_json.is_file():
+            binfo = json.loads(backend_json.read_text(encoding="utf-8"))
+            if binfo.get("effective") == "PORTABLE":
+                raise RuntimeError(
+                    f"Native Turbo peer build unexpectedly fell back to PORTABLE "
+                    f"(reason: {binfo.get('fallback_reason')!r}; ensure Ninja is installed)"
+                )
+    if expect_baseline_jit is not None:
+        bp_json = build_dir / "generated/backports/BACKPORTS.json"
+        if bp_json.is_file():
+            bp_info = json.loads(bp_json.read_text(encoding="utf-8"))
+            if bool(bp_info.get("baseline_jit")) != expect_baseline_jit:
+                raise RuntimeError(
+                    f"Expected baseline_jit={expect_baseline_jit} in {bp_json}, got {bp_info}"
+                )
 
     bld_cmd = ["cmake", "--build", str(build_dir), "--parallel", str(jobs), "--target", target]
     if not use_ninja and host_os == "windows":
@@ -903,6 +933,8 @@ def build_native_peers(
             bin_dir / f"qjs-turbo-tjit{ext}",
             jobs,
             rebuild,
+            expect_native_backend=True,
+            expect_baseline_jit=True,
         )
 
     if "turbo-tvm" in peers:
@@ -914,6 +946,8 @@ def build_native_peers(
             bin_dir / f"qjs-turbo-tvm{ext}",
             jobs,
             rebuild,
+            expect_native_backend=True,
+            expect_baseline_jit=False,
         )
 
     if "portable" in peers:

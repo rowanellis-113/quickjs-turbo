@@ -42,13 +42,21 @@ typedef struct TJitCompileCtx {
     int32_t body_start_lbl;
     int32_t folded_entry_lbl;
     int32_t folded_epilogue_lbl;
+    int32_t fast_ret_dispatch_lbl;
+    int32_t self_fast_entry_lbl;
+    int32_t self_tco_lbl;
+    int32_t thin_mat_lbl;
     int32_t folded_cst_off;
     int32_t folded_sub;
     int has_folded_entry;
+    int has_self_fast_entry;
+    int use_thin_self_st;
+    uint32_t self_call_site_cnt;
     uint8_t folded_bkt;
     int has_loop_backedge;
     int has_js_call;
     int uses_this;
+    int real_uses_this;
     int has_aliased_slots;
     int can_be_leaf_pure;
     int has_bailout;
@@ -81,6 +89,8 @@ typedef struct TJitCompileCtx {
     uint64_t tdz_checked_mask;
     uint8_t *borrow_push_pcs;
     uint8_t *borrow_call_modes;
+    uint8_t *self_push_pcs;
+    uint8_t *self_call_modes;
 } TJitCompileCtx;
 
 static void tc_compile_ctx_cleanup(TJitCompileCtx *cu, int failed)
@@ -92,6 +102,8 @@ static void tc_compile_ctx_cleanup(TJitCompileCtx *cu, int failed)
         free(cu->loop_body_pcs);
         free(cu->borrow_push_pcs);
         free(cu->borrow_call_modes);
+        free(cu->self_push_pcs);
+        free(cu->self_call_modes);
         free(cu->jc);
         free(cu->resume_pcs);
         free(cu->resume_lbls);
@@ -120,6 +132,8 @@ static void tc_compile_ctx_cleanup(TJitCompileCtx *cu, int failed)
         free(cu->loop_body_pcs);
         free(cu->borrow_push_pcs);
         free(cu->borrow_call_modes);
+        free(cu->self_push_pcs);
+        free(cu->self_call_modes);
         tb_free(&cu->tc.code);
     }
 }
@@ -201,8 +215,13 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
                     cu->tc.pc_labels[rpos] = tb_new_label(&cu->tc.code);
             }
         }
-        if (op == OP_push_this)
+        if (op == OP_push_this) {
             cu->uses_this = 1;
+            cu->real_uses_this = 1;
+        } else if (op == OP_get_super || op == OP_get_super_value || op == OP_put_super_value ||
+                   op == OP_check_brand || op == OP_add_brand) {
+            cu->real_uses_this = 1;
+        }
         if (op == OP_catch) {
             cu->has_catch = 1;
             cu->has_catch_op = 1;
@@ -235,9 +254,18 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
             else
                 cu->tc.has_high_arg_alias = 1;
             cu->has_aliased_slots = 1;
-        } else if (op == OP_special_object && bc[pos + 1] == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
-            cu->tc.has_mapped_args = 1;
-            cu->has_aliased_slots = 1;
+        } else if (op == OP_special_object) {
+            uint8_t sarg = bc[pos + 1];
+            if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
+                cu->tc.has_mapped_args = 1;
+                cu->has_aliased_slots = 1;
+            }
+            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS || sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS ||
+                sarg == OP_SPECIAL_OBJECT_IMPORT_META ||
+                (sarg == OP_SPECIAL_OBJECT_NEW_TARGET && cu->is_coro))
+                cu->has_special_obj = 1;
+        } else if (op == OP_init_ctor || op == OP_check_ctor || op == OP_check_ctor_return) {
+            cu->has_special_obj = 1;
         }
         if (op == OP_call0 || op == OP_call1 || op == OP_call2 || op == OP_call3 || op == OP_call ||
             op == OP_call_method || op == OP_tail_call || op == OP_tail_call_method ||
@@ -283,6 +311,10 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
 
     cu->tc.exit_return_lbl = tb_new_label(c);
     cu->exit_return_clean_lbl = tb_new_label(c);
+    cu->fast_ret_dispatch_lbl = tb_new_label(c);
+    cu->self_fast_entry_lbl = -1;
+    cu->self_tco_lbl = -1;
+    cu->thin_mat_lbl = -1;
     cu->tc.exit_exception_lbl = tb_new_label(c);
 
     cu->jc = (TJitCode *)calloc(1, sizeof(TJitCode));
@@ -337,6 +369,30 @@ static void tc_emit_function_prologue(TJitCompileCtx *cu)
 static inline int tc_is_borrow_push_pc(const TJitCompileCtx *cu, uint32_t pos)
 {
     return cu->borrow_push_pcs != NULL && ((cu->borrow_push_pcs[pos >> 3] >> (pos & 7u)) & 1u) != 0;
+}
+
+static inline int tc_is_self_callee_push_pc(const TJitCompileCtx *cu, uint32_t pos)
+{
+    return cu->self_push_pcs != NULL && ((cu->self_push_pcs[pos >> 3] >> (pos & 7u)) & 1u) != 0;
+}
+
+static inline void tc_emit_self_callee_push_rax_rdx(TJitCompileCtx *cu)
+{
+    TJitBuf *c = &cu->tc.code;
+    int32_t not_self = tb_new_label(c), push_done = tb_new_label(c);
+    x_cmp32_ri(c, X_RDX, JS_TAG_OBJECT);
+    x_jcc(c, X_CC_NE, not_self);
+    x_cmp64_mr(c, X_RBX, offsetof(TJitState, func_obj), X_RAX);
+    x_jcc(c, X_CC_NE, not_self);
+    x_mov_mr(c, X_R13, 0, X_RAX);
+    x_mov_mi32(c, X_R13, 8, TJIT_TAG_BORROWED_SELF);
+    x_add64_ri(c, X_R13, 16);
+    x_jmp(c, push_done);
+    tb_bind(c, not_self);
+    x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+    x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
+    x_add64_ri(c, X_R13, 16);
+    tb_bind(c, push_done);
 }
 
 static int tc_is_pure_borrow_push_op(const TJitCompileCtx *cu, uint32_t q, int *out_is_ref)
@@ -1439,7 +1495,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         }
     }
 #endif
-    if (cu->tier >= 2 && !cu->is_coro && cu->sp_valid && cu->sp_h && jrt) {
+    if (cu->tier >= 2 && !cu->is_coro && cu->sp_valid && cu->sp_h && jrt &&
+        tjit_ensure_direct_call_t2_stub(jrt) != NULL) {
         const TJitCallICSite *pool =
             (cu->prev_jc && cu->prev_jc->call_ic_cnt > 0 && jrt->call_ic_pool)
                 ? (const TJitCallICSite *)jrt->call_ic_pool
@@ -1453,10 +1510,12 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             int o0 = bc[p0], s0 = tc_opcode_size(o0);
             if (s0 <= 0 || p0 + (uint32_t)s0 > bc_len)
                 break;
-            if ((o0 >= OP_call0 && o0 <= OP_call3) || o0 == OP_call || o0 == OP_call_method) {
-                int is_m = (o0 == OP_call_method);
-                uint32_t argc =
-                    (o0 == OP_call || is_m) ? get_u16(bc + p0 + 1u) : (uint32_t)(o0 - OP_call0);
+            if ((o0 >= OP_call0 && o0 <= OP_call3) || o0 == OP_call || o0 == OP_call_method ||
+                o0 == OP_tail_call || o0 == OP_tail_call_method) {
+                int is_m = (o0 == OP_call_method || o0 == OP_tail_call_method);
+                int is_tail = (o0 == OP_tail_call || o0 == OP_tail_call_method);
+                uint32_t argc = (o0 == OP_call || is_m || is_tail) ? get_u16(bc + p0 + 1u)
+                                                                   : (uint32_t)(o0 - OP_call0);
                 int is_inl = 0;
                 for (uint32_t ii = 0; ii < cu->inl_plan_cnt; ii++) {
                     if (cu->inl_plans[ii].call_pos == p0) {
@@ -1550,9 +1609,59 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             p0 += (uint32_t)s0;
         }
     }
-    if (cu->sp_h) {
-        free(cu->sp_h);
-        cu->sp_h = NULL;
+    if (!cu->is_coro && cu->has_js_call && jrt) {
+        int all_nb = 0, thin_ok = 0;
+        const TJitCallICSite *sc_pool =
+            (cu->tier >= 2 && cu->prev_jc && cu->prev_jc->call_ic_cnt > 0 && jrt->call_ic_pool)
+                ? (const TJitCallICSite *)jrt->call_ic_pool
+                : NULL;
+        uint8_t *inl_bits = NULL;
+        if (cu->inl_plan_cnt > 0) {
+            inl_bits = (uint8_t *)calloc((bc_len + 7u) >> 3, 1);
+            if (inl_bits) {
+                for (uint32_t ii = 0; ii < cu->inl_plan_cnt; ii++) {
+                    uint32_t ipos = cu->inl_plans[ii].call_pos;
+                    if (ipos < bc_len)
+                        inl_bits[ipos >> 3] |= (uint8_t)(1u << (ipos & 7u));
+                }
+            }
+        }
+        int can_emit_self =
+            (cu->tier >= 2 && !cu->force_no_spec && cu->sp_valid && cu->sp_h &&
+             !cu->real_uses_this && !cu->has_arg_mut && !cu->has_fclosure && !cu->has_catch &&
+             !cu->has_catch_op && !cu->has_special_obj && cu->elide_args_loc < 0 &&
+             cu->elide_rest_loc < 0 && cu->max_inl_slots == 0 && b->arg_count <= 4 &&
+             b->var_count <= 8 && b->stack_size <= 16 &&
+             tjit_ensure_direct_call_stub(jrt) != NULL &&
+             tjit_ensure_folded_ret_tail_stub(jrt) != NULL &&
+             tjit_ensure_folded_shared_epilogue_stub(jrt) != NULL && jrt->dcs_lanes[5] != NULL);
+        uint8_t *sp_bits = can_emit_self ? (uint8_t *)calloc((bc_len + 7u) >> 3, 1) : NULL;
+        uint8_t *sc_modes = can_emit_self ? (uint8_t *)calloc(bc_len, 1) : NULL;
+        uint32_t n_sc = tjit_prescan_self_call_sites(
+            b, bc, bc_len, cu->tc.boundaries, cu->tc.pc_labels, sc_pool, cu->prev_jc,
+            jrt->bc_free_epoch, inl_bits, sp_bits, sc_modes, &all_nb, &thin_ok);
+        free(inl_bits);
+        cu->self_call_site_cnt = n_sc;
+        if (can_emit_self && n_sc > 0u && all_nb && sp_bits && sc_modes) {
+            if (cu->borrow_push_pcs) {
+                uint32_t nbytes = (bc_len + 7u) >> 3;
+                for (uint32_t bi = 0; bi < nbytes; bi++)
+                    cu->borrow_push_pcs[bi] &= (uint8_t)~sp_bits[bi];
+            }
+            cu->self_push_pcs = sp_bits;
+            cu->self_call_modes = sc_modes;
+            cu->has_self_fast_entry = 1;
+            cu->use_thin_self_st = thin_ok ? 1 : 0;
+            cu->self_fast_entry_lbl = tb_new_label(&cu->tc.code);
+            if (b->var_count == 0 && !cu->has_loop_backedge && cu->dfg.loop_cnt == 0 &&
+                cu->lbbv_blk_cnt == 0)
+                cu->self_tco_lbl = tb_new_label(&cu->tc.code);
+            if (cu->use_thin_self_st)
+                cu->thin_mat_lbl = tb_new_label(&cu->tc.code);
+        } else {
+            free(sp_bits);
+            free(sc_modes);
+        }
     }
     for (int i = 0; i < 12; i++)
         cu->tc.dfg_slot_xmm[i] = cu->dfg.valid ? cu->dfg.slot_xmm[i] : -1;

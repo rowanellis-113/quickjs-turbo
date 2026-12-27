@@ -1032,7 +1032,7 @@ static inline JSAtom tjit_jp_intern_key(TJitJsonParser *jp, const uint8_t *kptr,
 static inline void tjit_jp_record_tmpl(TJitJsonParser *jp, JSShape *sh)
 {
     uint32_t cnt = sh->prop_count;
-    if (cnt == 0 || cnt > TJIT_JP_MAX_TMPL_PROPS)
+    if (!(sh->is_hashed & 1u) || sh->deleted_prop_count || cnt == 0 || cnt > TJIT_JP_MAX_TMPL_PROPS)
         return;
     JSShapeProperty *prs = get_shape_prop(sh);
     JSRuntime *rt = jp->rt;

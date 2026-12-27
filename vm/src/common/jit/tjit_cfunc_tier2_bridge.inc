@@ -694,10 +694,89 @@ static __maybe_unused void tjit_materialize_borrowed_call_frame(JSValue *argv, u
  *   [st + 160] = argc (704 - 544)
  *   [st + 184] = caller_st (728 - 544)
  *   [st + 192] = caller_pc (736 - 544) */
+static __maybe_unused void tjit_materialize_thin_self_chain(TJitState *leaf_st)
+{
+    if (!leaf_st || (((uintptr_t)leaf_st & 1u) != 0u))
+        return;
+    const int32_t sf_bytes = (int32_t)((sizeof(JSStackFrame) + 15u) & ~(size_t)15u);
+    if (unlikely(leaf_st->ctx == NULL)) {
+        /* Defensive: leaf_st is normally materialized by thin_mat_lbl before calling C */
+        JSObject *lfn = (JS_VALUE_GET_TAG(leaf_st->func_obj) == JS_TAG_OBJECT)
+                            ? JS_VALUE_GET_OBJ(leaf_st->func_obj)
+                            : NULL;
+        JSFunctionBytecode *lb = (lfn && lfn->class_id == JS_CLASS_BYTECODE_FUNCTION)
+                                     ? lfn->u.func.function_bytecode
+                                     : NULL;
+        if (lb && lb->realm) {
+            uint8_t *lraw = (uint8_t *)leaf_st;
+            uint16_t lcst = *(uint16_t *)(lraw + 160);
+            uint16_t lstk = *(uint16_t *)(lraw + 162);
+            uint8_t *lfsp = lraw - lcst;
+            leaf_st->ctx = lb->realm;
+            leaf_st->b = lb;
+            leaf_st->var_buf = (lb->var_count > 0)
+                                   ? (JSValue *)(lraw - sf_bytes - (int32_t)lb->var_count * 16)
+                                   : (JSValue *)(lraw - sf_bytes);
+            leaf_st->stack_buf = (JSValue *)(lfsp + lstk);
+            leaf_st->sp = leaf_st->stack_buf;
+            leaf_st->cpool = lb->cpool;
+            leaf_st->var_refs = lfn->u.func.var_refs;
+            leaf_st->this_obj = JS_UNDEFINED;
+            leaf_st->new_target = JS_UNDEFINED;
+            leaf_st->argv = (JSValueConst *)leaf_st->arg_buf;
+            leaf_st->argc = (int32_t)lb->arg_count;
+            leaf_st->exit_kind = TJIT_EXIT_RETURN;
+            *(int32_t *)(lraw + 160) = leaf_st->argc;
+            lraw[164] &= (uint8_t)~TJIT_CALL_MODE_THIN_SELF;
+            *(uint64_t *)(lraw + TJIT_FOLDED_INV_SP_OFF) = ~(uint64_t)(uintptr_t)lfsp;
+        }
+    }
+    TJitState *child = leaf_st;
+    while (child && (((uintptr_t)child & 1u) == 0u) && child->sf == NULL) {
+        uint8_t *craw = (uint8_t *)child;
+        TJitState *p = *(TJitState **)(craw + 184);
+        if (!p || (((uintptr_t)p & 1u) != 0u))
+            break;
+        if (p->ctx == NULL) {
+            JSObject *pfn = (JS_VALUE_GET_TAG(p->func_obj) == JS_TAG_OBJECT)
+                                ? JS_VALUE_GET_OBJ(p->func_obj)
+                                : NULL;
+            JSFunctionBytecode *pb = (pfn && pfn->class_id == JS_CLASS_BYTECODE_FUNCTION)
+                                         ? pfn->u.func.function_bytecode
+                                         : NULL;
+            if (!pb || !pb->realm)
+                break;
+            uint8_t *praw = (uint8_t *)p;
+            uint16_t cst_off = *(uint16_t *)(praw + 160);
+            uint16_t stk_off = *(uint16_t *)(praw + 162);
+            uint8_t *fsp = praw - cst_off;
+            p->ctx = pb->realm;
+            p->b = pb;
+            p->var_buf =
+                (pb->var_count > 0) ? *(JSValue **)(craw + 168) : (JSValue *)(praw - sf_bytes);
+            p->arg_buf = *(JSValue **)(craw + 176);
+            p->stack_buf = (JSValue *)(fsp + stk_off);
+            p->sp = p->stack_buf;
+            p->cpool = pb->cpool;
+            p->var_refs = pfn->u.func.var_refs;
+            p->this_obj = JS_UNDEFINED;
+            p->new_target = JS_UNDEFINED;
+            p->argv = (JSValueConst *)p->arg_buf;
+            p->argc = (int32_t)pb->arg_count;
+            p->exit_kind = TJIT_EXIT_RETURN;
+            *(int32_t *)(praw + 160) = p->argc;
+            praw[164] &= (uint8_t)~TJIT_CALL_MODE_THIN_SELF;
+            *(uint64_t *)(praw + TJIT_FOLDED_INV_SP_OFF) = ~(uint64_t)(uintptr_t)fsp;
+        }
+        child = p;
+    }
+}
+
 static __maybe_unused void tjit_lazy_init_leaf_sf(TJitState *st)
 {
     if (st->sf != NULL)
         return;
+    tjit_materialize_thin_self_chain(st);
     uint8_t *raw = (uint8_t *)st;
     TJitState *caller_st = *(TJitState **)(raw + 184);
     uint8_t *caller_pc = *(uint8_t **)(raw + 192);
@@ -4209,6 +4288,9 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
                     }
                     uint8_t dummy_th = 0;
                     JSFunctionBytecode *wcb = tjit_cic_target_bc(cs->targets[w]);
+                    if (!is_m && wcb == b && argc == (uint32_t)b->arg_count && b->arg_count <= 4) {
+                        any_gain = 1;
+                    }
                     if (!wcb || (!tc_is_general_inlineable_callee_ex(b->realm, b, wcb, is_m, argc,
                                                                      0, max_len, &dummy_th) &&
                                  !(cs->count == 1u && !is_tail &&
@@ -4461,7 +4543,14 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
 
 static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resume_pc)
 {
+    tjit_materialize_thin_self_chain(st);
     JSContext *ctx = st->ctx;
+    if (st->stack_buf && st->sp > st->stack_buf) {
+        for (JSValue *svp = st->stack_buf; svp < st->sp; svp++) {
+            if (unlikely(JS_VALUE_GET_TAG(*svp) == TJIT_TAG_BORROWED_SELF))
+                *svp = JS_DupValue(ctx, st->func_obj);
+        }
+    }
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     JSFunctionBytecode *b = st->b;
@@ -5549,15 +5638,15 @@ static __maybe_unused uint8_t *tjit_ensure_free_val_stub(TJitRuntime *jrt)
     tb_bind(c, fr_c_lbl);
 #endif
     /* Entry RSP is 16k - 8; sub rsp, 8 aligns RSP to 16 bytes for SysV C calls.
-     * tjit_asm_free_val_st avoids materializing st->sf unless slow exotic finalizers run! */
+     * Pass X_R12 (JSContext *ctx) directly so THIN_SELF frames (st->ctx == NULL)
+     * can free rc == 1 values without materializing the thin chain! */
     tb_bind(c, non_rc1_c_lbl);
     x_mov_rr(c, X_RSI, X_RAX);
     tb_bind(c, c_with_rsi_lbl);
     x_sub64_ri(c, X_RSP, 8);
-    x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
     x_mov32_rr(c, X_RDX, X_RDX);
-    x_mov_rr(c, X_RDI, X_RBX);
-    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_val_st);
+    x_mov_rr(c, X_RDI, X_R12);
+    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_val_ctx);
     x_call_c_reg(c, X_RAX);
     x_add64_ri(c, X_RSP, 8);
     x_ret(c);
@@ -6369,7 +6458,14 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
 
 static __maybe_unused void tjit_spec_deopt_continue(TJitState *st, uint32_t resume_pc)
 {
+    tjit_materialize_thin_self_chain(st);
     JSContext *ctx = st->ctx;
+    if (st->stack_buf && st->sp > st->stack_buf) {
+        for (JSValue *svp = st->stack_buf; svp < st->sp; svp++) {
+            if (unlikely(JS_VALUE_GET_TAG(*svp) == TJIT_TAG_BORROWED_SELF))
+                *svp = JS_DupValue(ctx, st->func_obj);
+        }
+    }
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
     JSFunctionBytecode *b = st->b;
