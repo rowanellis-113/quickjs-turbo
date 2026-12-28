@@ -88,11 +88,12 @@ static int qjs_dtoa_fast_fixed10(char *buf, double d, int n_digits, int flags)
         }
         if (sign)
             *q++ = '-';
-        q += qjs_u64_to_digits(q, ip);
+        q += qjs_u64_write_digits(q, ip);
         if (n_digits > 0) {
             *q++ = '.';
-            char fbuf[24];
-            int flen = qjs_u64_to_digits(fbuf, fq);
+            char storage[24];
+            const char *fbuf;
+            int flen = qjs_u64_to_digits(storage, fq, &fbuf);
             if (flen < n_digits) {
                 memset(q, '0', (size_t)(n_digits - flen));
                 q += n_digits - flen;
@@ -134,8 +135,9 @@ static int qjs_dtoa_fast_fixed10(char *buf, double d, int n_digits, int flags)
         }
         if (sign)
             *q++ = '-';
-        char digits[24];
-        qjs_u64_to_digits(digits, uq);
+        char storage[24];
+        const char *digits;
+        qjs_u64_to_digits(storage, uq, &digits);
         int P = n_digits;
         if ((flags & JS_DTOA_EXP_MASK) == JS_DTOA_EXP_ENABLED || E <= -6 || E > P) {
             *q++ = digits[0];
