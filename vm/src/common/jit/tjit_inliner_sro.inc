@@ -2389,6 +2389,8 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
                 int32_t el_ok = tb_new_label(c);
                 x_test32_rr(c, X_RDX, X_RDX);
                 x_jcc(c, X_CC_NS, el_ok);
+                x_cmp64_rr(c, X_RAX, X_R8);
+                x_jcc(c, X_CC_E, pe_sl);
                 x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
                 x_jcc(c, X_CC_LE, pe_sl);
                 x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
@@ -3166,6 +3168,8 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
             x_test32_rr(c, X_RDX, X_RDX);
             x_jcc(c, X_CC_NS, pf_st_ok);
+            x_cmp64_rr(c, X_RAX, X_R8);
+            x_jcc(c, X_CC_E, pf_sl);
             x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, pf_sl);
             x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
