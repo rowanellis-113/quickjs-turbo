@@ -5078,9 +5078,15 @@ static int a64_t2_try_emit_poly_call_ic(A64T2Ctx *cu, uint32_t pos, const TJitCa
             a64_b_cond_lbl(c, A64_CC_NE, next_cf);
             if (ways[wi].is_cfunc == 2) {
                 int32_t gen_ok = tb_new_label(c);
+                int32_t gen_fast = -1;
                 a64_ldrb(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.cfunc.cproto));
                 a64_cmp_ri(c, 0, A64_X12, JS_CFUNC_generic);
-                a64_b_cond_lbl(c, A64_CC_EQ, gen_ok);
+                if (jrt->dcs_cf_generic_c) {
+                    gen_fast = tb_new_label(c);
+                    a64_b_cond_lbl(c, A64_CC_EQ, gen_fast);
+                } else {
+                    a64_b_cond_lbl(c, A64_CC_EQ, gen_ok);
+                }
                 a64_cmp_ri(c, 0, A64_X12, JS_CFUNC_generic_magic);
                 a64_b_cond_lbl(c, A64_CC_EQ, gen_ok);
                 a64_cmp_ri(c, 0, A64_X12, JS_CFUNC_f_f);
@@ -5098,6 +5104,17 @@ static int a64_t2_try_emit_poly_call_ic(A64T2Ctx *cu, uint32_t pos, const TJitCa
                 a64_call_stub_ptr(c, jrt, jrt->dcs_cf_reentrant_c);
                 a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
                 a64_b_lbl(c, done_lbl);
+                if (gen_fast >= 0) {
+                    tb_bind_label(c, gen_fast);
+                    a64_add_ri(c, 1, A64_X5, A64_TJIT_BC, (int64_t)pos);
+                    a64_mov_ri32(c, A64_X1, (int32_t)argc);
+                    a64_mov_ri32(c, A64_X2, call_mode);
+                    a64_mov_ri32(c, A64_X3, (int32_t)pos);
+                    a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
+                    a64_call_stub_ptr(c, jrt, jrt->dcs_cf_generic_c);
+                    a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
+                    a64_b_lbl(c, done_lbl);
+                }
             } else {
                 const TJitCFuncDispSlot *cslot = ways[wi].cslot;
                 if (cslot->target == jrt->dcs_cf_direct_c && cslot->c_handler != NULL) {
@@ -11438,10 +11455,22 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_for_in_start, 1,
                                           &did_helper);
                 break;
-            case OP_for_in_next:
+            case OP_for_in_next: {
+                uint8_t *fi_st = jrt ? tjit_a64_ensure_for_in_next_stub(jrt) : NULL;
+                if (fi_st) {
+                    int32_t cont_lbl = tb_new_label(c);
+                    int32_t slow_lbl =
+                        a64_t2_add_cold(cu, A64_T2_COLD_HELPER0, pos, next_pos, cont_lbl,
+                                        (void *)(uintptr_t)tjit_slow_for_in_next, 0, 0, NULL);
+                    a64_call_stub_ptr(c, jrt, fi_st);
+                    a64_cbnz_lbl(c, 0, A64_X0, slow_lbl);
+                    tb_bind_label(c, cont_lbl);
+                    break;
+                }
                 a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_for_in_next, 1,
                                           &did_helper);
                 break;
+            }
             case OP_for_of_start:
                 a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_for_of_start, 1,
                                           &did_helper);

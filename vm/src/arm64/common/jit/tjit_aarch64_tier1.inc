@@ -4434,9 +4434,21 @@ static int a64_emit_pass1(A64CompileCtx *cu)
         case OP_for_in_start:
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_for_in_start, 1);
             break;
-        case OP_for_in_next:
+        case OP_for_in_next: {
+            uint8_t *fi_st = jrt ? tjit_a64_ensure_for_in_next_stub(jrt) : NULL;
+            if (fi_st) {
+                int32_t cont_lbl = tb_new_label(c);
+                int32_t slow_lbl =
+                    a64_add_cold(cu, A64_COLD_HELPER0, pos, cont_lbl,
+                                 (void *)(uintptr_t)tjit_slow_for_in_next, 0, 0, NULL);
+                a64_call_stub_ptr(c, jrt, fi_st);
+                a64_cbnz_lbl(c, 0, A64_X0, slow_lbl);
+                tb_bind_label(c, cont_lbl);
+                break;
+            }
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_for_in_next, 1);
             break;
+        }
         case OP_for_of_start:
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_for_of_start, 1);
             break;
