@@ -1333,18 +1333,29 @@ jobs:
           cmp -s build/wasi-rel/vm/qjs build/wasi-pregen/vm/qjs
           echo "Verified byte-identical source vs zero-Python Pregen CLI"
 
-          # Verify Debug consumer rejects Release Pregen bundle
+          # Verify Debug consumer rejects Release Pregen bundle under explicit WASM32_TURBO
+          # and falls back cleanly to PORTABLE under AUTO.
           if cmake -S . -B build/wasi-pregen-debug-reject -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_FRAME_BACKEND=WASM32_TURBO \
             -DQJS_BUILD_CLI=OFF \
             -DQJS_USE_PREGEN_ASM=ON \
             -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi" \
             -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON 2>&1; then
-            echo "Expected Release Pregen bundle to be rejected in Debug build" >&2
+            echo "Expected Release Pregen bundle to be rejected in explicit WASM32_TURBO Debug build" >&2
             exit 1
           fi
+          cmake -S . -B build/wasi-pregen-debug-auto -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi"
+          python3 -c 'import json; d = json.load(open("build/wasi-pregen-debug-auto/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d; print("Verified AUTO Debug Release-pregen fallback:", d["effective"])'
 
           # Verify C-macro downgrade on source build & truthful QJS_GetTurboInfo()
           cmake -S . -B build/wasi-tailcall0 -G Ninja \

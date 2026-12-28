@@ -1006,3 +1006,94 @@ function(
             PARENT_SCOPE)
     endif()
 endfunction()
+
+function(qjs_peek_pregen_expect_debug out_expect_debug manifest_path ptr_size)
+    set(_exp 0)
+    if(EXISTS "${manifest_path}")
+        file(READ "${manifest_path}" _manifest_json)
+        string(
+            JSON
+            _dbg_val
+            ERROR_VARIABLE
+            _dbg_err
+            GET
+            "${_manifest_json}"
+            debug_build)
+        if(NOT _dbg_err)
+            if(_dbg_val STREQUAL "ON")
+                set(_exp 1)
+            else()
+                set(_exp 0)
+            endif()
+        else()
+            get_filename_component(_bundle_dir "${manifest_path}" DIRECTORY)
+            string(JSON _file_count ERROR_VARIABLE _fc_err LENGTH "${_manifest_json}" files)
+            if(NOT _fc_err AND _file_count GREATER 0)
+                set(_layout_rel "")
+                set(_header_rel "")
+                math(EXPR _last_idx "${_file_count} - 1")
+                foreach(_i RANGE 0 ${_last_idx})
+                    string(
+                        JSON
+                        _rel
+                        ERROR_VARIABLE
+                        _rel_err
+                        MEMBER
+                        "${_manifest_json}"
+                        files
+                        ${_i})
+                    if(NOT _rel_err)
+                        if(_rel MATCHES "(^|/)layout\\.json$" AND NOT _layout_rel)
+                            set(_layout_rel "${_rel}")
+                        elseif(_rel MATCHES "(^|/)interpreter-private-abi\\.h$" AND NOT _header_rel)
+                            set(_header_rel "${_rel}")
+                        endif()
+                    endif()
+                endforeach()
+                set(_abi_rel "")
+                if(_layout_rel)
+                    set(_abi_rel "${_layout_rel}")
+                elseif(_header_rel)
+                    set(_abi_rel "${_header_rel}")
+                endif()
+                if(_abi_rel AND EXISTS "${_bundle_dir}/${_abi_rel}")
+                    file(READ "${_bundle_dir}/${_abi_rel}" _abi_text)
+                    set(_js_string_size "")
+                    if(_abi_rel MATCHES "layout\\.json$")
+                        string(
+                            JSON
+                            _js_string_size
+                            ERROR_VARIABLE
+                            _sz_err
+                            GET
+                            "${_abi_text}"
+                            sizes
+                            JSString)
+                        if(_sz_err)
+                            set(_js_string_size "")
+                        endif()
+                    else()
+                        string(REGEX MATCH
+                                     "#define[ \t]+QJS_ABI_SIZE_JSString[ \t]+\\(?([0-9]+)\\)?"
+                                     _abi_match "${_abi_text}")
+                        if(_abi_match)
+                            set(_js_string_size "${CMAKE_MATCH_1}")
+                        endif()
+                    endif()
+                    if(ptr_size STREQUAL "4")
+                        if(_js_string_size STREQUAL "24")
+                            set(_exp 1)
+                        endif()
+                    else()
+                        if(_js_string_size STREQUAL "40")
+                            set(_exp 1)
+                        endif()
+                    endif()
+                endif()
+            endif()
+        endif()
+    endif()
+    set(${out_expect_debug}
+        "${_exp}"
+        PARENT_SCOPE)
+endfunction()

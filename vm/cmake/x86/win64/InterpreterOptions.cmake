@@ -45,13 +45,11 @@ function(qjs_win_x86_64_reason out_reason)
         set(reason "WIN_X86_64 requires the source-bound core overlay")
     elseif(_qjs_win64_is_multi AND NOT QJS_USE_PREGEN_ASM)
         set(reason
-            "WIN_X86_64 source generation requires a single-config generator (Ninja) or QJS_USE_PREGEN_ASM=ON with Release-only configurations"
+            "WIN_X86_64 source generation requires a single-config generator (Ninja) or QJS_USE_PREGEN_ASM=ON with matching configurations"
         )
-    elseif(_qjs_win64_active_c_flags MATCHES "(^|[ \t])[-/]D(DUMP_LEAKS|ENABLE_DUMPS)(=|[ \t]|$)"
-           OR "${_qjs_win64_dir_defs}" MATCHES "(^|;)(DUMP_LEAKS|ENABLE_DUMPS)(=|;|$)")
+    elseif(QJS_USE_PREGEN_ASM AND NOT EXISTS "${QJS_PREGEN_DIR}/win_x86_64/PREGEN-MANIFEST.json")
         set(reason
-            "WIN_X86_64 requires an NDEBUG Release layout without DUMP_LEAKS/ENABLE_DUMPS (24-byte JSString ABI)"
-        )
+            "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/win_x86_64/PREGEN-MANIFEST.json")
     elseif(
         QJS_ENABLE_ASAN
         OR QJS_ENABLE_MSAN
@@ -71,36 +69,59 @@ function(qjs_win_x86_64_reason out_reason)
     elseif(CMAKE_VERSION VERSION_LESS 3.20)
         set(reason "WIN_X86_64 requires CMake 3.20 or newer")
     else()
-        if(_qjs_win64_is_multi)
-            if(CMAKE_CONFIGURATION_TYPES)
-                set(_qjs_win64_ndebug_configs ${CMAKE_CONFIGURATION_TYPES})
-            else()
-                set(_qjs_win64_ndebug_configs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
-            endif()
-        elseif(CMAKE_BUILD_TYPE)
-            set(_qjs_win64_ndebug_configs "${CMAKE_BUILD_TYPE}")
-        else()
-            set(_qjs_win64_ndebug_configs "__QJS_DEFAULT__")
-        endif()
         include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
-        qjs_probe_effective_ndebug(
-            _qjs_win64_ndebug_ok
-            _qjs_win64_failed_cfg
-            _qjs_win64_opaque_dep
-            "qjs-win64-ndebug"
-            0
-            "${_qjs_win64_ndebug_configs}"
-            "${_qjs_win64_is_multi}")
-        if(_qjs_win64_opaque_dep)
-            if(NOT frame_requested STREQUAL "WIN_X86_64")
-                set(reason
-                    "WIN_X86_64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_win64_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=WIN_X86_64 to defer ABI verification to target compilation"
-                )
-            endif()
-        elseif(NOT _qjs_win64_ndebug_ok)
+        if(QJS_USE_PREGEN_ASM)
+            qjs_peek_pregen_expect_debug(_qjs_win64_expect_debug
+                                         "${QJS_PREGEN_DIR}/win_x86_64/PREGEN-MANIFEST.json" 8)
+        elseif(_qjs_win64_build_type_upper STREQUAL "DEBUG")
+            set(_qjs_win64_expect_debug 1)
+        else()
+            set(_qjs_win64_expect_debug 0)
+        endif()
+        if(_qjs_win64_expect_debug EQUAL 0
+           AND (_qjs_win64_active_c_flags MATCHES
+                "(^|[ \t])[-/]D(DUMP_LEAKS|ENABLE_DUMPS)(=|[ \t]|$)"
+                OR "${_qjs_win64_dir_defs}" MATCHES "(^|;)(DUMP_LEAKS|ENABLE_DUMPS)(=|;|$)"))
             set(reason
-                "WIN_X86_64 requires NDEBUG (24-byte JSString ABI); configuration '${_qjs_win64_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+                "WIN_X86_64 requires an NDEBUG Release layout without DUMP_LEAKS/ENABLE_DUMPS (24-byte JSString ABI)"
             )
+        else()
+            if(_qjs_win64_is_multi)
+                if(CMAKE_CONFIGURATION_TYPES)
+                    set(_qjs_win64_ndebug_configs ${CMAKE_CONFIGURATION_TYPES})
+                else()
+                    set(_qjs_win64_ndebug_configs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
+                endif()
+            elseif(CMAKE_BUILD_TYPE)
+                set(_qjs_win64_ndebug_configs "${CMAKE_BUILD_TYPE}")
+            else()
+                set(_qjs_win64_ndebug_configs "__QJS_DEFAULT__")
+            endif()
+            qjs_probe_effective_ndebug(
+                _qjs_win64_ndebug_ok
+                _qjs_win64_failed_cfg
+                _qjs_win64_opaque_dep
+                "qjs-win64-ndebug"
+                "${_qjs_win64_expect_debug}"
+                "${_qjs_win64_ndebug_configs}"
+                "${_qjs_win64_is_multi}")
+            if(_qjs_win64_opaque_dep)
+                if(NOT frame_requested STREQUAL "WIN_X86_64")
+                    set(reason
+                        "WIN_X86_64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_win64_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=WIN_X86_64 to defer ABI verification to target compilation"
+                    )
+                endif()
+            elseif(NOT _qjs_win64_ndebug_ok)
+                if(_qjs_win64_expect_debug EQUAL 1)
+                    set(reason
+                        "WIN_X86_64 Debug layout requires NDEBUG undefined (40-byte JSString ABI); configuration '${_qjs_win64_failed_cfg}' defines NDEBUG (24-byte JSString)"
+                    )
+                else()
+                    set(reason
+                        "WIN_X86_64 requires NDEBUG (24-byte JSString ABI); configuration '${_qjs_win64_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+                    )
+                endif()
+            endif()
         endif()
         if(NOT reason AND CMAKE_C_COMPILER_ID STREQUAL "MSVC")
             get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
@@ -112,18 +133,10 @@ function(qjs_win_x86_64_reason out_reason)
                 set(reason "WIN_X86_64 MSVC builds require ml64.exe")
             endif()
         endif()
-        if(NOT reason)
-            if(QJS_USE_PREGEN_ASM)
-                if(NOT EXISTS "${QJS_PREGEN_DIR}/win_x86_64/PREGEN-MANIFEST.json")
-                    set(reason
-                        "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/win_x86_64/PREGEN-MANIFEST.json"
-                    )
-                endif()
-            else()
-                find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
-                if(NOT Python3_Interpreter_FOUND)
-                    set(reason "WIN_X86_64 native generation requires Python 3.10 or newer")
-                endif()
+        if(NOT reason AND NOT QJS_USE_PREGEN_ASM)
+            find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+            if(NOT Python3_Interpreter_FOUND)
+                set(reason "WIN_X86_64 native generation requires Python 3.10 or newer")
             endif()
         endif()
     endif()
