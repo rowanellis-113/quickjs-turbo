@@ -2858,12 +2858,12 @@ static inline int tjit_fast_cf_num_uri_json(JSContext *ctx, TJitState *st, JSObj
         int tt = JS_VALUE_GET_TAG(tval);
         if (tt == JS_TAG_INT || tt == JS_TAG_FLOAT64) {
             JSValueConst arg0 = argc > 0 ? call_argv[0] : JS_UNDEFINED;
-            int safe_arg =
-                (JS_IsUndefined(arg0) ||
-                 (JS_VALUE_GET_TAG(arg0) == JS_TAG_INT && JS_VALUE_GET_INT(arg0) >= 1 &&
-                  JS_VALUE_GET_INT(arg0) <= 100));
+            int min_digits = (gf == js_number_toPrecision) ? 1 : 0;
+            int safe_arg = (JS_IsUndefined(arg0) || (JS_VALUE_GET_TAG(arg0) == JS_TAG_INT &&
+                                                     JS_VALUE_GET_INT(arg0) >= min_digits &&
+                                                     JS_VALUE_GET_INT(arg0) <= 100));
             if (unlikely(!safe_arg))
-                tjit_ensure_sf_for_cfunc(st);
+                return -1;
             JSValue res = gf(ctx, tval, 1, &arg0);
             if (unlikely(JS_IsException(res)))
                 return 1;

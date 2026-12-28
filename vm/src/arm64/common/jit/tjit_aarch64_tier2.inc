@@ -8086,9 +8086,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
                     a64_ldr32(c, A64_X12, A64_X13, 0);
                     a64_lsr_ri(c, 0, A64_X12, A64_X12, 26);
-                    a64_mov_ri32(c, A64_X14, JS_PROP_WRITABLE);
-                    a64_tst_rr(c, 0, A64_X12, A64_X14);
-                    a64_b_cond_lbl(c, A64_CC_EQ, slow_lbl);
+                    a64_mov_ri32(c, A64_X14, JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH);
+                    a64_and_rr(c, 0, A64_X12, A64_X12, A64_X14);
+                    a64_cmp_ri(c, 0, A64_X12, JS_PROP_WRITABLE | JS_PROP_LENGTH);
+                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
                 }
                 tb_bind_label(c, pl_fast_arr);
                 a64_ldrb(c, A64_X11, A64_X8, (int64_t)fa_o);

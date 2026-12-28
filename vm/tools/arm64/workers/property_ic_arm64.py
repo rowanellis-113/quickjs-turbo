@@ -406,6 +406,8 @@ def _specialize_property_ic(text):
     b.eq .L{p}fast_set_array_len_slow
     tst w4, #ARM_PROPERTY_DESC_TMASK
     b.ne .L{p}fast_set_array_len_slow
+    tst w4, #(ARM_PROPERTY_DESC_WRITE_MASK ^ ARM_PROPERTY_DESC_TMASK ^ ARM_PROPERTY_DESC_WRITABLE)
+    b.eq .L{p}fast_set_array_len_slow
     ldr w5, [x0, #ARM_OFF_JSObject_u_array_count]
     cmp w10, w5
     b.hs .L{p}fast_set_array_len_store
