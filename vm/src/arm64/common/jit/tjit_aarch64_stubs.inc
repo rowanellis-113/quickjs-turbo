@@ -7891,8 +7891,10 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
             a64_add_ext64(c, A64_X10, A64_X10, A64_X2, 4);
             a64_ldp_jsval(c, A64_X0, A64_X1, A64_X10, 0);
             a64_emit_jsval_dup_inline(c, A64_X0, A64_X1, A64_X4);
+            a64_ldr32(c, A64_X7, A64_X9, A64_QJS_REF_COUNT_OFF);
             a64_sub_ri(c, 0, A64_X7, A64_X7, 1);
             a64_str32(c, A64_X7, A64_X9, A64_QJS_REF_COUNT_OFF);
+            a64_ldr32(c, A64_X6, A64_X8, A64_QJS_REF_COUNT_OFF);
             a64_sub_ri(c, 0, A64_X6, A64_X6, 1);
             a64_str32(c, A64_X6, A64_X8, A64_QJS_REF_COUNT_OFF);
             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -32);
@@ -8712,6 +8714,7 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
         if (is_el2) {
             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -16);
         } else {
+            a64_ldr32(c, A64_X2, A64_X8, A64_QJS_REF_COUNT_OFF);
             a64_sub_ri(c, 0, A64_X2, A64_X2, 1);
             a64_str32(c, A64_X2, A64_X8, A64_QJS_REF_COUNT_OFF);
             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -32);
