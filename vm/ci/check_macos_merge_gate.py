@@ -22,8 +22,14 @@ DEFAULT_NDEBUG_ABI_ERRORS = (
     "macOS size: JSString",
     "aarch64 size: JSString",
 )
-ARM64_FORBIDDEN_OPT_ERRORS = ("MACOS_ARM64 forbidden compile option '-fno-signed-zeros'",)
-X86_FORBIDDEN_OPT_ERRORS = ("MACOS_X86_64 forbidden compile option '-fno-signed-zeros'",)
+ARM64_FORBIDDEN_OPT_ERRORS = (
+    "MACOS_ARM64 forbidden compile option '-fno-signed-zeros'",
+    "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics",
+)
+X86_FORBIDDEN_OPT_ERRORS = (
+    "MACOS_X86_64 forbidden compile option '-fno-signed-zeros'",
+    "MACOS_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics",
+)
 _DIAG_LINE_RE = re.compile(
     r"(?:^|\s)(?:fatal\s+)?error:|static_assert failed|CMake Error|MACOS_(?:ARM64|X86_64) forbidden compile option",
     re.IGNORECASE,
@@ -469,6 +475,7 @@ def check_macos_interface_fp_options(
             ),
             headers={},
             expect_build_ok=False,
+            allow_configure_reject=True,
             expect_err_substrs=forbidden_opt_errors,
             target=target,
         )
@@ -489,6 +496,7 @@ def check_macos_interface_fp_options(
         ),
         headers={},
         expect_build_ok=False,
+        allow_configure_reject=True,
         expect_err_substrs=forbidden_opt_errors,
         target="qjs",
     )
@@ -586,6 +594,9 @@ def check_macos_interface_fp_options(
             ]
         )
         if cfg.returncode != 0:
+            cfg_collapsed = " ".join((cfg.stdout + " " + cfg.stderr).split())
+            if any(substr in cfg_collapsed for substr in forbidden_opt_errors):
+                continue
             raise AssertionError(
                 f"[{arch}/{case_dir.name}] unexpected configure failure:\n{cfg.stdout}\n{cfg.stderr}"
             )
