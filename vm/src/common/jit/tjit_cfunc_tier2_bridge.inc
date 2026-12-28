@@ -2857,13 +2857,14 @@ static inline int tjit_fast_cf_num_uri_json(JSContext *ctx, TJitState *st, JSObj
         (gf == js_number_toFixed || gf == js_number_toExponential || gf == js_number_toPrecision)) {
         int tt = JS_VALUE_GET_TAG(tval);
         if (tt == JS_TAG_INT || tt == JS_TAG_FLOAT64) {
+            JSValueConst arg0 = argc > 0 ? call_argv[0] : JS_UNDEFINED;
             int safe_arg =
-                (argc == 0 || JS_IsUndefined(call_argv[0]) ||
-                 (JS_VALUE_GET_TAG(call_argv[0]) == JS_TAG_INT &&
-                  JS_VALUE_GET_INT(call_argv[0]) >= 1 && JS_VALUE_GET_INT(call_argv[0]) <= 100));
+                (JS_IsUndefined(arg0) ||
+                 (JS_VALUE_GET_TAG(arg0) == JS_TAG_INT && JS_VALUE_GET_INT(arg0) >= 1 &&
+                  JS_VALUE_GET_INT(arg0) <= 100));
             if (unlikely(!safe_arg))
                 tjit_ensure_sf_for_cfunc(st);
-            JSValue res = gf(ctx, tval, argc, (JSValueConst *)call_argv);
+            JSValue res = gf(ctx, tval, 1, &arg0);
             if (unlikely(JS_IsException(res)))
                 return 1;
             *pret = res;

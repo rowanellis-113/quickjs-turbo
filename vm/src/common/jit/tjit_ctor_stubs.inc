@@ -2200,11 +2200,15 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_cmp64_mr(c, X_RDX, offsetof(TJitCtorCache, cached_apply_fn), X_RAX);
     x_jcc(c, X_CC_NE, slow_lbl);
     /* Resolve ifo's cb & tjit_code: RDI = ifo (callee), R11 = cb, R8 = jc */
+    int32_t wrap_after_t2 = tb_new_label(c), wrap_t2_tramp = tb_new_label(c);
     x_mov_rr(c, X_RDI, X_R8); /* callee = ifo */
     x_mov_rm(c, X_R11, X_RDI, offsetof(JSObject, u.func.function_bytecode));
     x_mov_rm(c, X_R8, X_R11, offsetof(JSFunctionBytecode, tjit_code));
     x_test64_rr(c, X_R8, X_R8);
     x_jcc(c, X_CC_E, slow_lbl);
+    x_cmp32_mi(c, X_R8, offsetof(TJitCode, tier2_countdown), 0);
+    x_jcc(c, X_CC_NE, wrap_t2_tramp);
+    tb_bind(c, wrap_after_t2);
     x_mov32_rm(c, X_RAX, X_R8, offsetof(TJitCode, flags));
     x_and32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
     x_cmp32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL);
@@ -2972,6 +2976,31 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_mov_rm(c, X_R11, X_RSP, 40);
     x_add64_ri(c, X_RSP, 56);
     x_jmp(c, ctor_after_t2);
+
+    /* Cold Tier-2 upgrade trampoline for Class.create() wrapper's initialize() */
+    tb_bind(c, wrap_t2_tramp);
+    x_sub32_mi(c, X_R8, offsetof(TJitCode, tier2_countdown), 1);
+    x_jcc(c, X_CC_NE, wrap_after_t2);
+    x_sub64_ri(c, X_RSP, 56);
+    x_mov_mr(c, X_RSP, 0, X_RSI);
+    x_mov_mr(c, X_RSP, 8, X_RDX);
+    x_mov_mr(c, X_RSP, 16, X_RCX);
+    x_mov_mr(c, X_RSP, 24, X_R9);
+    x_mov_mr(c, X_RSP, 32, X_R10);
+    x_mov_mr(c, X_RSP, 40, X_R11);
+    x_mov_mr(c, X_RSP, 48, X_RDI);
+    x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_tier2_upgrade);
+    x_call_c_reg(c, X_RAX);
+    x_mov_rr(c, X_R8, X_RAX);
+    x_mov_rm(c, X_RSI, X_RSP, 0);
+    x_mov_rm(c, X_RDX, X_RSP, 8);
+    x_mov_rm(c, X_RCX, X_RSP, 16);
+    x_mov_rm(c, X_R9, X_RSP, 24);
+    x_mov_rm(c, X_R10, X_RSP, 32);
+    x_mov_rm(c, X_R11, X_RSP, 40);
+    x_mov_rm(c, X_RDI, X_RSP, 48);
+    x_add64_ri(c, X_RSP, 56);
+    x_jmp(c, wrap_after_t2);
 
     /* Cold fallback: return -1 */
     tb_bind(c, slow_lbl);

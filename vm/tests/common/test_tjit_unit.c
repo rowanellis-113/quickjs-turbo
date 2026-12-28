@@ -9948,6 +9948,8 @@ static int test_u89_tjit_hotloop_opt_parity(void)
         "    for (var k in obj) keys += k;\n"
         "    var ns = (42 + '') + '|' + ('' + (-0.0)) + '|' + (3.25 + '') + '|' + ('' + NaN) + '|';\n"
         "    ns += (1.2345).toFixed(2) + '|' + (1234.5).toExponential(2) + '|' + (123.45).toPrecision(4);\n"
+        "    ns += '|' + (123.456).toExponential() + '|' + (123.456).toExponential(undefined);\n"
+        "    ns += '|' + (123.456).toFixed() + '|' + (123.456).toPrecision();\n"
         "    var rng = false;\n"
         "    try { (1.5).toFixed(200); } catch (e) { rng = (e instanceof RangeError); }\n"
         "    return ok_null + ':' + fsum + ':' + keys + ':' + ns + ':' + rng;\n"
