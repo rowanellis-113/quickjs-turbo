@@ -125,11 +125,6 @@ function(qjs_macos_x86_register_flag_checks)
         set(_check_work_dir "${CMAKE_BINARY_DIR}")
     endif()
 
-    set(_san_ok FALSE)
-    if(QJS_SANITIZE_NATIVE_VM OR _qjs_san_native_ok)
-        set(_san_ok TRUE)
-    endif()
-
     foreach(_pair "qjs-core:qjs-macos-x86-flags-check-core" "qjs:qjs-macos-x86-flags-check-lib")
         string(REPLACE ":" ";" _parts "${_pair}")
         list(GET _parts 0 _target_name)
@@ -141,14 +136,14 @@ function(qjs_macos_x86_register_flag_checks)
             "${_check_target}"
             COMMAND
                 "${CMAKE_COMMAND}" "-DQJS_FLAGS_FILE=${_flags_file}"
-                "-DQJS_TARGET_NAME=${_target_name}" "-DQJS_SANITIZE_NATIVE_VM=$<BOOL:${_san_ok}>" -P
-                "${_script}"
+                "-DQJS_TARGET_NAME=${_target_name}"
+                "-DQJS_SANITIZE_NATIVE_VM=$<BOOL:${QJS_SANITIZE_NATIVE_VM}>" -P "${_script}"
             WORKING_DIRECTORY "${_check_work_dir}"
             COMMENT "Verify MACOS_X86_64 effective compile options for ${_target_name}")
         add_dependencies("${_target_name}" "${_check_target}")
         get_target_property(_existing_launch "${_target_name}" RULE_LAUNCH_COMPILE)
         set(_san_env "")
-        if(_san_ok)
+        if(QJS_SANITIZE_NATIVE_VM)
             set(_san_env "QJS_SANITIZE_NATIVE_VM=1 ")
         endif()
         if(_existing_launch)

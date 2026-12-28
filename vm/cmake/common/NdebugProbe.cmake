@@ -883,6 +883,11 @@ function(
         "        target_link_libraries(\${_t} PRIVATE \${QJS_PROBE_ROOT_LINKS})\n"
         "    endif()\n"
         "    target_compile_definitions(\${_t} PRIVATE QJS_PROBE_EXPECT_DEBUG=\${QJS_PROBE_EXPECT_DEBUG})\n"
+        "    file(\n"
+        "        GENERATE\n"
+        "        OUTPUT \"\${CMAKE_CURRENT_BINARY_DIR}/compile-options-\${_t}-\$<CONFIG>.txt\"\n"
+        "        CONTENT \"\$<TARGET_PROPERTY:COMPILE_OPTIONS>\"\n"
+        "        CONDITION \$<COMPILE_LANGUAGE:C> TARGET \${_t})\n"
         "endforeach()\n")
     set(_probe_c_body
         "#if QJS_PROBE_EXPECT_DEBUG\n"
@@ -904,6 +909,7 @@ function(
 
     set(_all_ok TRUE)
     set(_failed_cfg "")
+    set(_eval_options "")
     cmake_policy(PUSH)
     if(POLICY CMP0137)
         cmake_policy(SET CMP0137 NEW)
@@ -961,11 +967,22 @@ function(
                  "-DCMAKE_OSX_SYSROOT:STRING=${CMAKE_OSX_SYSROOT}"
                  "-DCMAKE_OSX_DEPLOYMENT_TARGET:STRING=${CMAKE_OSX_DEPLOYMENT_TARGET}")
         endif()
+        file(GLOB _stale_opt_files "${_probe_root}/bld-${_dir_slug}/compile-options-*.txt")
+        if(_stale_opt_files)
+            file(REMOVE ${_stale_opt_files})
+        endif()
         unset(QJS_NDEBUG_PROBE_RESULT CACHE)
         try_compile(
             QJS_NDEBUG_PROBE_RESULT "${_probe_root}/bld-${_dir_slug}"
             "${_probe_src}" qjs_ndebug_probe __qjs_internal_ndebug_lib
             CMAKE_FLAGS ${_cmake_flags})
+        file(GLOB _opt_files "${_probe_root}/bld-${_dir_slug}/compile-options-*.txt")
+        foreach(_of IN LISTS _opt_files)
+            file(READ "${_of}" _of_text)
+            if(NOT "${_of_text}" STREQUAL "")
+                list(APPEND _eval_options ${_of_text})
+            endif()
+        endforeach()
         if(NOT QJS_NDEBUG_PROBE_RESULT)
             set(_all_ok FALSE)
             set(_failed_cfg "${_cfg_label}")
@@ -983,4 +1000,9 @@ function(
     set(${out_opaque_dep}
         "${_opaque_dep}"
         PARENT_SCOPE)
+    if(ARGC GREATER 7)
+        set(${ARGV7}
+            "${_eval_options}"
+            PARENT_SCOPE)
+    endif()
 endfunction()

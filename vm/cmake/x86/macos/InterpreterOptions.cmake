@@ -36,22 +36,53 @@ foreach(_qjs_dopt IN LISTS _qjs_macos_dir_opts)
         list(APPEND _qjs_macos_flag_tokens "${_qjs_dopt}")
     endif()
 endforeach()
-set(_qjs_macos_bad_abi_flag "")
-set(_qjs_macos_bad_fp_flag "")
-foreach(_qjs_tok IN LISTS _qjs_macos_flag_tokens)
-    if(_qjs_tok MATCHES "^(-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums)"
-       OR (NOT _qjs_san_native_ok AND _qjs_tok MATCHES "^-fsanitize"))
-        set(_qjs_macos_bad_abi_flag "${_qjs_tok}")
-        break()
-    elseif(
-        _qjs_tok
-        MATCHES
-        "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-ffp-model=fast.*|-ffp-model=aggressive.*|-fapprox-func|-fno-honor-nans|-fno-honor-infinities|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
-    )
-        set(_qjs_macos_bad_fp_flag "${_qjs_tok}")
-        break()
-    endif()
-endforeach()
+function(_qjs_macos_x86_scan_flags out_bad_abi out_bad_fp tokens_var)
+    set(_bad_abi "")
+    set(_bad_fp "")
+    foreach(_qjs_tok IN LISTS ${tokens_var})
+        if(_qjs_tok MATCHES "^SHELL:(.*)$")
+            separate_arguments(_qjs_shell_sub UNIX_COMMAND "${CMAKE_MATCH_1}")
+            _qjs_macos_x86_scan_flags(_sub_abi _sub_fp _qjs_shell_sub)
+            if(_sub_abi)
+                set(_bad_abi "${_sub_abi}")
+                break()
+            elseif(_sub_fp)
+                set(_bad_fp "${_sub_fp}")
+                break()
+            endif()
+            continue()
+        endif()
+        if(_qjs_tok MATCHES "^(-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums)")
+            set(_bad_abi "${_qjs_tok}")
+            break()
+        elseif(_qjs_tok MATCHES "^-fsanitize")
+            if(NOT QJS_SANITIZE_NATIVE_VM
+               OR NOT
+                  _qjs_tok
+                  MATCHES
+                  "^(-fsanitize=(address|undefined|address,undefined|undefined,address)|-fsanitize-trap=undefined)$"
+            )
+                set(_bad_abi "${_qjs_tok}")
+                break()
+            endif()
+        elseif(
+            _qjs_tok
+            MATCHES
+            "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-ffp-model=fast.*|-ffp-model=aggressive.*|-fapprox-func|-fno-honor-nans|-fno-honor-infinities|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
+        )
+            set(_bad_fp "${_qjs_tok}")
+            break()
+        endif()
+    endforeach()
+    set(${out_bad_abi}
+        "${_bad_abi}"
+        PARENT_SCOPE)
+    set(${out_bad_fp}
+        "${_bad_fp}"
+        PARENT_SCOPE)
+endfunction()
+
+_qjs_macos_x86_scan_flags(_qjs_macos_bad_abi_flag _qjs_macos_bad_fp_flag _qjs_macos_flag_tokens)
 if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|watchOS|visionOS)$" OR NOT CMAKE_SIZEOF_VOID_P
                                                                            EQUAL 8)
     set(frame_unavailable "macOS x86-64 native backend requires an Apple LP64 x86-64 target")
@@ -65,9 +96,7 @@ elseif(
     OR QJS_BUILD_CLI_STATIC
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
-        AND NOT QJS_SANITIZE_NATIVE_VM
-        AND NOT _qjs_san_native_ok))
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM))
     set(frame_unavailable
         "macOS shared-library, fully static CLI and non-opted-in sanitizer native profiles are not qualified yet"
     )
@@ -140,7 +169,8 @@ if(NOT frame_unavailable)
             "qjs-macos-x86-abi"
             0
             "${_qjs_macos_x86_configs}"
-            "${_qjs_macos_x86_is_multi}")
+            "${_qjs_macos_x86_is_multi}"
+            _qjs_x86_eval_options)
         if(_qjs_x86_opaque_dep)
             if(NOT frame_requested STREQUAL "MACOS_X86_64")
                 set(frame_unavailable
@@ -151,6 +181,16 @@ if(NOT frame_unavailable)
             set(frame_unavailable
                 "MACOS_X86_64 requires NDEBUG (24-byte JSString layout); configuration '${_qjs_x86_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
             )
+        endif()
+        if(NOT frame_unavailable AND _qjs_x86_eval_options)
+            _qjs_macos_x86_scan_flags(_qjs_eval_bad_abi _qjs_eval_bad_fp _qjs_x86_eval_options)
+            if(_qjs_eval_bad_abi)
+                set(frame_unavailable
+                    "macOS native backend does not admit ABI-altering or sanitizer/fuzz flags")
+            elseif(_qjs_eval_bad_fp)
+                set(frame_unavailable
+                    "MACOS_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics")
+            endif()
         endif()
     endif()
     if(NOT frame_unavailable AND QJS_USE_PREGEN_ASM)

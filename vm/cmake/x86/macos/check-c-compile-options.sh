@@ -25,7 +25,9 @@ check_token() {
             fi
             if [ "$is_cc1" -eq 1 ]; then
                 case "$tok" in
-                    *thread* | *memory* | *fuzzer* | *hwaddress* | *dataflow* | *cfi* | *safe-stack* | *shadow-call-stack*)
+                    -fsanitize-system-ignorelist=* | -fsanitize-ignorelist=*)
+                        ;;
+                    -fsanitize-coverage* | *thread* | *memory* | *fuzzer* | *hwaddress* | *dataflow* | *cfi* | *safe-stack* | *shadow-call-stack*)
                         fail_flag "$tok" "MACOS_X86_64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan flags"
                         ;;
                 esac
@@ -180,31 +182,34 @@ if [ "$is_c" -eq 1 ]; then
     # When response files are used, also verify Clang's own expanded -cc1 frontend
     # invocation so any driver-specific response-file escaping or expansion is checked.
     if [ "$has_rsp" -eq 1 ]; then
-        cc_skip=0
-        case "$(basename "$1")" in
-            python* | pypy*)
-                idx=1
-                for a in "$@"; do
-                    if [ "$a" = "--" ]; then
-                        cc_skip=$idx
-                        break
-                    fi
-                    idx=$((idx + 1))
-                done
-                ;;
-        esac
         cc_tmp=$(mktemp "${TMPDIR:-/tmp}/qjs-x86-cc1.XXXXXX")
         (
-            if [ "$cc_skip" -gt 0 ] && [ "$#" -gt "$cc_skip" ]; then
-                shift "$cc_skip"
-            fi
-            case "$(basename "$1")" in
-                ccache | sccache | distcc)
-                    if [ "$#" -ge 2 ]; then
+            while [ "$#" -ge 2 ]; do
+                case "$(basename "$1")" in
+                    ccache | sccache | distcc)
                         shift 1
-                    fi
-                    ;;
-            esac
+                        ;;
+                    python* | pypy*)
+                        cc_skip=0
+                        idx=1
+                        for a in "$@"; do
+                            if [ "$a" = "--" ]; then
+                                cc_skip=$idx
+                                break
+                            fi
+                            idx=$((idx + 1))
+                        done
+                        if [ "$cc_skip" -gt 0 ] && [ "$#" -gt "$cc_skip" ]; then
+                            shift "$cc_skip"
+                        else
+                            break
+                        fi
+                        ;;
+                    *)
+                        break
+                        ;;
+                esac
+            done
             cc_bin="$1"
             shift 1
             "$cc_bin" -### "$@" > "$cc_tmp" 2>&1 || true
