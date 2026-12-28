@@ -10079,6 +10079,228 @@ static int test_u89_tjit_hotloop_opt_parity(void)
     return 0;
 }
 
+static int32_t u90_sig_ctr = 0;
+
+static JSValue u90_c_sig(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_NewInt32(ctx, ++u90_sig_ctr);
+}
+
+static JSValue u90_c_dom(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    int sum = JS_IsObject(this_val) ? 10 : 0;
+    for (int i = 0; i < argc; i++) {
+        if (JS_IsString(argv[i])) {
+            size_t len = 0;
+            const char *s = JS_ToCStringLen(ctx, &len, argv[i]);
+            if (!s)
+                return JS_EXCEPTION;
+            sum += (int)len;
+            JS_FreeCString(ctx, s);
+        } else if (JS_IsUndefined(argv[i])) {
+            sum += 100;
+        } else {
+            int32_t v = 0;
+            if (JS_ToInt32(ctx, &v, argv[i]) < 0)
+                return JS_EXCEPTION;
+            sum += v;
+        }
+    }
+    return JS_NewInt32(ctx, sum);
+}
+
+static JSValue u90_c_throw(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    if (argc > 0 && JS_ToBool(ctx, argv[0]))
+        return JS_ThrowRangeError(ctx, "u90_boom");
+    return JS_NewInt32(ctx, 7);
+}
+
+static JSValue u90_c_reenter(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    if (argc < 2)
+        return JS_UNDEFINED;
+    return JS_Call(ctx, argv[0], JS_UNDEFINED, 1, &argv[1]);
+}
+
+static int test_u90_template_cfunc_forin_concat_parity(void)
+{
+    static const char src[] =
+        "(() => {\n"
+        "  const out = [];\n"
+        "  /* 1. Template literals, string+int, int+string, aliased concat, loc += int */\n"
+        "  const reactive = (() => {\n"
+        "    const a = __u90_sig, b = __u90_sig, prefix = 'Row ';\n"
+        "    return () => `${prefix}${a()} · ${b()}`;\n"
+        "  })();\n"
+        "  const propThunk = (() => {\n"
+        "    const a = __u90_sig, b = __u90_sig;\n"
+        "    const props = { variant: 'primary', get title() { return `Row ${a()} · ${b()}`; } };\n"
+        "    return () => __u90_dom(props.missing ?? props.title, props.variant ?? 'primary');\n"
+        "  })();\n"
+        "  const strIntMix = (x) => {\n"
+        "    const s1 = 'v=' + x + ':' + (x + 'px') + ':' + (-2147483648 + '!') + ':' + ('!' + -2147483648);\n"
+        "    let acc = 'A';\n"
+        "    for (let i = 0; i < 12; i++) acc += i;\n"
+        "    const dup = acc + acc;\n"
+        "    const wide = 'π' + x + 'Ω';\n"
+        "    return s1 + '|' + acc + '|' + dup.length + '|' + wide;\n"
+        "  };\n"
+        "  let lastR = '', lastP = 0, lastM = '';\n"
+        "  for (let i = 0; i < 120; i++) {\n"
+        "    lastR = reactive();\n"
+        "    lastP = propThunk();\n"
+        "    lastM = strIntMix(i - 50);\n"
+        "  }\n"
+        "  out.push(lastR, String(lastP), lastM);\n"
+        "\n"
+        "  /* 2. Generic CFunction: method this_val, under-applied padding, rc==1 args, throw+stack, reenter */\n"
+        "  const hostObj = { m: __u90_dom };\n"
+        "  const cfSuite = (k) => {\n"
+        "    const a = hostObj.m('ab' + k, 'cd' + k);\n"
+        "    const b = __u90_dom('xy' + k); /* argc=1 < length=2 */\n"
+        "    const c = __u90_reenter((v) => v * 3 + 1, k);\n"
+        "    let caught = 0;\n"
+        "    try { __u90_throw(k === 99, { tmp: k }, 'str' + k); } catch (e) {\n"
+        "      caught = (e instanceof RangeError && String(e.message).indexOf('u90_boom') >= 0 && String(e.stack).indexOf('cfSuite') >= 0) ? 1 : -1;\n"
+        "    }\n"
+        "    return a + ':' + b + ':' + c + ':' + caught;\n"
+        "  };\n"
+        "  let cfLast = '';\n"
+        "  for (let i = 0; i < 100; i++) cfLast = cfSuite(i);\n"
+        "  out.push(cfLast);\n"
+        "\n"
+        "  /* 3. Dense/large/sparse array for..in + numeric & non-canonical string keys */\n"
+        "  const forInDense = (arr) => {\n"
+        "    let s = 0;\n"
+        "    for (let k in arr) s += arr[k];\n"
+        "    return s;\n"
+        "  };\n"
+        "  const dense100 = [];\n"
+        "  for (let i = 0; i < 100; i++) dense100[i] = i;\n"
+        "  const dense120 = [];\n"
+        "  for (let i = 0; i < 120; i++) dense120[i] = i;\n"
+        "  const sparse = [1, , 3, , 5];\n"
+        "  let fi100 = 0, fi120 = 0, fiSp = 0;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    fi100 = forInDense(dense100);\n"
+        "    fi120 = forInDense(dense120);\n"
+        "    fiSp = forInDense(sparse);\n"
+        "  }\n"
+        "  const edgeKey = (arr, k) => arr[k];\n"
+        "  let ek = '';\n"
+        "  const ekArr = [10, 20, 30];\n"
+        "  ekArr['00'] = 999;\n"
+        "  ekArr['01'] = 888;\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    ek = [edgeKey(ekArr, '0'), edgeKey(ekArr, '2'), edgeKey(ekArr, '00'), edgeKey(ekArr, '01'), edgeKey(ekArr, '0a'), edgeKey(ekArr, '-1'), edgeKey(ekArr, '99')].join(',');\n"
+        "  }\n"
+        "  let shrinkSum = 0;\n"
+        "  const shArr = [1, 2, 3, 4, 5, 6];\n"
+        "  for (let k in shArr) { shrinkSum += shArr[k]; if (k === '2') shArr.length = 3; }\n"
+        "  out.push(fi100 + ':' + fi120 + ':' + fiSp + ':' + ek + ':' + shrinkSum);\n"
+        "\n"
+        "  /* 4. String.prototype.concat with 32 & 256 args + mixed non-string / UTF-16 fallback */\n"
+        "  const xs32 = 'x'.repeat(32).split('').map((_, idx) => `'${idx % 10}'`);\n"
+        "  const f32 = new Function('', `return 'p'.concat(${xs32.join(',')})`);\n"
+        "  const xs256 = 'x'.repeat(256).split('').map((_, idx) => `'${String.fromCharCode(97 + (idx % 26))}'`);\n"
+        "  const f256 = new Function('', `return 'q'.concat(${xs256.join(',')})`);\n"
+        "  let s32 = '', s256 = '', sMix = '';\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    s32 = f32();\n"
+        "    s256 = f256();\n"
+        "    sMix = 'a'.concat('b', 42, 'π', { toString() { return 'Z'; } });\n"
+        "  }\n"
+        "  out.push(s32 + '|' + s256.length + ':' + s256.slice(0, 8) + ':' + s256.slice(-4) + '|' + sMix);\n"
+        "  return out.join(' ## ');\n"
+        "})();\n";
+
+    char ref_buf[2048];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        u90_sig_ctr = 0;
+        char saved_jit[32];
+        int had_prev = 0;
+        const char *prev = getenv("QJS_BASELINE_JIT");
+        if (prev) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        CHECK(rt != NULL, "u90 rt");
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u90 ctx");
+        JSValue g = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, g, "__u90_sig", JS_NewCFunction(ctx, u90_c_sig, "__u90_sig", 0));
+        JS_SetPropertyStr(ctx, g, "__u90_dom", JS_NewCFunction(ctx, u90_c_dom, "__u90_dom", 2));
+        JS_SetPropertyStr(ctx, g, "__u90_throw",
+                          JS_NewCFunction(ctx, u90_c_throw, "__u90_throw", 1));
+        JS_SetPropertyStr(ctx, g, "__u90_reenter",
+                          JS_NewCFunction(ctx, u90_c_reenter, "__u90_reenter", 2));
+        JS_FreeValue(ctx, g);
+
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u90>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            JSValue exc = JS_GetException(ctx);
+            const char *es = JS_ToCString(ctx, exc);
+            fprintf(stderr, "U90 exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            if (es)
+                JS_FreeCString(ctx, es);
+            JS_FreeValue(ctx, exc);
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U90 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        /* Also test root C->JS calls on closure_leaf & reactive_thunk directly */
+        {
+            JSValue fn_res = JS_Eval(ctx, "(() => { let k = 10; return (x) => x + k; })()", 44,
+                                     "<u90_leaf>", JS_EVAL_TYPE_GLOBAL);
+            CHECK(!JS_IsException(fn_res), "u90 leaf eval");
+            for (int k = 0; k < 64; k++) {
+                JSValue arg = JS_NewInt32(ctx, k);
+                JSValue r = JS_Call(ctx, fn_res, JS_UNDEFINED, 1, &arg);
+                int32_t iv = 0;
+                CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &iv, r) == 0 && iv == k + 10,
+                      "u90 root closure_leaf");
+                JS_FreeValue(ctx, r);
+            }
+            JS_FreeValue(ctx, fn_res);
+        }
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U90 template/str+int + generic-cfunc ASM + array for-in/str-idx + concat32/256 parity: "
+           "PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -10257,6 +10479,8 @@ int main(void)
     if (test_u88_mega_1hop_proto_invalidation() != 0)
         return 1;
     if (test_u89_tjit_hotloop_opt_parity() != 0)
+        return 1;
+    if (test_u90_template_cfunc_forin_concat_parity() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

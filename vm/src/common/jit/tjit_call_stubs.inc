@@ -1137,6 +1137,9 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
     int32_t cf_h_charcodeat = tb_new_label(c), cf_h_fromcharcode = tb_new_label(c);
     int32_t cf_h_charat = tb_new_label(c);
     int32_t cf_h_direct_c = tb_new_label(c), cf_h_reentrant_c = tb_new_label(c);
+#ifndef _WIN32
+    int32_t cf_h_generic_c = tb_new_label(c);
+#endif
 
     const int32_t OFF_STACK = 0;  /* stack_buf[24] = 384B */
     const int32_t OFF_VAR = 384;  /* pad_args + var_buf[64] = 1024B */
@@ -2076,7 +2079,17 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             tb_bind(c, cf_miss);
             x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.cproto));
             x_cmp32_ri(c, X_RAX, JS_CFUNC_generic);
+#ifndef _WIN32
+            {
+                int32_t cf_not_gen = tb_new_label(c);
+                x_jcc(c, X_CC_NE, cf_not_gen);
+                x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
+                x_jmp(c, cf_h_generic_c);
+                tb_bind(c, cf_not_gen);
+            }
+#else
             x_jcc(c, X_CC_E, cf_miss_go);
+#endif
             x_cmp32_ri(c, X_RAX, JS_CFUNC_generic_magic);
             x_jcc(c, X_CC_E, cf_miss_go);
             x_cmp32_ri(c, X_RAX, JS_CFUNC_f_f);
@@ -3053,6 +3066,278 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
         /* 5) Direct Per-Family C Leaf Trampolines (R8 = slot->c_handler) */
         {
             int32_t af_exc = tb_new_label(c), af_m0 = tb_new_label(c);
+#ifndef _WIN32
+            /* Pure-ASM SysV64 JS_CFUNC_generic fast lane (eliminates C bridge & lazy-sf call overhead) */
+            {
+                const int32_t c_sf_sz = (int32_t)((sizeof(JSStackFrame) + 15u) & ~(size_t)15u);
+                const int32_t off_argc = c_sf_sz + 0;
+                const int32_t off_ism = c_sf_sz + 8;
+                const int32_t off_argv = c_sf_sz + 16;
+                const int32_t off_fn = c_sf_sz + 24;
+                const int32_t off_prev = c_sf_sz + 32;
+                const int32_t frame_sz = c_sf_sz + 40; /* 16k + 8 => RSP 16B-aligned after sub */
+                const int32_t sf_off = -(int32_t)sizeof(JSStackFrame);
+                const TJitBitfieldLayout *bf_g = tjit_bf_layout();
+                int32_t gcf_stk_ok = tb_new_label(c), gcf_have_sf = tb_new_label(c);
+                int32_t gcf_slow_sf = tb_new_label(c);
+                int32_t gcf_strict0 = tb_new_label(c), gcf_strict_done = tb_new_label(c);
+                int32_t gcf_meth_this = tb_new_label(c), gcf_do_call = tb_new_label(c);
+                int32_t gcf_exc = tb_new_label(c), gcf_gen_commit = tb_new_label(c);
+                int32_t gcf_free_fn0 = tb_new_label(c);
+                int32_t gcf_args_done = tb_new_label(c), gcf_args_cold = tb_new_label(c);
+                int32_t gcf_fn_rc1 = tb_new_label(c), gcf_fn_done = tb_new_label(c);
+                int32_t gcf_th_done = tb_new_label(c), gcf_th_cold = tb_new_label(c);
+                int32_t gcf_store_m0 = tb_new_label(c);
+
+                tb_bind(c, cf_h_generic_c);
+                x_arch_entry(c);
+                x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.cproto));
+                x_cmp32_ri(c, X_RAX, JS_CFUNC_generic);
+                x_jcc(c, X_CC_NE, cf_h_reentrant_c);
+                x_mov_rm(c, X_R11, X_R10, offsetof(JSObject, u.cfunc.c_function));
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)js_function_call);
+                x_cmp64_rr(c, X_R11, X_RAX);
+                x_jcc(c, X_CC_E, cf_h_reentrant_c);
+                x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.length));
+                x_cmp32_rr(c, X_RSI, X_RAX);
+                x_jcc(c, X_CC_B, cf_h_reentrant_c);
+                x_cmp32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
+                x_jcc(c, X_CC_LE, cf_h_reentrant_c);
+                x_mov_rm(c, X_RDI, X_R12, offsetof(JSContext, rt));
+                x_mov_rm(c, X_RAX, X_RDI, offsetof(JSRuntime, stack_limit));
+                x_test64_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_E, gcf_stk_ok);
+                x_lea(c, X_RAX, X_RSP, -512);
+                x_cmp64_rm(c, X_RAX, X_RDI, offsetof(JSRuntime, stack_limit));
+                x_jcc(c, X_CC_B, cf_h_reentrant_c);
+                tb_bind(c, gcf_stk_ok);
+
+                /* Ensure caller sf is linked (inline root-leaf init or 1-shot lazy_init_leaf_sf) */
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, sf));
+                x_test64_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_NE, gcf_have_sf);
+                x_cmp64_mi32(c, X_RBX, 184, 0);
+                x_jcc(c, X_CC_NE, gcf_slow_sf);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, arg_buf));
+                x_cmp64_mr(c, X_RBX, offsetof(TJitState, argv), X_RAX);
+                x_jcc(c, X_CC_NE, gcf_slow_sf);
+                x_cmp32_mi(c, X_RBX, offsetof(TJitState, new_target) + 8, JS_TAG_UNDEFINED);
+                x_jcc(c, X_CC_NE, gcf_slow_sf);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, b));
+                x_movzx16_rm(c, X_RAX, X_RAX, offsetof(JSFunctionBytecode, var_ref_count));
+                x_test32_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_NE, gcf_slow_sf);
+
+                /* All guards passed: inline root leaf sf init at RBX + sf_off */
+                x_mov_rm(c, X_RAX, X_RDI, offsetof(JSRuntime, current_stack_frame));
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, prev_frame), X_RAX);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, func_obj));
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, cur_func), X_RAX);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, func_obj) + 8);
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, cur_func) + 8, X_RAX);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, arg_buf));
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, arg_buf), X_RAX);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, var_buf));
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, var_buf), X_RAX);
+                x_xor32_rr(c, X_RAX, X_RAX);
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, var_refs), X_RAX);
+                x_mov16_mi(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, var_ref_count), 0);
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, cur_sp), X_RAX);
+                x_mov_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, cur_gc_obj), X_RAX);
+                x_mov8_mi(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, is_constructor), 0);
+                x_mov32_rm(c, X_RAX, X_RBX, offsetof(TJitState, argc));
+                x_mov16_mr(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, arg_count), X_RAX);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, b));
+                x_test8_mi(c, X_RAX, (int32_t)bf_g->fb_strict_off, bf_g->fb_strict_mask);
+                x_jcc(c, X_CC_E, gcf_strict0);
+                x_mov8_mi(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, is_strict_mode), 1);
+                x_jmp(c, gcf_strict_done);
+                tb_bind(c, gcf_strict0);
+                x_mov8_mi(c, X_RBX, sf_off + (int32_t)offsetof(JSStackFrame, is_strict_mode), 0);
+                tb_bind(c, gcf_strict_done);
+                x_lea(c, X_RAX, X_RBX, sf_off);
+                x_mov_mr(c, X_RDI, offsetof(JSRuntime, current_stack_frame), X_RAX);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, sf), X_RAX);
+                x_jmp(c, gcf_have_sf);
+
+                tb_bind(c, gcf_slow_sf);
+                x_sub64_ri(c, X_RSP, 56);
+                x_mov_mr(c, X_RSP, 0, X_RSI);
+                x_mov_mr(c, X_RSP, 8, X_RDX);
+                x_mov_mr(c, X_RSP, 16, X_RCX);
+                x_mov_mr(c, X_RSP, 24, X_R9);
+                x_mov_mr(c, X_RSP, 32, X_R10);
+                x_mov_mr(c, X_RSP, 40, X_R11);
+                x_mov_rr(c, X_RDI, X_RBX);
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_lazy_init_leaf_sf);
+                x_call_c_reg(c, X_RAX);
+                x_mov_rm(c, X_RSI, X_RSP, 0);
+                x_mov_rm(c, X_RDX, X_RSP, 8);
+                x_mov_rm(c, X_RCX, X_RSP, 16);
+                x_mov_rm(c, X_R9, X_RSP, 24);
+                x_mov_rm(c, X_R10, X_RSP, 32);
+                x_mov_rm(c, X_R11, X_RSP, 40);
+                x_add64_ri(c, X_RSP, 56);
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, sf));
+
+                tb_bind(c, gcf_have_sf);
+                x_mov_mr(c, X_RBX, offsetof(TJitState, pc), X_RCX);
+                x_lea(c, X_R8, X_RCX, 1);
+                x_mov_mr(c, X_RAX, offsetof(JSStackFrame, cur_pc), X_R8);
+
+                tjit_emit_materialize_borrowed_asm(c, X_R9);
+                x_sub32_mi(c, X_R12, offsetof(JSContext, interrupt_counter), 1);
+
+                x_sub64_ri(c, X_RSP, frame_sz);
+                x_mov32_mr(c, X_RSP, off_argc, X_RSI);
+                x_mov32_mr(c, X_RSP, off_ism, X_RDX);
+                x_mov_mr(c, X_RSP, off_argv, X_R9);
+                x_mov_mr(c, X_RSP, off_fn, X_R10);
+
+                /* Initialize & link c_sf at [RSP + 0..c_sf_sz-1] */
+                x_mov_rm(c, X_RDI, X_R12, offsetof(JSContext, rt));
+                x_mov_rm(c, X_RAX, X_RDI, offsetof(JSRuntime, current_stack_frame));
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, prev_frame), X_RAX);
+                x_mov_mr(c, X_RSP, off_prev, X_RAX);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, cur_func), X_R10);
+                x_mov_mi32(c, X_RSP, (int32_t)offsetof(JSStackFrame, cur_func) + 8, JS_TAG_OBJECT);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, arg_buf), X_R9);
+                x_xor32_rr(c, X_RAX, X_RAX);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, var_buf), X_RAX);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, var_refs), X_RAX);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, cur_pc), X_RAX);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, cur_sp), X_RAX);
+                x_mov_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, cur_gc_obj), X_RAX);
+                x_mov16_mi(c, X_RSP, (int32_t)offsetof(JSStackFrame, var_ref_count), 0);
+                x_mov16_mr(c, X_RSP, (int32_t)offsetof(JSStackFrame, arg_count), X_RSI);
+                x_mov8_mi(c, X_RSP, (int32_t)offsetof(JSStackFrame, is_strict_mode), 1);
+                x_mov8_mi(c, X_RSP, (int32_t)offsetof(JSStackFrame, is_constructor), 0);
+                x_mov_mr(c, X_RDI, offsetof(JSRuntime, current_stack_frame), X_RSP);
+
+                /* Invoke fn->u.cfunc.c_function.generic(ctx, this_val, argc, argv) directly! */
+                x_mov_rr(c, X_RDI, X_R12);
+                x_mov32_rr(c, X_RCX, X_RSI);
+                x_mov_rr(c, X_R8, X_R9);
+                x_test32_ri(c, X_RDX, 1);
+                x_jcc(c, X_CC_NE, gcf_meth_this);
+                x_xor32_rr(c, X_RSI, X_RSI);
+                x_mov_ri32(c, X_RDX, JS_TAG_UNDEFINED);
+                x_jmp(c, gcf_do_call);
+                tb_bind(c, gcf_meth_this);
+                x_mov_rm(c, X_RSI, X_R9, -32);
+                x_mov_rm(c, X_RDX, X_R9, -24);
+                tb_bind(c, gcf_do_call);
+                x_call_reg(c, X_R11);
+
+                /* Unlink c_sf immediately */
+                x_mov_rm(c, X_RDI, X_R12, offsetof(JSContext, rt));
+                x_mov_rm(c, X_RCX, X_RSP, off_prev);
+                x_mov_mr(c, X_RDI, offsetof(JSRuntime, current_stack_frame), X_RCX);
+
+                x_cmp32_ri(c, X_RDX, JS_TAG_EXCEPTION);
+                x_jcc(c, X_CC_E, gcf_exc);
+
+                x_mov_rm(c, X_R9, X_RSP, off_argv);
+                x_mov_rm(c, X_R10, X_RSP, off_fn);
+                x_mov32_rm(c, X_RSI, X_RSP, off_argc);
+                x_mov32_rm(c, X_RCX, X_RSP, off_ism);
+                x_mov32_rr(c, X_R8, X_RSI);
+                x_or32_rr(c, X_R8, X_RCX);
+                x_jcc(c, X_CC_NE, gcf_gen_commit);
+
+                /* Zero-arg non-method fast commit (sigA(), sigB(), etc.) */
+                x_store_jsval(c, X_R9, -16, X_RAX, X_RDX);
+                x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                x_jcc(c, X_CC_LE, gcf_free_fn0);
+                x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                x_mov_rr(c, X_R13, X_R9);
+                x_add64_ri(c, X_RSP, frame_sz);
+                x_xor32_rr(c, X_RAX, X_RAX);
+                x_ret(c);
+
+                tb_bind(c, gcf_free_fn0);
+                x_mov_rr(c, X_RDI, X_R12);
+                x_mov_rr(c, X_RSI, X_R10);
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_obj);
+                x_call_c_reg(c, X_RAX);
+                x_mov_rm(c, X_R13, X_RSP, off_argv);
+                x_add64_ri(c, X_RSP, frame_sz);
+                x_xor32_rr(c, X_RAX, X_RAX);
+                x_ret(c);
+
+                /* General commit (argc > 0 or is_method): save return JSValue at [RSP + 0..15] */
+                tb_bind(c, gcf_gen_commit);
+                x_store_jsval(c, X_RSP, 0, X_RAX, X_RDX);
+                x_test32_rr(c, X_RSI, X_RSI);
+                x_jcc(c, X_CC_E, gcf_args_done);
+                x_mov_rr(c, X_RDI, X_R9);
+                x_mov32_rr(c, X_RCX, X_RSI);
+                tjit_emit_decref_val_loop(c, gcf_args_cold);
+                x_jmp(c, gcf_args_done);
+
+                tb_bind(c, gcf_args_cold);
+                x_mov_rr(c, X_RSI, X_RDI);
+                x_mov32_rr(c, X_RDX, X_RCX);
+                x_mov_rr(c, X_RDI, X_R12);
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
+                x_call_c_reg(c, X_RAX);
+                x_mov_rm(c, X_R9, X_RSP, off_argv);
+                x_mov_rm(c, X_R10, X_RSP, off_fn);
+
+                tb_bind(c, gcf_args_done);
+                x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                x_jcc(c, X_CC_LE, gcf_fn_rc1);
+                x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                x_jmp(c, gcf_fn_done);
+
+                tb_bind(c, gcf_fn_rc1);
+                x_mov_rr(c, X_RDI, X_R12);
+                x_mov_rr(c, X_RSI, X_R10);
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_obj);
+                x_call_c_reg(c, X_RAX);
+                x_mov_rm(c, X_R9, X_RSP, off_argv);
+
+                tb_bind(c, gcf_fn_done);
+                x_test32_mi(c, X_RSP, off_ism, 1);
+                x_jcc(c, X_CC_E, gcf_store_m0);
+                x_lea(c, X_RDI, X_R9, -32);
+                x_mov_ri32(c, X_RCX, 1);
+                tjit_emit_decref_val_loop(c, gcf_th_cold);
+                x_jmp(c, gcf_th_done);
+
+                tb_bind(c, gcf_th_cold);
+                x_mov_rr(c, X_RSI, X_RDI);
+                x_mov_ri32(c, X_RDX, 1);
+                x_mov_rr(c, X_RDI, X_R12);
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
+                x_call_c_reg(c, X_RAX);
+                x_mov_rm(c, X_R9, X_RSP, off_argv);
+
+                tb_bind(c, gcf_th_done);
+                x_load_jsval(c, X_RAX, X_RDX, X_RSP, 0);
+                x_store_jsval(c, X_R9, -32, X_RAX, X_RDX);
+                x_lea(c, X_R13, X_R9, -16);
+                x_add64_ri(c, X_RSP, frame_sz);
+                x_xor32_rr(c, X_RAX, X_RAX);
+                x_ret(c);
+
+                tb_bind(c, gcf_store_m0);
+                x_load_jsval(c, X_RAX, X_RDX, X_RSP, 0);
+                x_store_jsval(c, X_R9, -16, X_RAX, X_RDX);
+                x_mov_rr(c, X_R13, X_R9);
+                x_add64_ri(c, X_RSP, frame_sz);
+                x_xor32_rr(c, X_RAX, X_RAX);
+                x_ret(c);
+
+                tb_bind(c, gcf_exc);
+                x_mov_rr(c, X_RDI, X_R12);
+                x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_capture_backtrace_if_needed);
+                x_call_c_reg(c, X_RAX);
+                x_add64_ri(c, X_RSP, frame_sz);
+                x_mov_ri32(c, X_RAX, 1);
+                x_ret(c);
+            }
+#endif
             tb_bind(c, cf_h_reentrant_c);
             x_arch_entry(c);
             tjit_emit_materialize_borrowed_asm(c, X_R9);
@@ -3350,6 +3635,9 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
         jrt->dcs_t2_cd_tramp = rx + buf.labels[dcs_t2_cd_tramp_lbl];
         jrt->dcs_bmat_tramp = rx + buf.labels[dcs_bchk_lbl];
         jrt->dcs_cfunc_fast_entry = rx + buf.labels[cf_is_cfunc];
+#ifndef _WIN32
+        jrt->dcs_cf_generic_c = rx + buf.labels[cf_h_generic_c];
+#endif
         tjit_populate_dcs_cfunc_tab(
             jrt, rx + buf.labels[cf_h_direct_c], rx + buf.labels[cf_h_reentrant_c],
             rx + buf.labels[cf_h_pop], rx + buf.labels[cf_h_push], rx + buf.labels[cf_h_imul],
@@ -3933,7 +4221,17 @@ static __maybe_unused uint8_t *tjit_ensure_dyn_call_stub(TJitRuntime *jrt)
         x_pop(c, X_RCX);
         x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.cproto));
         x_cmp32_ri(c, X_RAX, JS_CFUNC_generic);
-        x_jcc(c, X_CC_E, cf_gen);
+#ifndef _WIN32
+        if (jrt->dcs_cf_generic_c) {
+            int32_t cf_not_gen_ds = tb_new_label(c);
+            x_jcc(c, X_CC_NE, cf_not_gen_ds);
+            x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)jrt->dcs_cf_generic_c);
+            x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
+            x_jmp(c, cf_store);
+            tb_bind(c, cf_not_gen_ds);
+        } else
+#endif
+            x_jcc(c, X_CC_E, cf_gen);
         x_cmp32_ri(c, X_RAX, JS_CFUNC_generic_magic);
         x_jcc(c, X_CC_E, cf_gen);
         x_cmp32_ri(c, X_RAX, JS_CFUNC_f_f);

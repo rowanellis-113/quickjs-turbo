@@ -278,9 +278,15 @@ static int tc_emit_x64_tier2_call_dispatch(TJitCompileCtx *cu, uint32_t pos, uin
             x_jcc(c, X_CC_NE, next_cf);
             if (ways[w].is_cfunc == 2) {
                 int32_t gen_ok = tb_new_label(c);
+                int32_t gen_fast = -1;
                 x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.cproto));
                 x_cmp32_ri(c, X_RAX, JS_CFUNC_generic);
-                x_jcc(c, X_CC_E, gen_ok);
+                if (jrt->dcs_cf_generic_c) {
+                    gen_fast = tb_new_label(c);
+                    x_jcc(c, X_CC_E, gen_fast);
+                } else {
+                    x_jcc(c, X_CC_E, gen_ok);
+                }
                 x_cmp32_ri(c, X_RAX, JS_CFUNC_generic_magic);
                 x_jcc(c, X_CC_E, gen_ok);
                 x_cmp32_ri(c, X_RAX, JS_CFUNC_f_f);
@@ -302,6 +308,21 @@ static int tc_emit_x64_tier2_call_dispatch(TJitCompileCtx *cu, uint32_t pos, uin
                 x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
                 x_call_stub(c, jrt, jrt->dcs_cf_reentrant_c);
                 x_jmp(c, call_ok);
+                if (gen_fast >= 0) {
+                    tb_bind(c, gen_fast);
+                    if (argc == 0u)
+                        x_xor32_rr(c, X_RSI, X_RSI);
+                    else
+                        x_mov_ri32(c, X_RSI, (int32_t)argc);
+                    if (call_mode == 0)
+                        x_xor32_rr(c, X_RDX, X_RDX);
+                    else
+                        x_mov_ri32(c, X_RDX, call_mode);
+                    x_mov_ri64(c, X_RCX, (uint64_t)(uintptr_t)(bc + pos));
+                    x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
+                    x_call_stub(c, jrt, jrt->dcs_cf_generic_c);
+                    x_jmp(c, call_ok);
+                }
             } else {
                 const TJitCFuncDispSlot *cslot = ways[w].cslot;
                 if (cslot->target == jrt->dcs_cf_direct_c && cslot->c_handler != NULL) {
@@ -4609,9 +4630,17 @@ static inline void tc_emit_ic_call_and_misc_opcode(TJitCompileCtx *cu, uint32_t 
         break;
     }
     case OP_for_in_next: {
+        tc_flush_tos(&cu->tc);
         int32_t cont = tb_new_label(c);
         int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_FOR_IN_NEXT, pos, cont, -1, 0, 0);
-        x_jmp(c, slow);
+        uint8_t *fi_st = jrt ? tjit_ensure_for_in_next_stub(jrt) : NULL;
+        if (fi_st) {
+            x_call_stub(c, jrt, fi_st);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, slow);
+        } else {
+            x_jmp(c, slow);
+        }
         tb_bind(c, cont);
         break;
     }

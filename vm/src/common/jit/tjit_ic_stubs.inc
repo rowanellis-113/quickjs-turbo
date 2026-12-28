@@ -1129,6 +1129,65 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
                 }
             }
         }
+        if (t1 == JS_TAG_STRING && t2 == JS_TAG_STRING) {
+            JSString *a = JS_VALUE_GET_STRING(op1);
+            JSString *b = JS_VALUE_GET_STRING(op2);
+            if (unlikely(a->len == 0)) {
+                tjit_dec_or_free_val(ctx, op1);
+                sp[-2] = op2;
+                st->sp = sp - 1;
+                return 0;
+            }
+            if (unlikely(b->len == 0)) {
+                tjit_dec_or_free_val(ctx, op2);
+                sp[-2] = op1;
+                st->sp = sp - 1;
+                return 0;
+            }
+            if (likely(!a->is_wide_char && !b->is_wide_char && a->len <= JS_STRING_ROPE_SHORT_LEN &&
+                       b->len <= JS_STRING_ROPE_SHORT_LEN)) {
+                size_t nlen = (size_t)a->len + (size_t)b->len;
+                if (JS_REF_COUNT(a) == 1 && !a->atom_type && a->kind == JS_STRING_KIND_NORMAL &&
+                    js_malloc_usable_size(ctx, a) >= sizeof(JSString) + nlen + 1u) {
+                    if (unlikely(a->hash))
+                        a->hash = 0;
+                    memcpy(str8(a) + a->len, str8(b), b->len);
+                    a->len = (uint32_t)nlen;
+                    str8(a)[nlen] = '\0';
+                    tjit_dec_or_free_val(ctx, op2);
+                    sp[-2] = op1;
+                    st->sp = sp - 1;
+                    return 0;
+                }
+                size_t alloc_len = nlen;
+                if (nlen < 40u && st->b && st->pc >= bc_start && st->pc + 3 < bc_end &&
+                    *st->pc == OP_add) {
+                    const uint8_t *nbc = st->pc + 1;
+                    if ((nbc[0] == OP_push_const8 && nbc + 2 < bc_end && nbc[2] == OP_add) ||
+                        (nbc[0] == OP_push_const && nbc + 5 < bc_end && nbc[5] == OP_add))
+                        alloc_len = 40u;
+                }
+                JSString *out = js_alloc_string(ctx, (int)alloc_len, 0);
+                if (unlikely(!out)) {
+                    JS_FreeValue(ctx, op1);
+                    JS_FreeValue(ctx, op2);
+                    st->sp = sp - 2;
+                    tjit_ensure_leaf_sf_pc(st, 1);
+                    tjit_capture_backtrace_if_needed(ctx);
+                    return 1;
+                }
+                uint8_t *dst = str8(out);
+                memcpy(dst, str8(a), a->len);
+                memcpy(dst + a->len, str8(b), b->len);
+                dst[nlen] = '\0';
+                out->len = (uint32_t)nlen;
+                tjit_dec_or_free_val(ctx, op1);
+                tjit_dec_or_free_val(ctx, op2);
+                sp[-2] = JS_MKPTR(JS_TAG_STRING, out);
+                st->sp = sp - 1;
+                return 0;
+            }
+        }
         JSValue res = JS_ConcatString(ctx, op1, op2);
         if (unlikely(JS_IsException(res))) {
             st->sp = sp - 2;
@@ -1139,20 +1198,117 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
         st->sp = sp - 1;
         return 0;
     }
-    if ((t2 == JS_TAG_STRING && JS_VALUE_GET_STRING(op2)->len == 0 &&
-         (t1 == JS_TAG_INT || JS_TAG_IS_FLOAT64(t1))) ||
-        (t1 == JS_TAG_STRING && JS_VALUE_GET_STRING(op1)->len == 0 &&
-         (t2 == JS_TAG_INT || JS_TAG_IS_FLOAT64(t2)))) {
+    if (t1 == JS_TAG_STRING && t2 == JS_TAG_INT) {
+        JSString *a = JS_VALUE_GET_STRING(op1);
+        if (unlikely(a->len == 0)) {
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+            JSValue res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(op2));
+#else
+            char ibuf[16];
+            int ilen = (int)i32toa(ibuf, JS_VALUE_GET_INT(op2));
+            JSValue res = js_new_string8_len(ctx, ibuf, ilen);
+#endif
+            tjit_dec_or_free_val(ctx, op1);
+            if (unlikely(JS_IsException(res))) {
+                st->sp = sp - 2;
+                tjit_ensure_leaf_sf_pc(st, 1);
+                return 1;
+            }
+            sp[-2] = res;
+            st->sp = sp - 1;
+            return 0;
+        }
+        if (likely(!a->is_wide_char && a->len <= JS_STRING_ROPE_SHORT2_LEN)) {
+            char ibuf[16];
+            size_t ilen = i32toa(ibuf, JS_VALUE_GET_INT(op2));
+            size_t nlen = (size_t)a->len + ilen;
+            if (JS_REF_COUNT(a) == 1 && !a->atom_type && a->kind == JS_STRING_KIND_NORMAL &&
+                js_malloc_usable_size(ctx, a) >= sizeof(JSString) + nlen + 1u) {
+                if (unlikely(a->hash))
+                    a->hash = 0;
+                memcpy(str8(a) + a->len, ibuf, ilen);
+                a->len = (uint32_t)nlen;
+                str8(a)[nlen] = '\0';
+                sp[-2] = op1;
+                st->sp = sp - 1;
+                return 0;
+            }
+            const uint8_t *bc_start_i = st->b ? st->b->byte_code_buf : NULL;
+            const uint8_t *bc_end_i = st->b ? (bc_start_i + st->b->byte_code_len) : NULL;
+            size_t alloc_len = nlen;
+            if (nlen < 40u && st->b && st->pc >= bc_start_i && st->pc + 3 < bc_end_i &&
+                *st->pc == OP_add) {
+                const uint8_t *nbc = st->pc + 1;
+                if ((nbc[0] == OP_push_const8 && nbc + 2 < bc_end_i && nbc[2] == OP_add) ||
+                    (nbc[0] == OP_push_const && nbc + 5 < bc_end_i && nbc[5] == OP_add))
+                    alloc_len = 40u;
+            }
+            JSString *out = js_alloc_string(ctx, (int)alloc_len, 0);
+            if (unlikely(!out)) {
+                JS_FreeValue(ctx, op1);
+                st->sp = sp - 2;
+                tjit_ensure_leaf_sf_pc(st, 1);
+                tjit_capture_backtrace_if_needed(ctx);
+                return 1;
+            }
+            uint8_t *dst = str8(out);
+            memcpy(dst, str8(a), a->len);
+            memcpy(dst + a->len, ibuf, ilen);
+            dst[nlen] = '\0';
+            out->len = (uint32_t)nlen;
+            tjit_dec_or_free_val(ctx, op1);
+            sp[-2] = JS_MKPTR(JS_TAG_STRING, out);
+            st->sp = sp - 1;
+            return 0;
+        }
+    }
+    if (t1 == JS_TAG_INT && t2 == JS_TAG_STRING) {
+        JSString *b = JS_VALUE_GET_STRING(op2);
+        if (unlikely(b->len == 0)) {
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+            JSValue res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(op1));
+#else
+            char ibuf[16];
+            int ilen = (int)i32toa(ibuf, JS_VALUE_GET_INT(op1));
+            JSValue res = js_new_string8_len(ctx, ibuf, ilen);
+#endif
+            tjit_dec_or_free_val(ctx, op2);
+            if (unlikely(JS_IsException(res))) {
+                st->sp = sp - 2;
+                tjit_ensure_leaf_sf_pc(st, 1);
+                return 1;
+            }
+            sp[-2] = res;
+            st->sp = sp - 1;
+            return 0;
+        }
+        if (likely(!b->is_wide_char && b->len <= JS_STRING_ROPE_SHORT_LEN)) {
+            char ibuf[16];
+            size_t ilen = i32toa(ibuf, JS_VALUE_GET_INT(op1));
+            size_t nlen = ilen + (size_t)b->len;
+            JSString *out = js_alloc_string(ctx, (int)nlen, 0);
+            if (unlikely(!out)) {
+                JS_FreeValue(ctx, op2);
+                st->sp = sp - 2;
+                tjit_ensure_leaf_sf_pc(st, 1);
+                tjit_capture_backtrace_if_needed(ctx);
+                return 1;
+            }
+            uint8_t *dst = str8(out);
+            memcpy(dst, ibuf, ilen);
+            memcpy(dst + ilen, str8(b), b->len);
+            dst[nlen] = '\0';
+            tjit_dec_or_free_val(ctx, op2);
+            sp[-2] = JS_MKPTR(JS_TAG_STRING, out);
+            st->sp = sp - 1;
+            return 0;
+        }
+    }
+    if ((t2 == JS_TAG_STRING && JS_VALUE_GET_STRING(op2)->len == 0 && JS_TAG_IS_FLOAT64(t1)) ||
+        (t1 == JS_TAG_STRING && JS_VALUE_GET_STRING(op1)->len == 0 && JS_TAG_IS_FLOAT64(t2))) {
         JSValue num = (t2 == JS_TAG_STRING) ? op1 : op2;
         JSValue estr = (t2 == JS_TAG_STRING) ? op2 : op1;
-        int nt = JS_VALUE_GET_TAG(num);
-        JSValue res;
-#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
-        if (nt == JS_TAG_INT)
-            res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(num));
-        else
-#endif
-            res = js_number_toString(ctx, num, 0, NULL, 1);
+        JSValue res = js_number_toString(ctx, num, 0, NULL, 1);
         tjit_dec_or_free_val(ctx, estr);
         if (unlikely(JS_IsException(res))) {
             st->sp = sp - 2;
@@ -2090,6 +2246,58 @@ static __maybe_unused int tjit_slow_add_loc(TJitState *st, int idx)
             ns->len = nlen;
             JS_FreeValue(ctx, lhs);
             JS_FreeValue(ctx, rhs);
+            st->var_buf[idx] = JS_MKPTR(JS_TAG_STRING, ns);
+            st->sp = sp - 1;
+            return 0;
+        }
+    }
+    if (lt == JS_TAG_STRING && rt == JS_TAG_INT) {
+        JSString *p1 = JS_VALUE_GET_STRING(lhs);
+        if (unlikely(p1->len == 0)) {
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+            JSValue res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(rhs));
+#else
+            char ibuf[16];
+            int ilen = (int)i32toa(ibuf, JS_VALUE_GET_INT(rhs));
+            JSValue res = js_new_string8_len(ctx, ibuf, ilen);
+#endif
+            st->sp = sp - 1;
+            if (unlikely(JS_IsException(res))) {
+                tjit_ensure_leaf_sf_pc(st, 2);
+                return 1;
+            }
+            JS_FreeValue(ctx, lhs);
+            st->var_buf[idx] = res;
+            return 0;
+        }
+        if (likely(!p1->is_wide_char && p1->len <= 262144u - 16u)) {
+            char ibuf[16];
+            uint32_t ilen = (uint32_t)i32toa(ibuf, JS_VALUE_GET_INT(rhs));
+            uint32_t nlen = p1->len + ilen;
+            size_t req_sz = sizeof(JSString) + (size_t)nlen + 1u;
+            if (JS_REF_COUNT(p1) == 1 && !p1->atom_type && p1->kind == JS_STRING_KIND_NORMAL &&
+                js_malloc_usable_size(ctx, p1) >= req_sz) {
+                if (unlikely(p1->hash))
+                    p1->hash = 0;
+                memcpy(str8(p1) + p1->len, ibuf, ilen);
+                str8(p1)[nlen] = '\0';
+                p1->len = nlen;
+                st->sp = sp - 1;
+                return 0;
+            }
+            uint32_t cap = (nlen < 32u) ? 64u : ((nlen <= 131072u) ? (nlen * 2u) : 262144u);
+            JSString *ns = js_alloc_string(ctx, (int)cap, 0);
+            if (unlikely(!ns)) {
+                st->sp = sp - 1;
+                tjit_ensure_leaf_sf_pc(st, 2);
+                tjit_capture_backtrace_if_needed(ctx);
+                return 1;
+            }
+            memcpy(str8(ns), str8(p1), p1->len);
+            memcpy(str8(ns) + p1->len, ibuf, ilen);
+            str8(ns)[nlen] = '\0';
+            ns->len = nlen;
+            JS_FreeValue(ctx, lhs);
             st->var_buf[idx] = JS_MKPTR(JS_TAG_STRING, ns);
             st->sp = sp - 1;
             return 0;
@@ -5109,6 +5317,72 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     x_jmp(c, interned_verified_lbl);
 
     tb_bind(c, exotic_str_lbl);
+    {
+        /* Pure-ASM canonical 1-2 digit ASCII string index fast path for dense fast_array (`r[i]` in array for..in) */
+        int32_t not_fast_arr = tb_new_label(c), arr_idx_ok = tb_new_label(c);
+        size_t fa_o = tjit_bf_layout()->obj_fast_arr_off;
+        uint8_t fa_m = tjit_bf_layout()->obj_fast_arr_mask;
+        JSString d_km_a, d_kn_a;
+        memset(&d_km_a, 0, sizeof(d_km_a));
+        d_km_a.kind = 3;
+        memset(&d_kn_a, 0, sizeof(d_kn_a));
+        d_kn_a.kind = JS_STRING_KIND_NORMAL;
+        uint32_t km_ma = 0, kn_va = 0;
+        memcpy(&km_ma, (const uint8_t *)&d_km_a + 4, 4);
+        memcpy(&kn_va, (const uint8_t *)&d_kn_a + 4, 4);
+
+        x_movzx16_rm(c, X_RAX, X_R8, offsetof(JSObject, class_id));
+        x_cmp32_ri(c, X_RAX, JS_CLASS_ARRAY);
+        x_jcc(c, X_CC_NE, not_fast_arr);
+        x_test8_mi(c, X_R8, (int32_t)fa_o, fa_m);
+        x_jcc(c, X_CC_E, not_fast_arr);
+        x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+        x_jcc(c, X_CC_LE, not_fast_arr);
+        x_cmp32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+        x_jcc(c, X_CC_LE, not_fast_arr);
+        x_mov32_rm(c, X_RAX, X_RSI, 0);
+        x_lea(c, X_RCX, X_RAX, -1);
+        x_cmp32_ri(c, X_RCX, 1);
+        x_jcc(c, X_CC_A, not_fast_arr);
+        x_mov32_rm(c, X_RAX, X_RSI, 4);
+        x_and32_ri(c, X_RAX, (int32_t)km_ma);
+        x_cmp32_ri(c, X_RAX, (int32_t)kn_va);
+        x_jcc(c, X_CC_NE, not_fast_arr);
+        x_movzx8_rm(c, X_RDX, X_RSI, (int32_t)sizeof(JSString));
+        x_sub32_ri(c, X_RDX, '0');
+        x_cmp32_ri(c, X_RDX, 9);
+        x_jcc(c, X_CC_A, not_fast_arr);
+        x_test32_rr(c, X_RCX, X_RCX);
+        x_jcc(c, X_CC_E, arr_idx_ok);
+        x_test32_rr(c, X_RDX, X_RDX);
+        x_jcc(c, X_CC_E, not_fast_arr);
+        x_movzx8_rm(c, X_RAX, X_RSI, (int32_t)sizeof(JSString) + 1);
+        x_sub32_ri(c, X_RAX, '0');
+        x_cmp32_ri(c, X_RAX, 9);
+        x_jcc(c, X_CC_A, not_fast_arr);
+        x_mov32_rr(c, X_R9, X_RDX);
+        x_shl32_ri(c, X_RDX, 3);
+        x_add32_rr(c, X_RDX, X_R9);
+        x_add32_rr(c, X_RDX, X_R9);
+        x_add32_rr(c, X_RDX, X_RAX);
+
+        tb_bind(c, arr_idx_ok);
+        x_cmp32_rm(c, X_RDX, X_R8, offsetof(JSObject, u.array.count));
+        x_jcc(c, X_CC_AE, not_fast_arr);
+        x_shl64_ri(c, X_RDX, 4);
+        x_mov_rm(c, X_RCX, X_R8, offsetof(JSObject, u.array.u.values));
+        x_add64_rr(c, X_RCX, X_RDX);
+        x_load_jsval(c, X_RAX, X_RDX, X_RCX, 0);
+        x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
+        x_sub32_mi(c, X_RSI, TJIT_RC_OFF, 1);
+        x_sub32_mi(c, X_R8, TJIT_RC_OFF, 1);
+        x_store_jsval(c, X_R13, -32, X_RAX, X_RDX);
+        x_sub64_ri(c, X_R13, 16);
+        x_xor32_rr(c, X_RAX, X_RAX);
+        x_ret(c);
+
+        tb_bind(c, not_fast_arr);
+    }
     x_cmp32_mi(c, X_RSI, TJIT_RC_OFF, 1);
     x_jcc(c, X_CC_LE, c_at0_lbl);
     x_mov32_rm(c, X_RAX, X_RSI, 4);
@@ -8890,6 +9164,115 @@ static __maybe_unused uint8_t *tjit_ensure_in_fast_stub(TJitRuntime *jrt)
     uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, "in_fast_stub");
     tb_free(&buf);
     jrt->in_fast_stub = rx;
+    return rx;
+#else
+    (void)jrt;
+    return NULL;
+#endif
+}
+
+static __maybe_unused uint8_t *tjit_ensure_for_in_next_stub(TJitRuntime *jrt)
+{
+/* A64_GUARD_SINGLE_STUB */
+#if defined(__x86_64__) && defined(QJS_INT_TO_STRING_FAST_AVAILABLE) && !defined(FORCE_GC_AT_MALLOC)
+    if (!jrt)
+        return NULL;
+    if (jrt->for_in_next_stub)
+        return jrt->for_in_next_stub;
+
+    TJitBuf buf;
+    tb_init(&buf);
+    TJitBuf *c = &buf;
+    int32_t miss_lbl = tb_new_label(c);
+    int32_t done_lbl = tb_new_label(c);
+    int32_t ge10_lbl = tb_new_label(c);
+    int32_t have_key_lbl = tb_new_label(c);
+    size_t fa_o = tjit_bf_layout()->obj_fast_arr_off;
+    uint8_t fa_m = tjit_bf_layout()->obj_fast_arr_mask;
+
+    x_arch_entry(c);
+    /* Inputs: R12 = ctx, R13 = sp ([R13-16] = enum_obj) */
+    x_cmp32_mi(c, X_R13, -8, JS_TAG_OBJECT);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_mov_rm(c, X_R8, X_R13, -16);
+    x_movzx16_rm(c, X_RAX, X_R8, offsetof(JSObject, class_id));
+    x_cmp32_ri(c, X_RAX, JS_CLASS_FOR_IN_ITERATOR);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_mov_rm(c, X_R9, X_R8, offsetof(JSObject, u.for_in_iterator));
+    x_cmp8_mi(c, X_R9, (int32_t)offsetof(JSForInIterator, is_array), 0);
+    x_jcc(c, X_CC_E, miss_lbl);
+    x_mov32_rm(c, X_RCX, X_R9, (int32_t)offsetof(JSForInIterator, idx));
+    x_cmp32_rm(c, X_RCX, X_R9, (int32_t)offsetof(JSForInIterator, array_length));
+    x_jcc(c, X_CC_AE, done_lbl);
+    x_cmp32_ri(c, X_RCX, 100);
+    x_jcc(c, X_CC_AE, miss_lbl);
+    x_cmp32_mi(c, X_R9, (int32_t)offsetof(JSForInIterator, obj) + 8, JS_TAG_OBJECT);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_mov_rm(c, X_R10, X_R9, (int32_t)offsetof(JSForInIterator, obj));
+    x_movzx16_rm(c, X_RAX, X_R10, offsetof(JSObject, class_id));
+    x_cmp32_ri(c, X_RAX, JS_CLASS_ARRAY);
+    x_jcc(c, X_CC_NE, miss_lbl);
+    x_test8_mi(c, X_R10, (int32_t)fa_o, fa_m);
+    x_jcc(c, X_CC_E, miss_lbl);
+    x_cmp32_rm(c, X_RCX, X_R10, offsetof(JSObject, u.array.count));
+    x_jcc(c, X_CC_AE, miss_lbl);
+
+    if (jrt->owner_rt)
+        x_mov_ri64(c, X_RDI, (uint64_t)(uintptr_t)jrt->owner_rt);
+    else
+        x_mov_rm(c, X_RDI, X_R12, offsetof(JSContext, rt));
+    x_mov_rm(c, X_RDI, X_RDI, offsetof(JSRuntime, fast_pools));
+    x_test64_rr(c, X_RDI, X_RDI);
+    x_jcc(c, X_CC_E, miss_lbl);
+
+    x_mov32_rr(c, X_R11, X_RCX);
+    x_cmp32_ri(c, X_RCX, 10);
+    x_jcc(c, X_CC_AE, ge10_lbl);
+    x_mov_rm_idx(
+        c, X_RAX, X_RDI, X_RCX, 3,
+        (int32_t)(offsetof(QJSFastValuePools, ascii_chars) + 48 * (int)sizeof(JSString *)));
+    x_jmp(c, have_key_lbl);
+
+    tb_bind(c, ge10_lbl);
+    x_sub32_ri(c, X_RCX, 10);
+    x_mov_rm_idx(c, X_RAX, X_RDI, X_RCX, 3,
+                 (int32_t)offsetof(QJSFastValuePools, small_int_strings));
+
+    tb_bind(c, have_key_lbl);
+    x_test64_rr(c, X_RAX, X_RAX);
+    x_jcc(c, X_CC_E, miss_lbl);
+    x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
+    x_add32_ri(c, X_R11, 1);
+    x_mov32_mr(c, X_R9, (int32_t)offsetof(JSForInIterator, idx), X_R11);
+    x_mov_mr(c, X_R13, 0, X_RAX);
+    x_mov_mi32(c, X_R13, 8, JS_TAG_STRING);
+    x_xor32_rr(c, X_RAX, X_RAX);
+    x_mov_mr(c, X_R13, 16, X_RAX);
+    x_mov_mi32(c, X_R13, 24, JS_TAG_BOOL);
+    x_add64_ri(c, X_R13, 32);
+    x_ret(c);
+
+    tb_bind(c, done_lbl);
+    x_xor32_rr(c, X_RAX, X_RAX);
+    x_mov_mr(c, X_R13, 0, X_RAX);
+    x_mov_mi32(c, X_R13, 8, JS_TAG_UNDEFINED);
+    x_mov_ri32(c, X_RDX, 1);
+    x_mov_mr(c, X_R13, 16, X_RDX);
+    x_mov_mi32(c, X_R13, 24, JS_TAG_BOOL);
+    x_add64_ri(c, X_R13, 32);
+    x_ret(c);
+
+    tb_bind(c, miss_lbl);
+    x_mov_ri32(c, X_RAX, 1);
+    x_ret(c);
+
+    if (!tb_link(c) || c->oom) {
+        tb_free(&buf);
+        return NULL;
+    }
+    uint8_t *rx = tjit_arena_publish_stub(jrt, &buf, "for_in_next_stub");
+    tb_free(&buf);
+    jrt->for_in_next_stub = rx;
     return rx;
 #else
     (void)jrt;

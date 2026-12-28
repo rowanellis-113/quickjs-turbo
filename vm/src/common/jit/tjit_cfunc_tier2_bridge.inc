@@ -1738,7 +1738,7 @@ static inline int tjit_fast_cf_string_concat_pad(JSContext *ctx, TJitState *st, 
 
     JSCFunction *gf = fn->u.cfunc.c_function.generic;
     if (gf == js_string_concat) {
-        if (JS_VALUE_GET_TAG(tval) == JS_TAG_STRING && argc <= 8) {
+        if (JS_VALUE_GET_TAG(tval) == JS_TAG_STRING && argc <= 512) {
             JSString *p0 = JS_VALUE_GET_STRING(tval);
             if (!p0->is_wide_char) {
                 uint64_t total = p0->len;
@@ -1759,13 +1759,17 @@ static inline int tjit_fast_cf_string_concat_pad(JSContext *ctx, TJitState *st, 
                     if (unlikely(!dst))
                         return 1;
                     uint8_t *out = str8(dst);
-                    if (p0->len > 0) {
+                    if (p0->len == 1) {
+                        *out++ = str8(p0)[0];
+                    } else if (p0->len > 0) {
                         memcpy(out, str8(p0), p0->len);
                         out += p0->len;
                     }
                     for (int i = 0; i < argc; i++) {
                         JSString *pi = JS_VALUE_GET_STRING(call_argv[i]);
-                        if (pi->len > 0) {
+                        if (pi->len == 1) {
+                            *out++ = str8(pi)[0];
+                        } else if (pi->len > 0) {
                             memcpy(out, str8(pi), pi->len);
                             out += pi->len;
                         }

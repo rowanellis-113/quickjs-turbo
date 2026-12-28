@@ -395,7 +395,9 @@ static inline void tjit_bind_code(JSFunctionBytecode *b, TJitCode *jc)
     b->tjit_code = jc;
     if (b->func_kind == JS_FUNC_NORMAL && !jc->disabled && (jc->flags & TJIT_FLAG_FAST_CALL) &&
         !((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP)) &&
-        !(!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)) {
+        !(!(jc->flags & TJIT_FLAG_HAS_LOOP) &&
+          (jc->bytecode_len <= 4u || (!(jc->flags & TJIT_FLAG_HAS_FCLOSURE) && b->var_count == 0 &&
+                                      jc->bytecode_len <= 6u)))) {
         TJIT_BC_FRAME_KIND(b) = 0x80u;
     } else if (TJIT_BC_FRAME_KIND(b) == 0x80u) {
         TJIT_BC_FRAME_KIND(b) = jc->orig_frame_kind;

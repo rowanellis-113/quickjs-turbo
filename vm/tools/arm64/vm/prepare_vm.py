@@ -1523,7 +1523,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind==JS_FUNC_NORMAL &&\n"
             "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf!=NULL &&\n"
             "        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)==128 ||\n"
-            "         (unlikely(ctx->rt->tjit_rt!=NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
+            "         (unlikely(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_code==NULL) &&\n"
+            "          JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_hotness!=UINT32_MAX &&\n"
+            "          ctx->rt->tjit_rt!=NULL && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
             "        JSValue _tjr;\n"
             "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,new_target,argc,argv,flags,&_tjr)))\n"
             "            return _tjr;\n"
@@ -1534,9 +1536,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
         assert text.count(ci_disp) == 1
         text = text.replace(
             ci_disp,
-            "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
+            "    {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+            "        if (unlikely(!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && ctx->rt->tjit_rt!=NULL && tjit_is_enabled_rt(ctx->rt))) {\n"
             "            _hb->tjit_hotness++;\n"
             "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
             "                _hb->realm->interrupt_counter = 1531;\n"
@@ -1556,7 +1558,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             + "    if (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind==JS_FUNC_NORMAL &&\n"
             + "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf!=NULL &&\n"
             + "        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)==128 ||\n"
-            + "         (unlikely(ctx->rt->tjit_rt!=NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
+            + "         (unlikely(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_code==NULL) &&\n"
+            + "          JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_hotness!=UINT32_MAX &&\n"
+            + "          ctx->rt->tjit_rt!=NULL && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
             + "        JSValue _tjr;\n"
             + "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV,&_tjr)))\n"
             + "            return _tjr;\n"
@@ -1567,9 +1571,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
         assert text.count(jc_old) == 1
         text = text.replace(
             jc_old,
-            "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
+            "    {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (_hb->func_kind==JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+            "        if (unlikely(!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && _hb->func_kind==JS_FUNC_NORMAL && ctx->rt->tjit_rt!=NULL && tjit_is_enabled_rt(ctx->rt))) {\n"
             "            _hb->tjit_hotness++;\n"
             "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
             "                _hb->realm->interrupt_counter = 1531;\n"

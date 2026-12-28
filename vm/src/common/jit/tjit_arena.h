@@ -667,6 +667,7 @@ typedef struct TJitRuntime {
     uint64_t sp_epoch;
     uint8_t *dcs_cf_direct_c;
     uint8_t *dcs_cf_reentrant_c;
+    uint8_t *dcs_cf_generic_c;
     uint8_t *dcs_cfunc_fast_entry;
     void *dyn_call_pool;
     uint32_t dyn_call_pool_next;
@@ -687,6 +688,7 @@ typedef struct TJitRuntime {
     uint8_t *bric_get_stub;
     uint8_t *str_key_put_stub;
     uint8_t *in_fast_stub;
+    uint8_t *for_in_next_stub;
     uint8_t *a64_str_key_get_stub;
     uint8_t *a64_put_el_tail_stub;
     void *ta_proto_ctx;
