@@ -9776,6 +9776,213 @@ static int test_u88_mega_1hop_proto_invalidation(void)
     return 0;
 }
 
+/* U89: Comprehensive parity & edge-case tests for general-purpose TJIT optimizations:
+ *  - string_build1 (OP_add_loc) & string_build2 (OP_put_arg) in-place + alias/UTF-16/reentrancy
+ *  - PIN_I32 integral Float64 preload with -0.0 / NaN / Infinity / >INT32_MAX guards
+ *  - float_arith 2-pass F64 inference & pre-loop copy propagation
+ *  - OP_get_loc0_loc1 LICM-3 prop_write & array grow/read/write/append/sparse-deopt
+ *  - BigInt 64/128/256-bit fused mul-add & in-place alias/overflow/underflow/sign edges
+ *  - Array.length shrink/grow (dense refcounted, self-cycle, sparse tombstones, non-writable, RangeError)
+ *  - OP_SPECIAL_OBJECT_NULL_PROTO, OP_for_in_next (dense/sparse/proto), num+'' & Number.prototype.to* */
+static int test_u89_tjit_hotloop_opt_parity(void)
+{
+    static const char *src =
+        "(function(){\n"
+        "  var out = [];\n"
+        "  // 1. OP_add_loc & OP_put_arg string append + alias safety + UTF-16 + valueOf reentrancy\n"
+        "  function sb1(n) {\n"
+        "    var r = '', s = '';\n"
+        "    for (var i = 0; i < n; i++) {\n"
+        "      if (i === 5) s = r;\n"
+        "      r += 'x';\n"
+        "    }\n"
+        "    return r.length + ':' + s.length + ':' + s;\n"
+        "  }\n"
+        "  function sb2(n, r) {\n"
+        "    r = '';\n"
+        "    var snap = '';\n"
+        "    for (var i = 0; i < n; i++) {\n"
+        "      if (i === 4) snap = r;\n"
+        "      r += 'y';\n"
+        "    }\n"
+        "    return r.length + ':' + snap.length + ':' + snap;\n"
+        "  }\n"
+        "  function sb_wide_reent() {\n"
+        "    var w = '\\u03b1';\n"
+        "    for (var i = 0; i < 40; i++) w += '\\u03b2';\n"
+        "    var t = 'a';\n"
+        "    t += { toString: function() { return t + '!'; } };\n"
+        "    return w.length + ':' + w.charCodeAt(0) + ':' + w.charCodeAt(40) + ':' + t;\n"
+        "  }\n"
+        "  for (var k = 0; k < 40; k++) { sb1(30); sb2(30); sb_wide_reent(); }\n"
+        "  out.push(sb1(50), sb2(50), sb_wide_reent());\n"
+        "\n"
+        "  // 2. Integral Float64 PIN_I32 + -0.0 / NaN / Infinity / fractional / overflow guards\n"
+        "  function f64_lim(n, z) {\n"
+        "    var s = 0;\n"
+        "    for (var i = 0; i < n; i++) s += 1;\n"
+        "    var negz = (1 / z) === -Infinity;\n"
+        "    return s + ':' + negz;\n"
+        "  }\n"
+        "  for (var k = 0; k < 40; k++) f64_lim(10 * 2.5, 0);\n"
+        "  out.push(f64_lim(10 * 2.5, 0), f64_lim(10 * 2.5, -0.0), f64_lim(3.5, 0), f64_lim(NaN, 0));\n"
+        "  function neg_zero_loop(x, n) {\n"
+        "    var r = x;\n"
+        "    for (var i = 0; i < n; i++) { if (i === 999999) r = 1; }\n"
+        "    return (1 / r) === -Infinity;\n"
+        "  }\n"
+        "  for (var k = 0; k < 40; k++) neg_zero_loop(0, 10);\n"
+        "  out.push(neg_zero_loop(-0.0, 10), neg_zero_loop(0.0, 10));\n"
+        "\n"
+        "  // 3. float_arith (pre-loop copy + 2-pass F64 inference)\n"
+        "  function farith(n) {\n"
+        "    var a0 = 0.1, incr = 1.1, sum = 0, a = a0;\n"
+        "    for (var i = 0; i < n; i++) { sum += a * a; a += incr; }\n"
+        "    return Math.round(sum * 100);\n"
+        "  }\n"
+        "  for (var k = 0; k < 40; k++) farith(50);\n"
+        "  out.push(farith(100));\n"
+        "\n"
+        "  // 4. OP_get_loc0_loc1 prop_write + array grow/read/write/append/sparse\n"
+        "  function pw_loc01(n) {\n"
+        "    var obj = { a: 1, b: 2, c: 3, d: 4 }, j;\n"
+        "    for (j = 0; j < n; j++) { obj.a = j; obj.b = j; obj.c = j; obj.d = j; }\n"
+        "    return obj.a + obj.b + obj.c + obj.d;\n"
+        "  }\n"
+        "  function arr_rw(n, sparse_idx) {\n"
+        "    var tab = [], i, j, sum = 0;\n"
+        "    for (i = 0; i < 20; i++) tab[i] = i;\n"
+        "    if (sparse_idx > 0) tab[sparse_idx] = 77;\n"
+        "    for (j = 0; j < n; j++) {\n"
+        "      tab[0] = j; tab[1] = j + 1; sum += tab[0] + tab[1] + tab[19];\n"
+        "    }\n"
+        "    return sum + ':' + tab.length;\n"
+        "  }\n"
+        "  for (var k = 0; k < 40; k++) { pw_loc01(100); arr_rw(50, 0); }\n"
+        "  out.push(pw_loc01(250 * 2.0), arr_rw(100, 0), arr_rw(10, 5000));\n"
+        "\n"
+        "  // 5. BigInt 64/128/256-bit fused mul-add, alias safety, overflow/underflow/sign\n"
+        "  function bi_loop(bits, n) {\n"
+        "    var sum = 0n, a = 1n << BigInt(Math.floor((bits - 10) * 0.5)), incr = 1n, snap = 0n;\n"
+        "    for (var i = 0; i < n; i++) {\n"
+        "      if (i === 25) snap = sum;\n"
+        "      sum += a * a;\n"
+        "      a += incr;\n"
+        "    }\n"
+        "    return sum.toString(16) + ':' + snap.toString(16);\n"
+        "  }\n"
+        "  function bi_edges() {\n"
+        "    var acc = (1n << 62n) - 10n;\n"
+        "    var x = 100000n, y = 100000n;\n"
+        "    for (var i = 0; i < 40; i++) {\n"
+        "      acc += x * y; // crosses 2-limb -> 3-limb boundary\n"
+        "      x += 1n;\n"
+        "    }\n"
+        "    var neg = -1000000000000n;\n"
+        "    var p = 1000000n;\n"
+        "    for (var i = 0; i < 40; i++) neg += p * p; // crosses back into ShortBigInt/positive\n"
+        "    var s = 10n;\n"
+        "    for (var i = 0; i < 40; i++) s += 3n * 4n; // stays ShortBigInt\n"
+        "    var s2 = (1n << 30n) - 5n;\n"
+        "    for (var i = 0; i < 40; i++) s2 += 1n; // ShortBigInt -> 2-limb overflow\n"
+        "    return acc.toString() + '|' + neg.toString() + '|' + s.toString() + '|' + s2.toString();\n"
+        "  }\n"
+        "  for (var k = 0; k < 30; k++) { bi_loop(64, 50); bi_loop(256, 40); bi_edges(); }\n"
+        "  out.push(bi_loop(64, 80), bi_loop(256, 60), bi_edges());\n"
+        "\n"
+        "  // 6. Array.length shrink/grow: dense, refcounted, self-cycle, sparse tombstones, readonly, RangeError\n"
+        "  function arr_len_ops() {\n"
+        "    var a = [];\n"
+        "    for (var i = 0; i < 60; i++) a[i] = { v: i };\n"
+        "    a[0] = a; // self-cycle\n"
+        "    for (var i = 59; i >= 0; i--) a.length = i;\n"
+        "    for (var i = 59; i >= 0; i--) a.length = i; // count==0 grow/shrink\n"
+        "    var sp = [];\n"
+        "    for (var i = 0; i < 50; i++) if (i !== 3) sp[i] = i;\n"
+        "    for (var j = 0; j < 5; j++) for (var i = 49; i >= 0; i--) sp.length = i;\n"
+        "    var ro = [1, 2, 3];\n"
+        "    Object.defineProperty(ro, 'length', { writable: false });\n"
+        "    var ro_threw = false;\n"
+        "    try { (function() { 'use strict'; ro.length = 1; })(); } catch (e) { ro_threw = (e instanceof TypeError); }\n"
+        "    var neg_threw = false;\n"
+        "    try { a.length = -1; } catch (e) { neg_threw = (e instanceof RangeError); }\n"
+        "    return a.length + ':' + sp.length + ':' + ro.length + ':' + ro_threw + ':' + neg_threw;\n"
+        "  }\n"
+        "  for (var k = 0; k < 30; k++) arr_len_ops();\n"
+        "  out.push(arr_len_ops());\n"
+        "\n"
+        "  // 7. null-proto object, for..in (dense/sparse/proto), num+'' & Number.prototype.to*\n"
+        "  function misc_fast(n) {\n"
+        "    var last = null;\n"
+        "    for (var i = 0; i < n; i++) last = { __proto__: null };\n"
+        "    var ok_null = (Object.getPrototypeOf(last) === null && last.toString === undefined);\n"
+        "    var arr = [];\n"
+        "    for (var i = 0; i < 20; i++) arr[i] = i * 2;\n"
+        "    var fsum = 0;\n"
+        "    for (var k in arr) fsum += arr[k];\n"
+        "    var obj = { a: 1, b: 2, c: 3 };\n"
+        "    var keys = '';\n"
+        "    for (var k in obj) keys += k;\n"
+        "    var ns = (42 + '') + '|' + ('' + (-0.0)) + '|' + (3.25 + '') + '|' + ('' + NaN) + '|';\n"
+        "    ns += (1.2345).toFixed(2) + '|' + (1234.5).toExponential(2) + '|' + (123.45).toPrecision(4);\n"
+        "    var rng = false;\n"
+        "    try { (1.5).toFixed(200); } catch (e) { rng = (e instanceof RangeError); }\n"
+        "    return ok_null + ':' + fsum + ':' + keys + ':' + ns + ':' + rng;\n"
+        "  }\n"
+        "  for (var k = 0; k < 40; k++) misc_fast(20);\n"
+        "  out.push(misc_fast(50));\n"
+        "  return out.join(' ## ');\n"
+        "})();\n";
+
+    char ref_buf[2048];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        char saved_jit[32];
+        int had_prev = 0;
+        const char *prev = getenv("QJS_BASELINE_JIT");
+        if (prev) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        CHECK(rt != NULL, "u89 rt");
+        JSContext *ctx = JS_NewContext(rt);
+        CHECK(ctx != NULL, "u89 ctx");
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u89>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U89 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U89 TJIT hotloop opt parity (str/f64-pin/loc01/arr/bigint/len/for-in/num-str): PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -9952,6 +10159,8 @@ int main(void)
     if (test_u87_dual_arch_audit_parity() != 0)
         return 1;
     if (test_u88_mega_1hop_proto_invalidation() != 0)
+        return 1;
+    if (test_u89_tjit_hotloop_opt_parity() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

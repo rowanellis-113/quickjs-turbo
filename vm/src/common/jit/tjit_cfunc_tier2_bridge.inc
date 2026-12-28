@@ -2850,6 +2850,23 @@ static inline int tjit_fast_cf_num_uri_json(JSContext *ctx, TJitState *st, JSObj
         *pret = r;
         return 0;
     }
+    if (allow_method &&
+        (gf == js_number_toFixed || gf == js_number_toExponential || gf == js_number_toPrecision)) {
+        int tt = JS_VALUE_GET_TAG(tval);
+        if (tt == JS_TAG_INT || tt == JS_TAG_FLOAT64) {
+            int safe_arg =
+                (argc == 0 || JS_IsUndefined(call_argv[0]) ||
+                 (JS_VALUE_GET_TAG(call_argv[0]) == JS_TAG_INT &&
+                  JS_VALUE_GET_INT(call_argv[0]) >= 1 && JS_VALUE_GET_INT(call_argv[0]) <= 100));
+            if (unlikely(!safe_arg))
+                tjit_ensure_sf_for_cfunc(st);
+            JSValue res = gf(ctx, tval, argc, (JSValueConst *)call_argv);
+            if (unlikely(JS_IsException(res)))
+                return 1;
+            *pret = res;
+            return 0;
+        }
+    }
 
     if (gf == TJIT_CFUNC_JSON_PARSE && argc >= 1 &&
         (argc < 2 || !JS_IsFunction(ctx, call_argv[1]))) {
@@ -3542,6 +3559,9 @@ static __maybe_unused void tjit_populate_dcs_cfunc_tab(
     REG_DIR(TJIT_CFUNC_JSON_PARSE, tjit_cf_num_uri_json);
     REG_DIR(TJIT_CFUNC_JSON_STRINGIFY, tjit_cf_num_uri_json);
     REG_DIR(js_number_toString, tjit_cf_num_uri_json);
+    REG_DIR(js_number_toFixed, tjit_cf_num_uri_json);
+    REG_DIR(js_number_toExponential, tjit_cf_num_uri_json);
+    REG_DIR(js_number_toPrecision, tjit_cf_num_uri_json);
     REG_DIR(js_string_constructor, tjit_cf_num_uri_json);
     REG_DIR(js_boolean_constructor, tjit_cf_num_uri_json);
     REG_DIR(js_number_constructor, tjit_cf_num_uri_json);

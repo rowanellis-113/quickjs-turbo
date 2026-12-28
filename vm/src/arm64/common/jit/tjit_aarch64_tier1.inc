@@ -4305,6 +4305,10 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
                 break;
             }
+            if (sarg == OP_SPECIAL_OBJECT_NULL_PROTO) {
+                a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_null_proto, 1);
+                break;
+            }
             a64_mov_ri32(c, A64_X1, sarg);
             a64_emit_helper_invoke(cu, pos, (void *)(uintptr_t)tjit_slow_special_object, 1);
             break;

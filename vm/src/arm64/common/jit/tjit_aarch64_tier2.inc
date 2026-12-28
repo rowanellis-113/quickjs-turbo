@@ -484,7 +484,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 has_special_args_obj = 1;
             else if (sarg == OP_SPECIAL_OBJECT_NEW_TARGET)
                 cu->has_special_obj = 1;
-            else if (sarg != OP_SPECIAL_OBJECT_THIS_FUNC)
+            else if (sarg != OP_SPECIAL_OBJECT_THIS_FUNC && sarg != OP_SPECIAL_OBJECT_NULL_PROTO)
                 return 0;
         } else if (op == OP_check_ctor || op == OP_check_ctor_return) {
             cu->has_special_obj = 1;
@@ -648,6 +648,12 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                         cur_kt[sid] = top0;
                     if (nh >= 0 && nh < 16)
                         st[nh] = top0;
+                }
+            } else if (op == OP_get_loc0_loc1) {
+                for (uint32_t li = 0; li < 2u; li++) {
+                    int ok_s = (cu->slot_ok & (1u << li)) != 0;
+                    if (nh + (int32_t)li >= 0 && nh + (int32_t)li < 16)
+                        st[nh + (int32_t)li] = ok_s ? cur_kt[li] : A64_KT_BOT;
                 }
             } else {
                 for (int k = 0; k < npush && nh + k < 16; k++)
@@ -922,16 +928,26 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             int op = bc[p], sz = tc_opcode_size(op);
             int sk_k = 0, sk_a = 0;
             uint32_t sk_i = 0;
-            if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i) && sk_k >= 1) {
+            if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i)) {
                 uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
-                if (sk_i < 8u && (cu->slot_ok & (1u << sid))) {
-                    pre_written |= (uint16_t)(1u << sid);
-                    if (last_push_f64)
-                        pre_f64_hint[sid] = 1;
-                    if (last_push_i32)
-                        pre_i32_hint[sid] = 1;
+                int ok_s = (sk_i < 8u && (cu->slot_ok & (1u << sid)));
+                if (sk_k == 0) {
+                    last_push_f64 = ok_s ? pre_f64_hint[sid] : 0;
+                    last_push_i32 = ok_s ? pre_i32_hint[sid] : 0;
+                } else {
+                    if (ok_s) {
+                        pre_written |= (uint16_t)(1u << sid);
+                        if (last_push_f64) {
+                            pre_f64_hint[sid] = 1;
+                            pre_i32_hint[sid] = 0;
+                        } else if (last_push_i32) {
+                            pre_i32_hint[sid] = 1;
+                            pre_f64_hint[sid] = 0;
+                        }
+                    }
+                    if (sk_k == 1)
+                        last_push_f64 = last_push_i32 = 0;
                 }
-                last_push_f64 = last_push_i32 = 0;
             } else if ((op == OP_inc_loc || op == OP_dec_loc || op == OP_add_loc) &&
                        bc[p + 1] < 8u) {
                 pre_written |= (uint16_t)(1u << bc[p + 1]);
@@ -958,362 +974,404 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             p += (uint32_t)sz;
         }
 
-        /* Mini abstract operand stack inside [h, e) to track slot producers & receivers */
+        /* Mini abstract operand stack inside [h, e) to track slot producers & receivers.
+         * Run 2 passes so loop-carried F64/I32 producers propagate across statements. */
         int8_t mini_sid[16];
         uint8_t mini_ty[16]; /* 0=unk, 1=i32, 2=f64, 3=nonnum_obj_str */
         int mini_sp = 0;
         int loop_has_f64_math = 0;
         int loop_has_bitop = 0;
 
-        for (uint32_t p = h; p < e;) {
-            int op = bc[p], sz = tc_opcode_size(op);
-            if (cu->pc_labels[p] >= 0 && p > h)
-                mini_sp = 0;
-
-            int32_t bt = tc_branch_target(bc, p, op);
-            if (bt > (int32_t)p && (uint32_t)bt < e && p < dom_limit)
-                dom_limit = p; /* intra-loop conditional skip ends unconditional loop-body prefix */
-
-            if ((op >= OP_call0 && op <= OP_call3) || op == OP_call || op == OP_call_method ||
-                op == OP_call_constructor || op == OP_tail_call || op == OP_tail_call_method ||
-                op == OP_apply || op == OP_object || op == OP_define_field ||
-                op == OP_define_array_el || op == OP_array_from || op == OP_append ||
-                op == OP_regexp || op == OP_fclosure || op == OP_fclosure8 || op == OP_delete ||
-                op == OP_for_in_start || op == OP_for_in_next || op == OP_for_of_start ||
-                op == OP_for_of_next || op == OP_iterator_next || op == OP_iterator_call ||
-                op == OP_iterator_close || op == OP_put_var || op == OP_put_var_init ||
-                op == OP_private_symbol || op == OP_get_private_field ||
-                op == OP_put_private_field) {
-                call_free = 0;
-                has_arr_shape_hazard = 1;
+        for (int scan_pass = 0; scan_pass < 2; scan_pass++) {
+            mini_sp = 0;
+            if (scan_pass == 1) {
+                call_free = 1;
+                has_any_put_field = 0;
+                has_any_get_field = 0;
+                has_non_replace_put = 0;
+                has_arr_shape_hazard = 0;
+                dom_limit = e;
+                loop_has_bitop = 0;
+                memset(read_cnt, 0, sizeof(read_cnt));
+                memset(write_cnt, 0, sizeof(write_cnt));
+                memset(has_mul_use, 0, sizeof(has_mul_use));
+                memset(has_nonnum_src, 0, sizeof(has_nonnum_src));
+                memset(dom_arr_use, 0, sizeof(dom_arr_use));
+                memset(dom_get_len_use, 0, sizeof(dom_get_len_use));
+                memset(has_put_arr_use, 0, sizeof(has_put_arr_use));
+                memset(dom_obj_shape, 0, sizeof(dom_obj_shape));
+                memset(obj_shape_conflict, 0, sizeof(obj_shape_conflict));
+                memset(slot_put_replace, 0, sizeof(slot_put_replace));
+                memset(fc_idx, 0, sizeof(fc_idx));
+                memset(fc_cnt, 0, sizeof(fc_cnt));
+                fc_n = 0;
             }
-            if (op == OP_get_field || op == OP_get_field2) {
-                has_any_get_field = 1;
-#ifdef QJS_PROPERTY_IC
-                JSPropertyICSite *gs = tc_compile_ic_site(cu->ctx, b, bc + p);
-                if (!gs || gs->megamorphic || gs->count != 1 || gs->primary.kind != JS_IC_OWN ||
-                    !gs->primary.shape) {
-                    /* Getter or polymorphic site might invoke JS or miss fast own load */
-                    if (!gs || gs->megamorphic || gs->primary.kind == JS_IC_GETTER ||
-                        gs->primary.kind == JS_IC_GETTER_FIELD ||
-                        gs->primary.kind == JS_IC_GETTER_BOOL)
-                        call_free = 0;
-                }
-#endif
-            } else if (op == OP_put_field) {
-                has_any_put_field = 1;
-                has_arr_shape_hazard = 1;
-#ifdef QJS_PROPERTY_IC
-                JSPropertyICSite *ps = tc_compile_ic_site(cu->ctx, b, bc + p);
-                if (!ps || ps->megamorphic || ps->count != 1 || ps->primary.kind != JS_IC_REPLACE ||
-                    !ps->primary.shape) {
-                    has_non_replace_put = 1;
+            for (uint32_t p = h; p < e;) {
+                int op = bc[p], sz = tc_opcode_size(op);
+                if (cu->pc_labels[p] >= 0 && p > h)
+                    mini_sp = 0;
+
+                int32_t bt = tc_branch_target(bc, p, op);
+                if (bt > (int32_t)p && (uint32_t)bt < e && p < dom_limit)
+                    dom_limit =
+                        p; /* intra-loop conditional skip ends unconditional loop-body prefix */
+
+                if ((op >= OP_call0 && op <= OP_call3) || op == OP_call || op == OP_call_method ||
+                    op == OP_call_constructor || op == OP_tail_call || op == OP_tail_call_method ||
+                    op == OP_apply || op == OP_object || op == OP_define_field ||
+                    op == OP_define_array_el || op == OP_array_from || op == OP_append ||
+                    op == OP_regexp || op == OP_fclosure || op == OP_fclosure8 || op == OP_delete ||
+                    op == OP_for_in_start || op == OP_for_in_next || op == OP_for_of_start ||
+                    op == OP_for_of_next || op == OP_iterator_next || op == OP_iterator_call ||
+                    op == OP_iterator_close || op == OP_put_var || op == OP_put_var_init ||
+                    op == OP_private_symbol || op == OP_get_private_field ||
+                    op == OP_put_private_field) {
                     call_free = 0;
+                    has_arr_shape_hazard = 1;
                 }
+                if (op == OP_get_field || op == OP_get_field2) {
+                    has_any_get_field = 1;
+#ifdef QJS_PROPERTY_IC
+                    JSPropertyICSite *gs = tc_compile_ic_site(cu->ctx, b, bc + p);
+                    if (!gs || gs->megamorphic || gs->count != 1 || gs->primary.kind != JS_IC_OWN ||
+                        !gs->primary.shape) {
+                        /* Getter or polymorphic site might invoke JS or miss fast own load */
+                        if (!gs || gs->megamorphic || gs->primary.kind == JS_IC_GETTER ||
+                            gs->primary.kind == JS_IC_GETTER_FIELD ||
+                            gs->primary.kind == JS_IC_GETTER_BOOL)
+                            call_free = 0;
+                    }
 #endif
-            }
+                } else if (op == OP_put_field) {
+                    has_any_put_field = 1;
+                    has_arr_shape_hazard = 1;
+#ifdef QJS_PROPERTY_IC
+                    JSPropertyICSite *ps = tc_compile_ic_site(cu->ctx, b, bc + p);
+                    if (!ps || ps->megamorphic || ps->count != 1 ||
+                        ps->primary.kind != JS_IC_REPLACE || !ps->primary.shape) {
+                        has_non_replace_put = 1;
+                        call_free = 0;
+                    }
+#endif
+                }
 
-            int sk_k = 0, sk_a = 0;
-            uint32_t sk_i = 0;
-            if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i)) {
-                uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
-                int ok_s = (sk_i < 8u) && (cu->slot_ok & (1u << sid));
-                if (sk_k == 0) {
-                    if (ok_s)
-                        read_cnt[sid]++;
+                int sk_k = 0, sk_a = 0;
+                uint32_t sk_i = 0;
+                if (a64_t2_decode_slot_op(bc, p, &sk_k, &sk_a, &sk_i)) {
+                    uint32_t sid = sk_a ? (8u + sk_i) : sk_i;
+                    int ok_s = (sk_i < 8u) && (cu->slot_ok & (1u << sid));
+                    if (sk_k == 0) {
+                        if (ok_s)
+                            read_cnt[sid]++;
+                        if (mini_sp < 15) {
+                            mini_sid[mini_sp] = ok_s ? (int8_t)sid : -1;
+                            mini_ty[mini_sp] =
+                                (ok_s && (pre_f64_hint[sid] || has_f64_src[sid]))
+                                    ? 2u
+                                    : ((ok_s && (pre_i32_hint[sid] || has_i32_src[sid])) ? 1u : 0u);
+                            mini_sp++;
+                        }
+                    } else {
+                        uint8_t top_t = (mini_sp > 0) ? mini_ty[mini_sp - 1] : 0u;
+                        if (sk_k == 1 && mini_sp > 0)
+                            mini_sp--;
+                        if (ok_s) {
+                            write_cnt[sid]++;
+                            if (top_t == 2u)
+                                has_f64_src[sid] = 1;
+                            else if (top_t == 1u)
+                                has_i32_src[sid] = 1;
+                            else if (top_t == 3u)
+                                has_nonnum_src[sid] = 1;
+                        }
+                    }
+                } else if (op == OP_get_loc0_loc1) {
+                    for (uint32_t li = 0; li < 2u; li++) {
+                        int ok_s = (cu->slot_ok & (1u << li)) != 0;
+                        if (ok_s)
+                            read_cnt[li]++;
+                        if (mini_sp < 15) {
+                            mini_sid[mini_sp] = ok_s ? (int8_t)li : -1;
+                            mini_ty[mini_sp] =
+                                (ok_s && (pre_f64_hint[li] || has_f64_src[li]))
+                                    ? 2u
+                                    : ((ok_s && (pre_i32_hint[li] || has_i32_src[li])) ? 1u : 0u);
+                            mini_sp++;
+                        }
+                    }
+                } else if (op == OP_inc_loc || op == OP_dec_loc) {
+                    uint32_t lidx = bc[p + 1];
+                    if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
+                        read_cnt[lidx]++;
+                        write_cnt[lidx]++;
+                        has_i32_src[lidx] = 1;
+                    }
+                } else if (op == OP_add_loc) {
+                    uint32_t lidx = bc[p + 1];
+                    uint8_t top_t = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
+                    if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
+                        read_cnt[lidx]++;
+                        write_cnt[lidx]++;
+                        if (top_t == 2u || pre_f64_hint[lidx])
+                            has_f64_src[lidx] = 1;
+                        else if (top_t == 1u)
+                            has_i32_src[lidx] = 1;
+                    }
+                } else if ((op >= OP_push_minus1 && op <= OP_push_7) || op == OP_push_i8 ||
+                           op == OP_push_i16 || op == OP_push_i32) {
                     if (mini_sp < 15) {
-                        mini_sid[mini_sp] = ok_s ? (int8_t)sid : -1;
-                        mini_ty[mini_sp] = (ok_s && pre_f64_hint[sid])
-                                               ? 2u
-                                               : ((ok_s && pre_i32_hint[sid]) ? 1u : 0u);
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 1u;
                         mini_sp++;
                     }
-                } else {
-                    uint8_t top_t = (mini_sp > 0) ? mini_ty[mini_sp - 1] : 0u;
-                    if (sk_k == 1 && mini_sp > 0)
-                        mini_sp--;
-                    if (ok_s) {
-                        write_cnt[sid]++;
-                        if (top_t == 2u)
-                            has_f64_src[sid] = 1;
-                        else if (top_t == 1u)
-                            has_i32_src[sid] = 1;
-                        else if (top_t == 3u)
-                            has_nonnum_src[sid] = 1;
-                    }
-                }
-            } else if (op == OP_inc_loc || op == OP_dec_loc) {
-                uint32_t lidx = bc[p + 1];
-                if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
-                    read_cnt[lidx]++;
-                    write_cnt[lidx]++;
-                    has_i32_src[lidx] = 1;
-                }
-            } else if (op == OP_add_loc) {
-                uint32_t lidx = bc[p + 1];
-                uint8_t top_t = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
-                if (lidx < 8u && (cu->slot_ok & (1u << lidx))) {
-                    read_cnt[lidx]++;
-                    write_cnt[lidx]++;
-                    if (top_t == 2u || pre_f64_hint[lidx])
-                        has_f64_src[lidx] = 1;
-                    else if (top_t == 1u)
-                        has_i32_src[lidx] = 1;
-                }
-            } else if ((op >= OP_push_minus1 && op <= OP_push_7) || op == OP_push_i8 ||
-                       op == OP_push_i16 || op == OP_push_i32) {
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 1u;
-                    mini_sp++;
-                }
-            } else if (op == OP_push_const8 || op == OP_push_const) {
-                uint32_t cidx = (op == OP_push_const8) ? bc[p + 1] : get_u32(bc + p + 1);
-                uint8_t cty = 0u;
-                if (b->cpool && cidx < (uint32_t)b->cpool_count) {
-                    int32_t ct = JS_VALUE_GET_TAG(b->cpool[cidx]);
-                    if (ct == JS_TAG_FLOAT64) {
-                        cty = 2u;
-                        loop_has_f64_math = 1;
-                        int found_fc = -1;
-                        for (uint8_t fi = 0; fi < fc_n; fi++)
-                            if (fc_idx[fi] == cidx) {
-                                found_fc = (int)fi;
-                                break;
+                } else if (op == OP_push_const8 || op == OP_push_const) {
+                    uint32_t cidx = (op == OP_push_const8) ? bc[p + 1] : get_u32(bc + p + 1);
+                    uint8_t cty = 0u;
+                    if (b->cpool && cidx < (uint32_t)b->cpool_count) {
+                        int32_t ct = JS_VALUE_GET_TAG(b->cpool[cidx]);
+                        if (ct == JS_TAG_FLOAT64) {
+                            cty = 2u;
+                            loop_has_f64_math = 1;
+                            int found_fc = -1;
+                            for (uint8_t fi = 0; fi < fc_n; fi++)
+                                if (fc_idx[fi] == cidx) {
+                                    found_fc = (int)fi;
+                                    break;
+                                }
+                            if (found_fc >= 0)
+                                fc_cnt[found_fc]++;
+                            else if (fc_n < 8u) {
+                                fc_idx[fc_n] = cidx;
+                                fc_cnt[fc_n] = 1;
+                                fc_n++;
                             }
-                        if (found_fc >= 0)
-                            fc_cnt[found_fc]++;
-                        else if (fc_n < 8u) {
-                            fc_idx[fc_n] = cidx;
-                            fc_cnt[fc_n] = 1;
-                            fc_n++;
+                        } else if (ct == JS_TAG_INT) {
+                            cty = 1u;
+                        } else {
+                            cty = 3u;
                         }
-                    } else if (ct == JS_TAG_INT) {
-                        cty = 1u;
-                    } else {
-                        cty = 3u;
                     }
-                }
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = cty;
-                    mini_sp++;
-                }
-            } else if (op == OP_push_empty_string || op == OP_push_atom_value || op == OP_object ||
-                       op == OP_push_true || op == OP_push_false || op == OP_null ||
-                       op == OP_undefined) {
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 3u;
-                    mini_sp++;
-                }
-            } else if (op == OP_add || op == OP_sub || op == OP_mul) {
-                int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
-                int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                uint8_t rt = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
-                uint8_t lt = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
-                if (op == OP_mul) {
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = cty;
+                        mini_sp++;
+                    }
+                } else if (op == OP_push_empty_string || op == OP_push_atom_value ||
+                           op == OP_object || op == OP_push_true || op == OP_push_false ||
+                           op == OP_null || op == OP_undefined) {
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 3u;
+                        mini_sp++;
+                    }
+                } else if (op == OP_add || op == OP_sub || op == OP_mul) {
+                    int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                    int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                    uint8_t rt = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
+                    uint8_t lt = (mini_sp > 0) ? mini_ty[--mini_sp] : 0u;
+                    if (op == OP_mul) {
+                        if (ls >= 0)
+                            has_mul_use[ls] = 1;
+                        if (rs >= 0)
+                            has_mul_use[rs] = 1;
+                    }
+                    if (ls >= 0 && rt == 2u)
+                        has_f64_src[ls] = 1;
+                    if (rs >= 0 && lt == 2u)
+                        has_f64_src[rs] = 1;
+                    uint8_t ot = (lt == 2u || rt == 2u) ? 2u : ((lt == 1u && rt == 1u) ? 1u : 0u);
+                    if (ot == 2u)
+                        loop_has_f64_math = 1;
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = ot;
+                        mini_sp++;
+                    }
+                } else if (op == OP_div) {
+                    int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                    int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
                     if (ls >= 0)
                         has_mul_use[ls] = 1;
                     if (rs >= 0)
                         has_mul_use[rs] = 1;
-                }
-                if (ls >= 0 && rt == 2u)
-                    has_f64_src[ls] = 1;
-                if (rs >= 0 && lt == 2u)
-                    has_f64_src[rs] = 1;
-                uint8_t ot = (lt == 2u || rt == 2u) ? 2u : ((lt == 1u && rt == 1u) ? 1u : 0u);
-                if (ot == 2u)
+                    if (mini_sp >= 2)
+                        mini_sp -= 2;
+                    else
+                        mini_sp = 0;
                     loop_has_f64_math = 1;
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = ot;
-                    mini_sp++;
-                }
-            } else if (op == OP_div) {
-                int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
-                int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                if (ls >= 0)
-                    has_mul_use[ls] = 1;
-                if (rs >= 0)
-                    has_mul_use[rs] = 1;
-                if (mini_sp >= 2)
-                    mini_sp -= 2;
-                else
-                    mini_sp = 0;
-                loop_has_f64_math = 1;
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 2u;
-                    mini_sp++;
-                }
-            } else if (op == OP_and || op == OP_or || op == OP_xor || op == OP_shl ||
-                       op == OP_sar) {
-                loop_has_bitop = 1;
-                int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
-                int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                if (rs >= 0 && write_cnt[rs] == 0)
-                    has_i32_src[rs] = 1;
-                if (ls >= 0 && write_cnt[ls] == 0)
-                    has_i32_src[ls] = 1;
-                if (mini_sp >= 2)
-                    mini_sp -= 2;
-                else
-                    mini_sp = 0;
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 1u;
-                    mini_sp++;
-                }
-            } else if (op >= OP_lt && op <= OP_gte) {
-                int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
-                int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                uint8_t rt = (mini_sp > 0) ? mini_ty[mini_sp - 1] : 0u;
-                uint8_t lt = (mini_sp > 1) ? mini_ty[mini_sp - 2] : 0u;
-                if (ls >= 0 && rs >= 0) {
-                    if (has_i32_src[ls] && !pre_f64_hint[rs] && !has_f64_src[rs])
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 2u;
+                        mini_sp++;
+                    }
+                } else if (op == OP_and || op == OP_or || op == OP_xor || op == OP_shl ||
+                           op == OP_sar) {
+                    loop_has_bitop = 1;
+                    int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                    int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                    if (rs >= 0 && write_cnt[rs] == 0)
                         has_i32_src[rs] = 1;
-                    if (has_i32_src[rs] && !pre_f64_hint[ls] && !has_f64_src[ls])
+                    if (ls >= 0 && write_cnt[ls] == 0)
                         has_i32_src[ls] = 1;
-                } else if (ls >= 0 && rt == 1u && !pre_f64_hint[ls] && !has_f64_src[ls]) {
-                    has_i32_src[ls] = 1;
-                } else if (rs >= 0 && lt == 1u && !pre_f64_hint[rs] && !has_f64_src[rs]) {
-                    has_i32_src[rs] = 1;
-                }
-                if (mini_sp >= 2)
-                    mini_sp -= 2;
-                else
-                    mini_sp = 0;
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 3u;
-                    mini_sp++;
-                }
-            } else if (op == OP_get_length) {
-                int8_t asid = (mini_sp > 0) ? mini_sid[--mini_sp] : -1;
-                if (asid >= 0) {
-                    dom_get_len_use[asid] = 1;
-                    if (p < dom_limit)
+                    if (mini_sp >= 2)
+                        mini_sp -= 2;
+                    else
+                        mini_sp = 0;
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 1u;
+                        mini_sp++;
+                    }
+                } else if (op >= OP_lt && op <= OP_gte) {
+                    int8_t rs = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                    int8_t ls = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                    uint8_t rt = (mini_sp > 0) ? mini_ty[mini_sp - 1] : 0u;
+                    uint8_t lt = (mini_sp > 1) ? mini_ty[mini_sp - 2] : 0u;
+                    if (ls >= 0 && rs >= 0) {
+                        if (has_i32_src[ls] && !pre_f64_hint[rs] && !has_f64_src[rs])
+                            has_i32_src[rs] = 1;
+                        if (has_i32_src[rs] && !pre_f64_hint[ls] && !has_f64_src[ls])
+                            has_i32_src[ls] = 1;
+                    } else if (ls >= 0 && rt == 1u && !pre_f64_hint[ls] && !has_f64_src[ls]) {
+                        has_i32_src[ls] = 1;
+                    } else if (rs >= 0 && lt == 1u && !pre_f64_hint[rs] && !has_f64_src[rs]) {
+                        has_i32_src[rs] = 1;
+                    }
+                    if (mini_sp >= 2)
+                        mini_sp -= 2;
+                    else
+                        mini_sp = 0;
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 3u;
+                        mini_sp++;
+                    }
+                } else if (op == OP_get_length) {
+                    int8_t asid = (mini_sp > 0) ? mini_sid[--mini_sp] : -1;
+                    if (asid >= 0) {
+                        dom_get_len_use[asid] = 1;
+                        if (p < dom_limit)
+                            dom_arr_use[asid] = 1;
+                    }
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 1u;
+                        mini_sp++;
+                    }
+                } else if (op == OP_get_array_el) {
+                    int8_t isid = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
+                    int8_t asid = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                    if (isid >= 0 && !has_f64_src[isid])
+                        has_i32_src[isid] = 1;
+                    if (asid >= 0 && p < dom_limit)
                         dom_arr_use[asid] = 1;
+                    if (mini_sp >= 2)
+                        mini_sp -= 2;
+                    else
+                        mini_sp = 0;
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 0u;
+                        mini_sp++;
+                    }
+                } else if (op == OP_put_array_el) {
+                    int8_t isid = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                    int8_t asid = (mini_sp > 2) ? mini_sid[mini_sp - 3] : -1;
+                    if (isid >= 0 && !has_f64_src[isid])
+                        has_i32_src[isid] = 1;
+                    if (asid >= 0) {
+                        has_put_arr_use[asid] = 1;
+                        if (p < dom_limit)
+                            dom_arr_use[asid] = 1;
+                    }
+                    if (mini_sp >= 3)
+                        mini_sp -= 3;
+                    else
+                        mini_sp = 0;
                 }
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 1u;
-                    mini_sp++;
-                }
-            } else if (op == OP_get_array_el) {
-                int8_t isid = (mini_sp > 0) ? mini_sid[mini_sp - 1] : -1;
-                int8_t asid = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                if (isid >= 0 && !has_f64_src[isid])
-                    has_i32_src[isid] = 1;
-                if (asid >= 0 && p < dom_limit)
-                    dom_arr_use[asid] = 1;
-                if (mini_sp >= 2)
-                    mini_sp -= 2;
-                else
-                    mini_sp = 0;
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 0u;
-                    mini_sp++;
-                }
-            } else if (op == OP_put_array_el) {
-                int8_t isid = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                int8_t asid = (mini_sp > 2) ? mini_sid[mini_sp - 3] : -1;
-                if (isid >= 0 && !has_f64_src[isid])
-                    has_i32_src[isid] = 1;
-                if (asid >= 0) {
-                    has_put_arr_use[asid] = 1;
-                    if (p < dom_limit)
-                        dom_arr_use[asid] = 1;
-                }
-                if (mini_sp >= 3)
-                    mini_sp -= 3;
-                else
-                    mini_sp = 0;
-            }
 #ifdef QJS_PROPERTY_IC
-            else if (op == OP_get_field) {
-                int8_t osid = (mini_sp > 0) ? mini_sid[--mini_sp] : -1;
-                JSPropertyICSite *gs = tc_compile_ic_site(cu->ctx, b, bc + p);
-                if (osid >= 0 && gs && !gs->megamorphic && gs->count == 1 &&
-                    gs->primary.kind == JS_IC_OWN && gs->primary.shape) {
-                    if (p < dom_limit && !dom_obj_shape[osid])
-                        dom_obj_shape[osid] = gs->primary.shape;
-                    else if (dom_obj_shape[osid] && dom_obj_shape[osid] != gs->primary.shape)
-                        obj_shape_conflict[osid] = 1;
+                else if (op == OP_get_field) {
+                    int8_t osid = (mini_sp > 0) ? mini_sid[--mini_sp] : -1;
+                    JSPropertyICSite *gs = tc_compile_ic_site(cu->ctx, b, bc + p);
+                    if (osid >= 0 && gs && !gs->megamorphic && gs->count == 1 &&
+                        gs->primary.kind == JS_IC_OWN && gs->primary.shape) {
+                        if (p < dom_limit && !dom_obj_shape[osid])
+                            dom_obj_shape[osid] = gs->primary.shape;
+                        else if (dom_obj_shape[osid] && dom_obj_shape[osid] != gs->primary.shape)
+                            obj_shape_conflict[osid] = 1;
+                    }
+                    if (mini_sp < 15) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 0u;
+                        mini_sp++;
+                    }
+                } else if (op == OP_put_field) {
+                    int8_t osid = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
+                    JSPropertyICSite *ps = tc_compile_ic_site(cu->ctx, b, bc + p);
+                    if (osid >= 0 && ps && !ps->megamorphic && ps->count == 1 &&
+                        ps->primary.kind == JS_IC_REPLACE && ps->primary.shape) {
+                        slot_put_replace[osid] = 1;
+                        if (p < dom_limit && !dom_obj_shape[osid])
+                            dom_obj_shape[osid] = ps->primary.shape;
+                        else if (dom_obj_shape[osid] && dom_obj_shape[osid] != ps->primary.shape)
+                            obj_shape_conflict[osid] = 1;
+                    }
+                    if (mini_sp >= 2)
+                        mini_sp -= 2;
+                    else
+                        mini_sp = 0;
                 }
-                if (mini_sp < 15) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 0u;
-                    mini_sp++;
-                }
-            } else if (op == OP_put_field) {
-                int8_t osid = (mini_sp > 1) ? mini_sid[mini_sp - 2] : -1;
-                JSPropertyICSite *ps = tc_compile_ic_site(cu->ctx, b, bc + p);
-                if (osid >= 0 && ps && !ps->megamorphic && ps->count == 1 &&
-                    ps->primary.kind == JS_IC_REPLACE && ps->primary.shape) {
-                    slot_put_replace[osid] = 1;
-                    if (p < dom_limit && !dom_obj_shape[osid])
-                        dom_obj_shape[osid] = ps->primary.shape;
-                    else if (dom_obj_shape[osid] && dom_obj_shape[osid] != ps->primary.shape)
-                        obj_shape_conflict[osid] = 1;
-                }
-                if (mini_sp >= 2)
-                    mini_sp -= 2;
-                else
-                    mini_sp = 0;
-            }
 #endif
-            else if (op == OP_dup) {
-                if (mini_sp >= 1 && mini_sp < 15) {
-                    mini_sid[mini_sp] = mini_sid[mini_sp - 1];
-                    mini_ty[mini_sp] = mini_ty[mini_sp - 1];
-                    mini_sp++;
+                else if (op == OP_dup) {
+                    if (mini_sp >= 1 && mini_sp < 15) {
+                        mini_sid[mini_sp] = mini_sid[mini_sp - 1];
+                        mini_ty[mini_sp] = mini_ty[mini_sp - 1];
+                        mini_sp++;
+                    } else {
+                        mini_sp = 0;
+                    }
+                } else if (op == OP_insert2) {
+                    if (mini_sp >= 2 && mini_sp < 15) {
+                        int8_t ts = mini_sid[mini_sp - 1];
+                        uint8_t tt = mini_ty[mini_sp - 1];
+                        mini_sid[mini_sp] = mini_sid[mini_sp - 1];
+                        mini_ty[mini_sp] = mini_ty[mini_sp - 1];
+                        mini_sid[mini_sp - 1] = mini_sid[mini_sp - 2];
+                        mini_ty[mini_sp - 1] = mini_ty[mini_sp - 2];
+                        mini_sid[mini_sp - 2] = ts;
+                        mini_ty[mini_sp - 2] = tt;
+                        mini_sp++;
+                    } else {
+                        mini_sp = 0;
+                    }
+                } else if (op == OP_insert3) {
+                    if (mini_sp >= 3 && mini_sp < 15) {
+                        int8_t ts = mini_sid[mini_sp - 1];
+                        uint8_t tt = mini_ty[mini_sp - 1];
+                        mini_sid[mini_sp] = mini_sid[mini_sp - 1];
+                        mini_ty[mini_sp] = mini_ty[mini_sp - 1];
+                        mini_sid[mini_sp - 1] = mini_sid[mini_sp - 2];
+                        mini_ty[mini_sp - 1] = mini_ty[mini_sp - 2];
+                        mini_sid[mini_sp - 2] = mini_sid[mini_sp - 3];
+                        mini_ty[mini_sp - 2] = mini_ty[mini_sp - 3];
+                        mini_sid[mini_sp - 3] = ts;
+                        mini_ty[mini_sp - 3] = tt;
+                        mini_sp++;
+                    } else {
+                        mini_sp = 0;
+                    }
                 } else {
-                    mini_sp = 0;
+                    int npop = 0, npush = 0;
+                    a64_t2_opcode_npop_npush(bc, p, op, &npop, &npush);
+                    mini_sp = (mini_sp >= npop) ? (mini_sp - npop) : 0;
+                    for (int k = 0; k < npush && mini_sp < 15; k++) {
+                        mini_sid[mini_sp] = -1;
+                        mini_ty[mini_sp] = 0u;
+                        mini_sp++;
+                    }
                 }
-            } else if (op == OP_insert2) {
-                if (mini_sp >= 2 && mini_sp < 15) {
-                    int8_t ts = mini_sid[mini_sp - 1];
-                    uint8_t tt = mini_ty[mini_sp - 1];
-                    mini_sid[mini_sp] = mini_sid[mini_sp - 1];
-                    mini_ty[mini_sp] = mini_ty[mini_sp - 1];
-                    mini_sid[mini_sp - 1] = mini_sid[mini_sp - 2];
-                    mini_ty[mini_sp - 1] = mini_ty[mini_sp - 2];
-                    mini_sid[mini_sp - 2] = ts;
-                    mini_ty[mini_sp - 2] = tt;
-                    mini_sp++;
-                } else {
-                    mini_sp = 0;
-                }
-            } else if (op == OP_insert3) {
-                if (mini_sp >= 3 && mini_sp < 15) {
-                    int8_t ts = mini_sid[mini_sp - 1];
-                    uint8_t tt = mini_ty[mini_sp - 1];
-                    mini_sid[mini_sp] = mini_sid[mini_sp - 1];
-                    mini_ty[mini_sp] = mini_ty[mini_sp - 1];
-                    mini_sid[mini_sp - 1] = mini_sid[mini_sp - 2];
-                    mini_ty[mini_sp - 1] = mini_ty[mini_sp - 2];
-                    mini_sid[mini_sp - 2] = mini_sid[mini_sp - 3];
-                    mini_ty[mini_sp - 2] = mini_ty[mini_sp - 3];
-                    mini_sid[mini_sp - 3] = ts;
-                    mini_ty[mini_sp - 3] = tt;
-                    mini_sp++;
-                } else {
-                    mini_sp = 0;
-                }
-            } else {
-                int npop = 0, npush = 0;
-                a64_t2_opcode_npop_npush(bc, p, op, &npop, &npush);
-                mini_sp = (mini_sp >= npop) ? (mini_sp - npop) : 0;
-                for (int k = 0; k < npush && mini_sp < 15; k++) {
-                    mini_sid[mini_sp] = -1;
-                    mini_ty[mini_sp] = 0u;
-                    mini_sp++;
-                }
+                p += (uint32_t)sz;
             }
-            p += (uint32_t)sz;
         }
         /* Classify candidate slots for this loop by weighted hotness */
         A64T2LoopPlan lp;
@@ -1759,9 +1817,21 @@ static void a64_t2_emit_loop_preload_and_guards(TJitBuf *c, const A64T2LoopPlan 
         int breg = ps->is_arg ? A64_TJIT_ARG : A64_TJIT_LOC;
         int32_t disp = (int32_t)(ps->idx * 16u);
         if (ps->kind == A64_PIN_I32) {
+            int32_t i32_ok = tb_new_label(c);
             a64_ldp_jsval(c, A64_X8, A64_X9, breg, disp);
-            a64_cbnz_lbl(c, 0, A64_X9, fail_lbl);
             a64_mov_rr(c, 0, ps->reg, A64_X8);
+            a64_cbz_lbl(c, 0, A64_X9, i32_ok);
+            a64_cmp_ri(c, 0, A64_X9, JS_TAG_FLOAT64);
+            a64_b_cond_lbl(c, A64_CC_NE, fail_lbl);
+            a64_fmov_dx(c, A64_D0, A64_X8);
+            a64_fcvtzs_xd32(c, A64_X10, A64_D0);
+            a64_scvtf_dx32(c, A64_D1, A64_X10);
+            a64_fcmp_dd(c, A64_D0, A64_D1);
+            a64_b_cond_lbl(c, A64_CC_NE, fail_lbl);
+            a64_mov_rr(c, 0, ps->reg, A64_X10);
+            a64_cbnz_lbl(c, 0, A64_X10, i32_ok);
+            a64_cbnz_lbl(c, 1, A64_X8, fail_lbl); /* Reject -0.0 (0x8000000000000000) */
+            tb_bind_label(c, i32_ok);
         } else if (ps->kind == A64_PIN_F64) {
             int32_t is_f64 = tb_new_label(c);
             int32_t f64_ok = tb_new_label(c);
@@ -6408,19 +6478,21 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             a64_ldp_jsval(c, A64_X1, A64_X9, A64_TJIT_SP, -16);
             {
                 int32_t bw_go = tb_new_label(c);
+                int32_t try_sbi = tb_new_label(c);
                 a64_orr_rr(c, 0, A64_X10, A64_X8, A64_X9);
                 a64_cbz_lbl(c, 0, A64_X10, bw_go);
-                if (op == OP_or || op == OP_and || op == OP_xor || op == OP_shl || op == OP_sar) {
-                    a64_cbnz_lbl(c, 0, A64_X9, slow_lbl);
-                    a64_cmp_ri(c, 0, A64_X8, JS_TAG_FLOAT64);
-                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
-                    a64_fmov_dx(c, A64_D0, A64_X0);
-                    a64_fcvtzs_xd64(c, A64_X0, A64_D0);
-                    a64_cmp_sxtw(c, A64_X0, A64_X0);
-                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
-                } else {
-                    a64_b_lbl(c, slow_lbl);
-                }
+                a64_b_lbl(c, try_sbi);
+                tb_bind_label(c, try_sbi);
+                a64_cmp_ri(c, 0, A64_X8, JS_TAG_SHORT_BIG_INT);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_cmp_ri(c, 0, A64_X9, JS_TAG_SHORT_BIG_INT);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_adds_rr32(c, A64_X0, A64_X0, A64_X1);
+                a64_b_cond_lbl(c, A64_CC_VS, slow_lbl);
+                a64_mov_rr(c, 0, A64_X0, A64_X0);
+                a64_str64(c, A64_X0, A64_TJIT_LOC, disp);
+                a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                a64_b_lbl(c, cont_lbl);
                 tb_bind_label(c, bw_go);
             }
             a64_adds_rr32(c, A64_X0, A64_X0, A64_X1);
@@ -6720,12 +6792,14 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 tb_bind_label(c, try_f64);
                 {
                     int32_t l_nf = tb_new_label(c), chk_r = tb_new_label(c);
+                    int32_t try_sbi =
+                        (op == OP_add || op == OP_sub || op == OP_mul) ? tb_new_label(c) : slow_lbl;
                     a64_cbnz_lbl(c, 0, A64_X8, l_nf);
                     a64_scvtf_dx32(c, A64_D0, A64_X0);
                     a64_b_lbl(c, chk_r);
                     tb_bind_label(c, l_nf);
                     a64_cmp_ri(c, 0, A64_X8, JS_TAG_FLOAT64);
-                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                    a64_b_cond_lbl(c, A64_CC_NE, try_sbi);
                     a64_fmov_dx(c, A64_D0, A64_X0);
                     tb_bind_label(c, chk_r);
                     a64_cbnz_lbl(c, 0, A64_X9, rhs_f64);
@@ -6735,6 +6809,177 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     a64_cmp_ri(c, 0, A64_X9, JS_TAG_FLOAT64);
                     a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
                     a64_fmov_dx(c, A64_D1, A64_X1);
+                    a64_b_lbl(c, do_f64);
+
+                    if (op == OP_add || op == OP_sub || op == OP_mul) {
+                        tb_bind_label(c, try_sbi);
+                        a64_cmp_ri(c, 0, A64_X8, JS_TAG_SHORT_BIG_INT);
+                        a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                        a64_cmp_ri(c, 0, A64_X9, JS_TAG_SHORT_BIG_INT);
+                        a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                        if (op == OP_add || op == OP_sub) {
+                            if (op == OP_add)
+                                a64_adds_rr32(c, A64_X10, A64_X0, A64_X1);
+                            else
+                                a64_subs_rr32(c, A64_X10, A64_X0, A64_X1);
+                            a64_b_cond_lbl(c, A64_CC_VS, slow_lbl);
+                            a64_mov_rr(c, 0, A64_X10, A64_X10);
+                            a64_mov_ri64(c, A64_X11, JS_TAG_SHORT_BIG_INT);
+                            a64_stp_jsval(c, A64_X10, A64_X11, A64_TJIT_SP, -32);
+                            a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                            a64_b_lbl(c, cont_lbl);
+                        } else {
+                            /* ShortBigInt * ShortBigInt: fuse with immediately following
+                             * OP_add_loc or OP_add + OP_put_loc* into 2/3-limb BigInt in-place! */
+                            int fuse_mode = 0; /* 1=OP_add_loc, 2=OP_add+OP_put_loc */
+                            uint32_t fuse_lidx = 0, fuse_join_pc = 0;
+                            if (next_pos < bc_len && cu->pc_labels[next_pos] < 0 &&
+                                !(cu->boundaries[next_pos >> 3] & (1u << (next_pos & 7u))) &&
+                                (!cu->cur_lp1 || next_pos < cu->loops[cu->cur_lp1 - 1u].end_pc)) {
+                                if (bc[next_pos] == OP_add_loc && next_pos + 2u <= bc_len) {
+                                    uint32_t li = bc[next_pos + 1];
+                                    uint32_t jp = next_pos + 2u;
+                                    if (li < (uint32_t)b->var_count &&
+                                        !a64_t2_find_pin(cu, 0, li) && jp < bc_len &&
+                                        (!cu->cur_lp1 || jp < cu->loops[cu->cur_lp1 - 1u].end_pc)) {
+                                        fuse_mode = 1;
+                                        fuse_lidx = li;
+                                        fuse_join_pc = jp;
+                                    }
+                                } else if (bc[next_pos] == OP_add && next_pos + 2u <= bc_len &&
+                                           cu->pc_labels[next_pos + 1u] < 0 &&
+                                           !(cu->boundaries[(next_pos + 1u) >> 3] &
+                                             (1u << ((next_pos + 1u) & 7u)))) {
+                                    uint8_t pop = bc[next_pos + 1u];
+                                    uint32_t li = UINT32_MAX, jp = 0;
+                                    if (pop >= OP_put_loc0 && pop <= OP_put_loc3) {
+                                        li = (uint32_t)(pop - OP_put_loc0);
+                                        jp = next_pos + 2u;
+                                    } else if (pop == OP_put_loc8 && next_pos + 3u <= bc_len) {
+                                        li = bc[next_pos + 2u];
+                                        jp = next_pos + 3u;
+                                    } else if (pop == OP_put_loc && next_pos + 4u <= bc_len) {
+                                        li = get_u16(bc + next_pos + 2u);
+                                        jp = next_pos + 4u;
+                                    }
+                                    if (li < (uint32_t)b->var_count &&
+                                        !a64_t2_find_pin(cu, 0, li) && jp < bc_len &&
+                                        (!cu->cur_lp1 || jp < cu->loops[cu->cur_lp1 - 1u].end_pc)) {
+                                        fuse_mode = 2;
+                                        fuse_lidx = li;
+                                        fuse_join_pc = jp;
+                                    }
+                                }
+                            }
+                            a64_smull_rr(c, A64_X14, A64_X0, A64_X1);
+                            if (fuse_mode != 0) {
+                                if (cu->pc_labels[fuse_join_pc] < 0)
+                                    cu->pc_labels[fuse_join_pc] = tb_new_label(c);
+                                cu->boundaries[fuse_join_pc >> 3] |=
+                                    (uint8_t)(1u << (fuse_join_pc & 7u));
+                                int32_t fuse_lbl = cu->pc_labels[fuse_join_pc];
+                                int32_t acc_big = tb_new_label(c), chk_l3 = tb_new_label(c);
+                                int32_t l3_nc = tb_new_label(c);
+                                int32_t ldisp = (int32_t)(fuse_lidx * 16u);
+                                if (fuse_mode == 1) {
+                                    a64_ldp_jsval(c, A64_X10, A64_X11, A64_TJIT_LOC, ldisp);
+                                    a64_cmp_ri(c, 0, A64_X11, JS_TAG_SHORT_BIG_INT);
+                                    a64_b_cond_lbl(c, A64_CC_NE, acc_big);
+                                    a64_sxtw(c, A64_X15, A64_X10);
+                                    a64_addsub_sreg(c, 1, 0, 1, A64_X15, A64_X15, A64_X14, 0, 0);
+                                    a64_b_cond_lbl(c, A64_CC_VS, slow_lbl);
+                                    a64_cmp_sxtw(c, A64_X15, A64_X15);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                    a64_mov_rr(c, 0, A64_X15, A64_X15);
+                                    a64_str64(c, A64_X15, A64_TJIT_LOC, ldisp);
+                                    a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 32);
+                                    a64_b_lbl(c, fuse_lbl);
+
+                                    tb_bind_label(c, acc_big);
+                                    a64_cmn_ri(c, 0, A64_X11, -JS_TAG_BIG_INT);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                    a64_ldr32(c, A64_X12, A64_X10, A64_QJS_REF_COUNT_OFF);
+                                    a64_cmp_ri(c, 0, A64_X12, 1);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                } else {
+                                    a64_ldp_jsval(c, A64_X10, A64_X11, A64_TJIT_SP, -48);
+                                    a64_ldp_jsval(c, A64_X12, A64_X13, A64_TJIT_LOC, ldisp);
+                                    a64_cmp_ri(c, 0, A64_X11, JS_TAG_SHORT_BIG_INT);
+                                    a64_b_cond_lbl(c, A64_CC_NE, acc_big);
+                                    a64_tbnz_lbl(c, A64_X13, 31, slow_lbl);
+                                    a64_sxtw(c, A64_X15, A64_X10);
+                                    a64_addsub_sreg(c, 1, 0, 1, A64_X15, A64_X15, A64_X14, 0, 0);
+                                    a64_b_cond_lbl(c, A64_CC_VS, slow_lbl);
+                                    a64_cmp_sxtw(c, A64_X15, A64_X15);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                    a64_mov_rr(c, 0, A64_X15, A64_X15);
+                                    a64_mov_ri64(c, A64_X11, JS_TAG_SHORT_BIG_INT);
+                                    a64_stp_jsval(c, A64_X15, A64_X11, A64_TJIT_LOC, ldisp);
+                                    a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 48);
+                                    a64_b_lbl(c, fuse_lbl);
+
+                                    tb_bind_label(c, acc_big);
+                                    a64_cmn_ri(c, 0, A64_X11, -JS_TAG_BIG_INT);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                    a64_cmp_rr(c, 1, A64_X10, A64_X12);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                    a64_cmp_rr(c, 0, A64_X11, A64_X13);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                    a64_ldr32(c, A64_X12, A64_X10, A64_QJS_REF_COUNT_OFF);
+                                    a64_cmp_ri(c, 0, A64_X12, 2);
+                                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                }
+                                a64_ldr32(c, A64_X12, A64_X10, (int64_t)offsetof(JSBigInt, len));
+                                a64_cmp_ri(c, 0, A64_X12, 2);
+                                a64_b_cond_lbl(c, A64_CC_NE, chk_l3);
+                                a64_ldr64(c, A64_X15, A64_X10, (int64_t)offsetof(JSBigInt, tab));
+                                a64_addsub_sreg(c, 1, 0, 1, A64_X15, A64_X15, A64_X14, 0, 0);
+                                a64_b_cond_lbl(c, A64_CC_VS, slow_lbl);
+                                a64_cmp_sxtw(c, A64_X15, A64_X15);
+                                a64_b_cond_lbl(c, A64_CC_EQ, slow_lbl);
+                                if (fuse_mode == 2) {
+                                    a64_movz(c, 0, A64_X12, 1, 0);
+                                    a64_str32(c, A64_X12, A64_X10, A64_QJS_REF_COUNT_OFF);
+                                }
+                                a64_str64(c, A64_X15, A64_X10, (int64_t)offsetof(JSBigInt, tab));
+                                a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP,
+                                           (fuse_mode == 2) ? 48 : 32);
+                                a64_b_lbl(c, fuse_lbl);
+
+                                tb_bind_label(c, chk_l3);
+                                a64_cmp_ri(c, 0, A64_X12, 3);
+                                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                a64_tbnz_lbl(c, A64_X14, 63, slow_lbl);
+                                a64_ldr32(c, A64_X13, A64_X10,
+                                          (int64_t)(offsetof(JSBigInt, tab) + 8));
+                                a64_tbnz_lbl(c, A64_X13, 31, slow_lbl);
+                                a64_ldr64(c, A64_X15, A64_X10, (int64_t)offsetof(JSBigInt, tab));
+                                a64_addsub_sreg(c, 1, 0, 1, A64_X15, A64_X15, A64_X14, 0, 0);
+                                a64_b_cond_lbl(c, A64_CC_CC, l3_nc);
+                                a64_add_ri(c, 0, A64_X13, A64_X13, 1);
+                                a64_tbnz_lbl(c, A64_X13, 31, slow_lbl);
+                                tb_bind_label(c, l3_nc);
+                                if (fuse_mode == 2) {
+                                    a64_movz(c, 0, A64_X12, 1, 0);
+                                    a64_str32(c, A64_X12, A64_X10, A64_QJS_REF_COUNT_OFF);
+                                }
+                                a64_str64(c, A64_X15, A64_X10, (int64_t)offsetof(JSBigInt, tab));
+                                a64_str32(c, A64_X13, A64_X10,
+                                          (int64_t)(offsetof(JSBigInt, tab) + 8));
+                                a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP,
+                                           (fuse_mode == 2) ? 48 : 32);
+                                a64_b_lbl(c, fuse_lbl);
+                            } else {
+                                a64_cmp_sxtw(c, A64_X14, A64_X14);
+                                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                                a64_mov_rr(c, 0, A64_X14, A64_X14);
+                                a64_mov_ri64(c, A64_X11, JS_TAG_SHORT_BIG_INT);
+                                a64_stp_jsval(c, A64_X14, A64_X11, A64_TJIT_SP, -32);
+                                a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                                a64_b_lbl(c, cont_lbl);
+                            }
+                        }
+                    }
                 }
                 tb_bind_label(c, do_f64);
                 if (op == OP_add)
@@ -7797,6 +8042,94 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
 
         case OP_put_field: {
             uint32_t atom = get_u32(bc + pos + 1);
+            if (atom == JS_ATOM_length) {
+                a64_t2_flush_vs(cu, pos);
+                size_t fa_o = tjit_bf_layout()->obj_fast_arr_off;
+                uint8_t fa_m = tjit_bf_layout()->obj_fast_arr_mask;
+                int32_t cont_lbl = tb_new_label(c);
+                int32_t pl_chk_sparse = tb_new_label(c);
+                int32_t pl_fast_arr = tb_new_label(c);
+                int32_t pl_set_prop = tb_new_label(c);
+                int32_t slow_lbl =
+                    a64_t2_add_cold(cu, A64_T2_COLD_HELPER0_U32, pos, next_pos, cont_lbl,
+                                    (void *)(uintptr_t)tjit_slow_put_field, atom, 0, NULL);
+                a64_ldp_jsval(c, A64_X8, A64_X1, A64_TJIT_SP, -32);
+                a64_cmn_ri(c, 0, A64_X1, 1);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldp_jsval(c, A64_X0, A64_X2, A64_TJIT_SP, -16);
+                a64_cbnz_lbl(c, 0, A64_X2, slow_lbl);
+                a64_tbnz_lbl(c, A64_X0, 31, slow_lbl);
+                a64_ldr32(c, A64_X9, A64_X8, A64_QJS_REF_COUNT_OFF);
+                a64_cmp_ri(c, 0, A64_X9, 1);
+                a64_b_cond_lbl(c, A64_CC_LE, slow_lbl);
+                a64_ldrh(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, class_id));
+                a64_cmp_ri(c, 0, A64_X10, JS_CLASS_ARRAY);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_ldr64(c, A64_X10, A64_X8, (int64_t)offsetof(JSObject, shape));
+                a64_cbz_lbl(c, 1, A64_X10, slow_lbl);
+                /* Check writable length at prop[0]: fast check shape == ctx->array_shape first */
+                a64_ldr64(c, A64_X11, A64_TJIT_CTX, (int64_t)offsetof(JSContext, array_shape));
+                a64_cmp_rr(c, 1, A64_X10, A64_X11);
+                a64_b_cond_lbl(c, A64_CC_EQ, pl_fast_arr);
+                /* General array shape: verify prop[0] is writable JS_ATOM_length */
+                {
+                    const int32_t pl_ht_p1 = (int32_t)(offsetof(JSShape, hash_table) >> 2) + 1;
+                    a64_ldr32(c, A64_X11, A64_X10, (int64_t)offsetof(JSShape, prop_count));
+                    a64_cmp_ri(c, 0, A64_X11, 1);
+                    a64_b_cond_lbl(c, A64_CC_LO, slow_lbl);
+                    a64_ldr32(c, A64_X12, A64_X10, (int64_t)offsetof(JSShape, prop_hash_mask));
+                    a64_add_ri(c, 1, A64_X12, A64_X12, pl_ht_p1);
+                    a64_add_ext64(c, A64_X13, A64_X10, A64_X12, 2);
+                    a64_ldr32(c, A64_X12, A64_X13, 4);
+                    a64_mov_ri32(c, A64_X14, JS_ATOM_length);
+                    a64_cmp_rr(c, 0, A64_X12, A64_X14);
+                    a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                    a64_ldr32(c, A64_X12, A64_X13, 0);
+                    a64_lsr_ri(c, 0, A64_X12, A64_X12, 26);
+                    a64_mov_ri32(c, A64_X14, JS_PROP_WRITABLE);
+                    a64_tst_rr(c, 0, A64_X12, A64_X14);
+                    a64_b_cond_lbl(c, A64_CC_EQ, slow_lbl);
+                }
+                tb_bind_label(c, pl_fast_arr);
+                a64_ldrb(c, A64_X11, A64_X8, (int64_t)fa_o);
+                a64_mov_ri32(c, A64_X12, fa_m);
+                a64_tst_rr(c, 0, A64_X11, A64_X12);
+                a64_b_cond_lbl(c, A64_CC_EQ, pl_chk_sparse);
+                a64_ldr32(c, A64_X11, A64_X8, (int64_t)offsetof(JSObject, u.array.count));
+                a64_cmp_rr(c, 0, A64_X0, A64_X11);
+                a64_b_cond_lbl(c, A64_CC_HS, pl_set_prop);
+                /* Fast 1-element shrink (e.g. arr.length = i or arr.length--) for non-ref element */
+                a64_add_ri(c, 0, A64_X12, A64_X0, 1);
+                a64_cmp_rr(c, 0, A64_X12, A64_X11);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+                a64_uxtw(c, A64_X12, A64_X0);
+                a64_ldr64(c, A64_X13, A64_X8, (int64_t)offsetof(JSObject, u.array.u.values));
+                a64_add_ext64(c, A64_X13, A64_X13, A64_X12, 4);
+                a64_ldr32(c, A64_X14, A64_X13, 8);
+                a64_cmn_ri(c, 0, A64_X14, 9);
+                a64_b_cond_lbl(c, A64_CC_HS, slow_lbl);
+                a64_mov_ri64(c, A64_X14, JS_TAG_UNDEFINED);
+                a64_stp_jsval(c, A64_XZR, A64_X14, A64_X13, 0);
+                a64_str32(c, A64_X0, A64_X8, (int64_t)offsetof(JSObject, u.array.count));
+                a64_b_lbl(c, pl_set_prop);
+
+                tb_bind_label(c, pl_chk_sparse);
+                a64_ldr32(c, A64_X11, A64_X10, (int64_t)offsetof(JSShape, prop_count));
+                a64_ldr32(c, A64_X12, A64_X10, (int64_t)offsetof(JSShape, deleted_prop_count));
+                a64_add_ri(c, 0, A64_X12, A64_X12, 1);
+                a64_cmp_rr(c, 0, A64_X11, A64_X12);
+                a64_b_cond_lbl(c, A64_CC_NE, slow_lbl);
+
+                tb_bind_label(c, pl_set_prop);
+                a64_ldr64(c, A64_X13, A64_X8, (int64_t)offsetof(JSObject, prop));
+                a64_mov_rr(c, 0, A64_X0, A64_X0);
+                a64_stp_jsval(c, A64_X0, A64_XZR, A64_X13, 0);
+                a64_sub_ri(c, 0, A64_X9, A64_X9, 1);
+                a64_str32(c, A64_X9, A64_X8, A64_QJS_REF_COUNT_OFF);
+                a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 32);
+                tb_bind_label(c, cont_lbl);
+                break;
+            }
 #ifdef QJS_PROPERTY_IC
             JSPropertyICSite *site =
                 (ctx->rt->property_ic_mode == 1 && b->property_ic != JS_IC_DISABLED)
@@ -8760,14 +9093,23 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 A64T2VSlot recv = cu->vs[cu->vs_depth - 3u];
                 const A64T2PinSlot *ps = a64_t2_find_pin(cu, recv.is_arg, recv.idx);
                 if (ps && ps->hoist_fast_arr == 1u) {
-                    A64T2VSlot idxv = cu->vs[cu->vs_depth - 2u];
-                    A64T2VSlot valv = cu->vs[cu->vs_depth - 1u];
+                    while (cu->vs_depth > 3u)
+                        a64_t2_flush_vs_bottom(cu, pos);
+                    A64T2VSlot idxv = cu->vs[1];
+                    A64T2VSlot valv = cu->vs[2];
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int32_t el_ok = tb_new_label(c);
+                    int32_t pe1_done = tb_new_label(c);
+                    int32_t pe1_app = tb_new_label(c);
+                    int32_t pe1_oob = tb_new_label(c);
+                    int32_t slow_lbl =
+                        a64_t2_add_cold(cu, A64_T2_COLD_HELPER0, pos, next_pos, pe1_done,
+                                        (void *)(uintptr_t)tjit_slow_put_array_el, 0, 0, NULL);
                     int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
                     a64_ldr32(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
                     a64_cmp_rr(c, 0, ir, A64_X11);
-                    a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
+                    a64_b_cond_lbl(c, A64_CC_EQ, pe1_app);
+                    a64_b_cond_lbl(c, A64_CC_HI, pe1_oob);
                     a64_uxtw(c, A64_X9, ir);
                     a64_ldr64(c, A64_X10, ps->reg, (int64_t)offsetof(JSObject, u.array.u.values));
                     a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 4);
@@ -8794,6 +9136,73 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                         a64_mov_ri64(c, A64_X15, JS_TAG_FLOAT64);
                         a64_stp_jsval(c, A64_X8, A64_X15, A64_X10, 0);
                     }
+                    a64_b_lbl(c, pe1_done);
+
+                    tb_bind_label(c, pe1_app);
+                    {
+                        size_t ext_o = tjit_bf_layout()->obj_ext_off;
+                        uint8_t ext_m = tjit_bf_layout()->obj_ext_mask;
+                        size_t sap_o = tjit_bf_layout()->ctx_sap_off;
+                        uint8_t sap_m = tjit_bf_layout()->ctx_sap_mask;
+                        a64_ldr32(c, A64_X14, ps->reg,
+                                  (int64_t)offsetof(JSObject, u.array.u1.size));
+                        a64_cmp_rr(c, 0, A64_X11, A64_X14);
+                        a64_b_cond_lbl(c, A64_CC_HS, pe1_oob);
+                        a64_ldrb(c, A64_X14, ps->reg, (int64_t)ext_o);
+                        a64_mov_ri32(c, A64_X15, ext_m);
+                        a64_tst_rr(c, 0, A64_X14, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_EQ, pe1_oob);
+                        a64_ldrb(c, A64_X14, A64_TJIT_CTX, (int64_t)sap_o);
+                        a64_mov_ri32(c, A64_X15, sap_m);
+                        a64_tst_rr(c, 0, A64_X14, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_EQ, pe1_oob);
+                        a64_ldr64(c, A64_X14, ps->reg, (int64_t)offsetof(JSObject, shape));
+                        a64_ldr64(c, A64_X15, A64_TJIT_CTX,
+                                  (int64_t)offsetof(JSContext, array_shape));
+                        a64_cmp_rr(c, 1, A64_X14, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_NE, pe1_oob);
+                        a64_ldr64(c, A64_X14, ps->reg, (int64_t)offsetof(JSObject, prop));
+                        a64_ldr32(c, A64_X15, A64_X14, 8);
+                        a64_cbnz_lbl(c, 0, A64_X15, pe1_oob);
+                        a64_ldr32(c, A64_X15, A64_X14, 0);
+                        a64_cmp_rr(c, 0, A64_X11, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_NE, pe1_oob);
+                        a64_uxtw(c, A64_X9, A64_X11);
+                        a64_add_ri(c, 0, A64_X12, A64_X11, 1);
+                        a64_str32(c, A64_X12, A64_X14, 0);
+                        a64_str32(c, A64_X12, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
+                        a64_ldr64(c, A64_X10, ps->reg,
+                                  (int64_t)offsetof(JSObject, u.array.u.values));
+                        a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 4);
+                        a64_b_lbl(c, el_ok);
+                    }
+
+                    tb_bind_label(c, pe1_oob);
+                    a64_mov_rr(c, 0, A64_X8, ir);
+                    a64_ldr32(c, A64_X12, ps->reg, A64_QJS_REF_COUNT_OFF);
+                    a64_add_ri(c, 0, A64_X12, A64_X12, 1);
+                    a64_str32(c, A64_X12, ps->reg, A64_QJS_REF_COUNT_OFF);
+                    a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
+                    a64_stp_jsval(c, ps->reg, A64_X13, A64_TJIT_SP, 0);
+                    a64_stp_jsval(c, A64_X8, A64_XZR, A64_TJIT_SP, 16);
+                    if (a64_t2_vs_is_i32(&valv)) {
+                        int vr = a64_t2_load_vs_i32_reg(c, &valv, A64_X9);
+                        a64_mov_rr(c, 0, A64_X9, vr);
+                        a64_stp_jsval(c, A64_X9, A64_XZR, A64_TJIT_SP, 32);
+                    } else if (valv.kind == A64_VS_TMP_BOOL) {
+                        a64_mov_rr(c, 0, A64_X9, valv.reg);
+                        a64_mov_ri64(c, A64_X13, JS_TAG_BOOL);
+                        a64_stp_jsval(c, A64_X9, A64_X13, A64_TJIT_SP, 32);
+                    } else {
+                        int vd = a64_t2_load_vs_f64_reg(c, &valv, A64_D0, A64_X9);
+                        a64_fmov_xd(c, A64_X9, vd);
+                        a64_mov_ri64(c, A64_X13, JS_TAG_FLOAT64);
+                        a64_stp_jsval(c, A64_X9, A64_X13, A64_TJIT_SP, 32);
+                    }
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 48);
+                    a64_b_lbl(c, slow_lbl);
+
+                    tb_bind_label(c, pe1_done);
                     a64_t2_release_vslot_reg(cu, &idxv);
                     a64_t2_release_vslot_reg(cu, &valv);
                     cu->vs_depth -= 3u;
@@ -8801,16 +9210,24 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 }
                 if (ps && ps->hoist_fast_arr == 3u) {
                     /* LICM-4 Hoisted Writable Array OR TypedArray Zero-Box Store! */
-                    A64T2VSlot idxv = cu->vs[cu->vs_depth - 2u];
-                    A64T2VSlot valv = cu->vs[cu->vs_depth - 1u];
+                    while (cu->vs_depth > 3u)
+                        a64_t2_flush_vs_bottom(cu, pos);
+                    A64T2VSlot idxv = cu->vs[1];
+                    A64T2VSlot valv = cu->vs[2];
                     int32_t deopt_lbl = a64_t2_add_deopt(cu, pos);
                     int32_t pe_ta = tb_new_label(c), pe_i32 = tb_new_label(c);
                     int32_t pe_u8 = tb_new_label(c), pe_u8c = tb_new_label(c);
                     int32_t pe_el_ok = tb_new_label(c), pe_done = tb_new_label(c);
+                    int32_t pe_app = tb_new_label(c);
+                    int32_t pe_oob = tb_new_label(c);
+                    int32_t slow_lbl =
+                        a64_t2_add_cold(cu, A64_T2_COLD_HELPER0, pos, next_pos, pe_done,
+                                        (void *)(uintptr_t)tjit_slow_put_array_el, 0, 0, NULL);
                     int ir = a64_t2_load_vs_i32_spec(cu, pos, c, &idxv, A64_X8, A64_X14, deopt_lbl);
                     a64_ldr32(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
                     a64_cmp_rr(c, 0, ir, A64_X11);
-                    a64_b_cond_lbl(c, A64_CC_HS, deopt_lbl);
+                    a64_b_cond_lbl(c, A64_CC_EQ, pe_app);
+                    a64_b_cond_lbl(c, A64_CC_HI, pe_oob);
                     a64_uxtw(c, A64_X9, ir);
                     a64_ldrh(c, A64_X11, ps->reg, (int64_t)offsetof(JSObject, class_id));
                     a64_cmp_ri(c, 0, A64_X11, JS_CLASS_ARRAY);
@@ -8941,6 +9358,74 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                         a64_add_rr(c, 1, A64_X10, A64_X10, A64_X9);
                         a64_strb(c, A64_X13, A64_X10, 0);
                     }
+                    a64_b_lbl(c, pe_done);
+
+                    tb_bind_label(c, pe_app);
+                    {
+                        size_t ext_o = tjit_bf_layout()->obj_ext_off;
+                        uint8_t ext_m = tjit_bf_layout()->obj_ext_mask;
+                        size_t sap_o = tjit_bf_layout()->ctx_sap_off;
+                        uint8_t sap_m = tjit_bf_layout()->ctx_sap_mask;
+                        a64_ldrh(c, A64_X14, ps->reg, (int64_t)offsetof(JSObject, class_id));
+                        a64_cmp_ri(c, 0, A64_X14, JS_CLASS_ARRAY);
+                        a64_b_cond_lbl(c, A64_CC_NE, pe_oob);
+                        a64_ldr32(c, A64_X14, ps->reg,
+                                  (int64_t)offsetof(JSObject, u.array.u1.size));
+                        a64_cmp_rr(c, 0, A64_X11, A64_X14);
+                        a64_b_cond_lbl(c, A64_CC_HS, pe_oob);
+                        a64_ldrb(c, A64_X14, ps->reg, (int64_t)ext_o);
+                        a64_mov_ri32(c, A64_X15, ext_m);
+                        a64_tst_rr(c, 0, A64_X14, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_EQ, pe_oob);
+                        a64_ldrb(c, A64_X14, A64_TJIT_CTX, (int64_t)sap_o);
+                        a64_mov_ri32(c, A64_X15, sap_m);
+                        a64_tst_rr(c, 0, A64_X14, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_EQ, pe_oob);
+                        a64_ldr64(c, A64_X14, ps->reg, (int64_t)offsetof(JSObject, shape));
+                        a64_ldr64(c, A64_X15, A64_TJIT_CTX,
+                                  (int64_t)offsetof(JSContext, array_shape));
+                        a64_cmp_rr(c, 1, A64_X14, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_NE, pe_oob);
+                        a64_ldr64(c, A64_X14, ps->reg, (int64_t)offsetof(JSObject, prop));
+                        a64_ldr32(c, A64_X15, A64_X14, 8);
+                        a64_cbnz_lbl(c, 0, A64_X15, pe_oob);
+                        a64_ldr32(c, A64_X15, A64_X14, 0);
+                        a64_cmp_rr(c, 0, A64_X11, A64_X15);
+                        a64_b_cond_lbl(c, A64_CC_NE, pe_oob);
+                        a64_uxtw(c, A64_X9, A64_X11);
+                        a64_add_ri(c, 0, A64_X12, A64_X11, 1);
+                        a64_str32(c, A64_X12, A64_X14, 0);
+                        a64_str32(c, A64_X12, ps->reg, (int64_t)offsetof(JSObject, u.array.count));
+                        a64_ldr64(c, A64_X10, ps->reg,
+                                  (int64_t)offsetof(JSObject, u.array.u.values));
+                        a64_add_ext64(c, A64_X10, A64_X10, A64_X9, 4);
+                        a64_b_lbl(c, pe_el_ok);
+                    }
+
+                    tb_bind_label(c, pe_oob);
+                    a64_mov_rr(c, 0, A64_X8, ir);
+                    a64_ldr32(c, A64_X12, ps->reg, A64_QJS_REF_COUNT_OFF);
+                    a64_add_ri(c, 0, A64_X12, A64_X12, 1);
+                    a64_str32(c, A64_X12, ps->reg, A64_QJS_REF_COUNT_OFF);
+                    a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
+                    a64_stp_jsval(c, ps->reg, A64_X13, A64_TJIT_SP, 0);
+                    a64_stp_jsval(c, A64_X8, A64_XZR, A64_TJIT_SP, 16);
+                    if (a64_t2_vs_is_i32(&valv)) {
+                        int vr = a64_t2_load_vs_i32_reg(c, &valv, A64_X9);
+                        a64_mov_rr(c, 0, A64_X9, vr);
+                        a64_stp_jsval(c, A64_X9, A64_XZR, A64_TJIT_SP, 32);
+                    } else if (valv.kind == A64_VS_TMP_BOOL) {
+                        a64_mov_rr(c, 0, A64_X9, valv.reg);
+                        a64_mov_ri64(c, A64_X13, JS_TAG_BOOL);
+                        a64_stp_jsval(c, A64_X9, A64_X13, A64_TJIT_SP, 32);
+                    } else {
+                        int vd = a64_t2_load_vs_f64_reg(c, &valv, A64_D0, A64_X9);
+                        a64_fmov_xd(c, A64_X9, vd);
+                        a64_mov_ri64(c, A64_X13, JS_TAG_FLOAT64);
+                        a64_stp_jsval(c, A64_X9, A64_X13, A64_TJIT_SP, 32);
+                    }
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 48);
+                    a64_b_lbl(c, slow_lbl);
 
                     tb_bind_label(c, pe_done);
                     a64_t2_release_vslot_reg(cu, &idxv);
@@ -10794,6 +11279,11 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 break;
             case OP_special_object: {
                 uint8_t sarg = bc[pos + 1];
+                if (sarg == OP_SPECIAL_OBJECT_NULL_PROTO) {
+                    a64_t2_emit_synced_helper(cu, pos, (void *)(uintptr_t)tjit_slow_null_proto, 1,
+                                              &did_helper);
+                    break;
+                }
                 if (sarg == OP_SPECIAL_OBJECT_THIS_FUNC && a64_t2_is_self_callee_push_pc(cu, pos)) {
                     a64_ldr64(c, A64_X0, A64_TJIT_ST, (int64_t)offsetof(TJitState, func_obj));
                     a64_mov_ri32(c, A64_X1, TJIT_TAG_BORROWED_SELF);

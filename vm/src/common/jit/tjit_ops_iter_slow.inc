@@ -582,9 +582,14 @@ static __maybe_unused int tjit_slow_special_object(TJitState *st, int arg)
     case OP_SPECIAL_OBJECT_IMPORT_META:
         v = js_import_meta(ctx);
         break;
-    case OP_SPECIAL_OBJECT_NULL_PROTO:
-        v = JS_NewObjectProtoClass(ctx, JS_NULL, JS_CLASS_OBJECT);
+    case OP_SPECIAL_OBJECT_NULL_PROTO: {
+        JSShape *sh = find_hashed_shape_proto(ctx->rt, NULL);
+        if (likely(sh != NULL))
+            v = tjit_alloc_object_with_cap(ctx, js_dup_shape(sh), 0);
+        else
+            v = JS_NewObjectProtoClass(ctx, JS_NULL, JS_CLASS_OBJECT);
         break;
+    }
     default:
         return 1;
     }
@@ -592,6 +597,20 @@ static __maybe_unused int tjit_slow_special_object(TJitState *st, int arg)
         return 1;
     *sp++ = v;
     st->sp = sp;
+    return 0;
+}
+
+static __maybe_unused int tjit_slow_null_proto(TJitState *st)
+{
+    JSContext *ctx = st->ctx;
+    JSShape *sh = find_hashed_shape_proto(ctx->rt, NULL);
+    JSValue v = likely(sh != NULL) ? tjit_alloc_object_with_cap(ctx, js_dup_shape(sh), 0)
+                                   : JS_NewObjectProtoClass(ctx, JS_NULL, JS_CLASS_OBJECT);
+    if (unlikely(JS_IsException(v))) {
+        tjit_ensure_leaf_sf_pc(st, 2);
+        return 1;
+    }
+    *st->sp++ = v;
     return 0;
 }
 
@@ -3144,7 +3163,7 @@ static __maybe_unused int tjit_slow_for_in_next(TJitState *st)
         if (likely(p->class_id == JS_CLASS_FOR_IN_ITERATOR)) {
             JSForInIterator *it = p->u.for_in_iterator;
             if (it->is_array) {
-                if (it->idx >= it->array_length) {
+                if (unlikely(it->idx >= it->array_length)) {
                     sp[0] = JS_UNDEFINED;
                     sp[1] = JS_TRUE;
                     st->sp = sp + 2;
@@ -3155,32 +3174,77 @@ static __maybe_unused int tjit_slow_for_in_next(TJitState *st)
                     if (likely(arr->class_id == JS_CLASS_ARRAY && arr->fast_array &&
                                it->idx < arr->u.array.count)) {
                         uint32_t idx = it->idx;
-#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
                         JSValue key;
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
                         if (likely(idx < 100u && ctx->rt->fast_pools != NULL &&
                                    (idx < 10u ||
                                     ctx->rt->fast_pools->small_int_strings[idx - 10u] != NULL))) {
                             key = qjs_int_to_string_fast(ctx, (int32_t)idx);
-                        } else {
+                        } else if (likely(idx <= (uint32_t)INT32_MAX)) {
                             tjit_ensure_leaf_sf_pc(st, 1);
-                            key = (idx <= (uint32_t)INT32_MAX)
-                                      ? qjs_int_to_string_fast(ctx, (int32_t)idx)
-                                      : JS_AtomToString(ctx, __JS_AtomFromUInt32(idx));
+                            key = qjs_int_to_string_fast(ctx, (int32_t)idx);
+                        } else
+#endif
+                        {
+                            tjit_ensure_leaf_sf_pc(st, 1);
+                            key = JS_AtomToValue(ctx, __JS_AtomFromUInt32(idx));
                         }
-                        if (unlikely(JS_IsException(key)))
+                        if (unlikely(JS_IsException(key))) {
+                            tjit_ensure_leaf_sf_pc(st, 1);
                             return 1;
+                        }
                         it->idx = idx + 1;
                         sp[0] = key;
                         sp[1] = JS_FALSE;
                         st->sp = sp + 2;
                         return 0;
+                    }
+                }
+            } else if (it->fast_shape && JS_VALUE_GET_TAG(it->obj) == JS_TAG_OBJECT) {
+                JSObject *target = JS_VALUE_GET_OBJ(it->obj);
+                JSShape *fast_sh = it->fast_shape;
+                if (likely(!target->is_exotic && target->shape == fast_sh)) {
+                    JSShapeProperty *props = get_shape_prop(fast_sh);
+                    for (;;) {
+                        if (it->idx >= fast_sh->prop_count) {
+                            sp[0] = JS_UNDEFINED;
+                            sp[1] = JS_TRUE;
+                            st->sp = sp + 2;
+                            return 0;
+                        }
+                        JSShapeProperty *prs = &props[it->idx++];
+                        JSAtom cand = prs->atom;
+                        if (cand == JS_ATOM_NULL || !(prs->flags & JS_PROP_ENUMERABLE))
+                            continue;
+                        if (!__JS_AtomIsTaggedInt(cand) &&
+                            ctx->rt->atom_array[cand]->atom_type != JS_ATOM_TYPE_STRING)
+                            continue;
+                        JSValue key;
+                        if (__JS_AtomIsTaggedInt(cand)) {
+                            uint32_t idx = __JS_AtomToUInt32(cand);
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+                            if (likely(idx <= (uint32_t)INT32_MAX))
+                                key = qjs_int_to_string_fast(ctx, (int32_t)idx);
+                            else
 #endif
+                                key = JS_AtomToValue(ctx, cand);
+                        } else {
+                            key = JS_AtomToValue(ctx, cand);
+                        }
+                        if (unlikely(JS_IsException(key))) {
+                            tjit_ensure_leaf_sf_pc(st, 1);
+                            return 1;
+                        }
+                        sp[0] = key;
+                        sp[1] = JS_FALSE;
+                        st->sp = sp + 2;
+                        return 0;
                     }
                 }
             }
         }
     }
-    st->sf->cur_pc = st->pc + 1;
+    tjit_ensure_leaf_sf_pc(st, 1);
     if (unlikely(js_for_in_next(ctx, sp)))
         return 1;
     st->sp = sp + 2;
@@ -3366,6 +3430,8 @@ static inline int tjit_is_leaf_sf_safe_helper(const void *fn_ptr)
            fn_ptr == (const void *)(uintptr_t)tjit_slow_push_this ||
            fn_ptr == (const void *)(uintptr_t)tjit_fast_objlit_alloc ||
            fn_ptr == (const void *)(uintptr_t)tjit_slow_object ||
+           fn_ptr == (const void *)(uintptr_t)tjit_slow_null_proto ||
+           fn_ptr == (const void *)(uintptr_t)tjit_slow_for_in_next ||
            fn_ptr == (const void *)(uintptr_t)tjit_slow_define_field ||
            fn_ptr == (const void *)(uintptr_t)tjit_slow_array_from ||
            fn_ptr == (const void *)(uintptr_t)tjit_slow_fclosure ||

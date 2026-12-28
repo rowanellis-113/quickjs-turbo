@@ -719,6 +719,12 @@ static JSValue js_number_constructor(JSContext *ctx, JSValueConst new_target, in
 static JSValue js_number_isNaN(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
 static JSValue js_number_toString(JSContext *ctx, JSValueConst this_val, int argc,
                                   JSValueConst *argv, int magic);
+static JSValue js_number_toFixed(JSContext *ctx, JSValueConst this_val, int argc,
+                                 JSValueConst *argv);
+static JSValue js_number_toExponential(JSContext *ctx, JSValueConst this_val, int argc,
+                                       JSValueConst *argv);
+static JSValue js_number_toPrecision(JSContext *ctx, JSValueConst this_val, int argc,
+                                     JSValueConst *argv);
 static JSValue js_parseInt(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
 static JSValue js_bigint_constructor(JSContext *ctx, JSValueConst new_target, int argc,
                                      JSValueConst *argv);

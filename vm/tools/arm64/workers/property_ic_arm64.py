@@ -286,12 +286,14 @@ def _specialize_property_ic(text):
 .L{p}scalar_get_loc0_loc1_orig:"""
         text = _replace_exact(text, old_pair, new_pair, 1, f"{p}scalar_get_loc0_loc1")
 
-        pub_sync = ""
-        if p == "pub_":
-            pub_sync = """    adrp x10, qjs_aarch64_publish_clean
+        pub_sync = """    adrp x10, qjs_aarch64_publish_clean
     add x10, x10, :lo12:qjs_aarch64_publish_clean
     cmp x25, x10
     b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
     mov x25, x10
     ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
     str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]

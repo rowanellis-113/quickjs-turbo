@@ -218,6 +218,50 @@ tjit_bigint_add_sub_fast(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2, 
     if (t1 == JS_TAG_BIG_INT && t2 == JS_TAG_BIG_INT) {
         JSBigInt *p1 = (JSBigInt *)JS_VALUE_GET_PTR(op1);
         JSBigInt *p2 = (JSBigInt *)JS_VALUE_GET_PTR(op2);
+        if (p1->len == 2 && p2->len == 2) {
+            int64_t v1 = (int64_t)((uint64_t)p1->tab[0] | ((uint64_t)p1->tab[1] << 32));
+            int64_t v2 = (int64_t)((uint64_t)p2->tab[0] | ((uint64_t)p2->tab[1] << 32));
+            uint64_t ures = is_sub ? ((uint64_t)v1 - (uint64_t)v2) : ((uint64_t)v1 + (uint64_t)v2);
+            int ovf = is_sub
+                          ? (int)((((uint64_t)v1 ^ (uint64_t)v2) & ((uint64_t)v1 ^ ures)) >> 63)
+                          : (int)((((uint64_t)v1 ^ ~(uint64_t)v2) & ((uint64_t)v1 ^ ures)) >> 63);
+            if (likely(!ovf)) {
+                int64_t sres = (int64_t)ures;
+                JSRuntime *rt = ctx->rt;
+                if (unlikely(sres >= INT32_MIN && sres <= INT32_MAX)) {
+                    tjit_release_bi(rt, p1);
+                    tjit_release_bi(rt, p2);
+                    sp[-2] = __JS_NewShortBigInt(ctx, (js_slimb_t)sres);
+                    return 1;
+                }
+                if (JS_REF_COUNT(p1) == 1 && p1 != p2) {
+                    p1->tab[0] = (js_limb_t)ures;
+                    p1->tab[1] = (js_limb_t)(ures >> 32);
+                    tjit_release_bi(rt, p2);
+                    sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, p1);
+                    return 1;
+                }
+                if (JS_REF_COUNT(p2) == 1 && p1 != p2) {
+                    p2->tab[0] = (js_limb_t)ures;
+                    p2->tab[1] = (js_limb_t)(ures >> 32);
+                    tjit_release_bi(rt, p1);
+                    sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, p2);
+                    return 1;
+                }
+                JSBigInt *res = qjs_bigint_alloc_fast(ctx, 2);
+                tjit_release_bi(rt, p1);
+                tjit_release_bi(rt, p2);
+                if (unlikely(!res)) {
+                    sp[-2] = JS_UNDEFINED;
+                    sp[-1] = JS_UNDEFINED;
+                    return -1;
+                }
+                res->tab[0] = (js_limb_t)ures;
+                res->tab[1] = (js_limb_t)(ures >> 32);
+                sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, res);
+                return 1;
+            }
+        }
         if (likely(p1->len <= 9 && p2->len <= 9)) {
             uint64_t a[5], b[5], s[5];
             if (likely(p1->len == 8 && (p1->tab[7] >> 31) == 0)) {
@@ -282,6 +326,15 @@ tjit_bigint_add_sub_fast(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2, 
         if (sv == 0 && !(is_sub && t1 == JS_TAG_SHORT_BIG_INT)) {
             sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, bp);
             return 1;
+        }
+        if (!is_sub && sv > 0 && JS_REF_COUNT(bp) == 1 && bp->len >= 2) {
+            uint32_t lo = bp->tab[0];
+            uint32_t sum0 = lo + (uint32_t)sv;
+            if (likely(sum0 >= lo)) {
+                bp->tab[0] = sum0;
+                sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, bp);
+                return 1;
+            }
         }
         if (likely(bp->len <= 9)) {
             uint64_t a[5], b[5], s[5];
@@ -400,6 +453,27 @@ tjit_bi_mul_u256_words(const JSBigInt *a, const JSBigInt *b, uint64_t *r, int *o
     *out_neg = a_neg ^ b_neg;
     r[8] = 0;
     if (a == b) {
+        if (a2 == 0 && a3 == 0) {
+            __uint128_t p00 = (__uint128_t)a0 * a0;
+            __uint128_t p01 = (__uint128_t)a0 * a1;
+            __uint128_t p11 = (__uint128_t)a1 * a1;
+            uint64_t m1 = (uint64_t)p01;
+            uint64_t m2 = (uint64_t)(p01 >> 64);
+            uint64_t m3 = m2 >> 63;
+            m2 = (m2 << 1) | (m1 >> 63);
+            m1 = m1 << 1;
+            r[0] = (uint64_t)p00;
+            __uint128_t s1 = (__uint128_t)m1 + (uint64_t)(p00 >> 64);
+            r[1] = (uint64_t)s1;
+            __uint128_t s2 = p11 + m2 + (uint64_t)(s1 >> 64);
+            r[2] = (uint64_t)s2;
+            r[3] = m3 + (uint64_t)(s2 >> 64);
+            r[4] = 0;
+            r[5] = 0;
+            r[6] = 0;
+            r[7] = 0;
+            return 1;
+        }
         __uint128_t t = (__uint128_t)a0 * a1;
         uint64_t x1 = (uint64_t)t;
         t = (__uint128_t)a0 * a2 + (uint64_t)(t >> 64);
@@ -829,6 +903,117 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
     int t1 = JS_VALUE_GET_TAG(op1), t2 = JS_VALUE_GET_TAG(op2);
     if ((t1 == JS_TAG_BIG_INT || t1 == JS_TAG_SHORT_BIG_INT) &&
         (t2 == JS_TAG_BIG_INT || t2 == JS_TAG_SHORT_BIG_INT)) {
+        /* General in-place BigInt accumulator when `op1` is uniquely held by `sp[-2]` + the
+         * target local/arg overwritten by the immediately following OP_put_loc/OP_put_arg. */
+        if (t1 == JS_TAG_BIG_INT && st->b) {
+            JSBigInt *p1 = (JSBigInt *)JS_VALUE_GET_PTR(op1);
+            if (JS_REF_COUNT(p1) == 2 && p1->len >= 2 &&
+                (t2 == JS_TAG_SHORT_BIG_INT || JS_VALUE_GET_PTR(op2) != p1)) {
+                const uint8_t *nbc = st->pc + 1;
+                const uint8_t *bc_end = st->b->byte_code_buf + st->b->byte_code_len;
+                if (likely(nbc < bc_end)) {
+                    int nop = nbc[0];
+                    int32_t lidx = -1;
+                    int is_arg_acc = 0;
+                    if (st->var_buf) {
+                        if (nop >= OP_put_loc0 && nop <= OP_put_loc3)
+                            lidx = nop - OP_put_loc0;
+                        else if (nop == OP_put_loc8 && nbc + 1 < bc_end)
+                            lidx = nbc[1];
+                        else if (nop == OP_put_loc && nbc + 2 < bc_end)
+                            lidx = get_u16(nbc + 1);
+                    }
+                    if (lidx < 0 && st->arg_buf) {
+                        if (nop >= OP_put_arg0 && nop <= OP_put_arg3) {
+                            lidx = nop - OP_put_arg0;
+                            is_arg_acc = 1;
+                        } else if (nop == OP_put_arg && nbc + 2 < bc_end) {
+                            lidx = get_u16(nbc + 1);
+                            is_arg_acc = 1;
+                        }
+                    }
+                    if (lidx >= 0 && lidx < (is_arg_acc ? st->b->arg_count : st->b->var_count)) {
+                        JSValue sv = is_arg_acc ? st->arg_buf[lidx] : st->var_buf[lidx];
+                        if (JS_VALUE_GET_TAG(sv) == JS_TAG_BIG_INT &&
+                            JS_VALUE_GET_PTR(sv) == (void *)p1) {
+                            if (t2 == JS_TAG_SHORT_BIG_INT) {
+                                int32_t s2 = JS_VALUE_GET_SHORT_BIG_INT(op2);
+                                if (s2 > 0) {
+                                    uint32_t lo = p1->tab[0];
+                                    uint32_t sum0 = lo + (uint32_t)s2;
+                                    if (likely(sum0 >= lo)) {
+                                        p1->tab[0] = sum0;
+                                        sp[-2] = op1;
+                                        st->sp = sp - 1;
+                                        return 0;
+                                    }
+                                }
+                            } else if (p1->len == 8) {
+                                JSBigInt *p2 = (JSBigInt *)JS_VALUE_GET_PTR(op2);
+                                if (p2->len == 8) {
+                                    uint64_t a0 =
+                                        (uint64_t)p1->tab[0] | ((uint64_t)p1->tab[1] << 32);
+                                    uint64_t a1 =
+                                        (uint64_t)p1->tab[2] | ((uint64_t)p1->tab[3] << 32);
+                                    uint64_t a2 =
+                                        (uint64_t)p1->tab[4] | ((uint64_t)p1->tab[5] << 32);
+                                    uint64_t a3 =
+                                        (uint64_t)p1->tab[6] | ((uint64_t)p1->tab[7] << 32);
+                                    uint64_t b0 =
+                                        (uint64_t)p2->tab[0] | ((uint64_t)p2->tab[1] << 32);
+                                    uint64_t b1 =
+                                        (uint64_t)p2->tab[2] | ((uint64_t)p2->tab[3] << 32);
+                                    uint64_t b2 =
+                                        (uint64_t)p2->tab[4] | ((uint64_t)p2->tab[5] << 32);
+                                    uint64_t b3 =
+                                        (uint64_t)p2->tab[6] | ((uint64_t)p2->tab[7] << 32);
+                                    uint64_t r0 = a0 + b0, c0 = (r0 < a0);
+                                    uint64_t u1 = a1 + b1, r1 = u1 + c0, c1 = (u1 < a1) | (r1 < u1);
+                                    uint64_t u2 = a2 + b2, r2 = u2 + c1, c2 = (u2 < a2) | (r2 < u2);
+                                    uint64_t r3 = a3 + b3 + c2;
+                                    if (likely(!((((a3 ^ ~b3) & (a3 ^ r3)) >> 63)) &&
+                                               (int64_t)r3 != (int64_t)(int32_t)r3)) {
+                                        p1->tab[0] = (js_limb_t)r0;
+                                        p1->tab[1] = (js_limb_t)(r0 >> 32);
+                                        p1->tab[2] = (js_limb_t)r1;
+                                        p1->tab[3] = (js_limb_t)(r1 >> 32);
+                                        p1->tab[4] = (js_limb_t)r2;
+                                        p1->tab[5] = (js_limb_t)(r2 >> 32);
+                                        p1->tab[6] = (js_limb_t)r3;
+                                        p1->tab[7] = (js_limb_t)(r3 >> 32);
+                                        tjit_release_bi(ctx->rt, p2);
+                                        sp[-2] = op1;
+                                        st->sp = sp - 1;
+                                        return 0;
+                                    }
+                                }
+                            } else if (p1->len == 2) {
+                                JSBigInt *p2 = (JSBigInt *)JS_VALUE_GET_PTR(op2);
+                                if (p2->len == 2) {
+                                    int64_t v1 = (int64_t)((uint64_t)p1->tab[0] |
+                                                           ((uint64_t)p1->tab[1] << 32));
+                                    int64_t v2 = (int64_t)((uint64_t)p2->tab[0] |
+                                                           ((uint64_t)p2->tab[1] << 32));
+                                    uint64_t ures = (uint64_t)v1 + (uint64_t)v2;
+                                    int64_t sres = (int64_t)ures;
+                                    if (likely(!((((uint64_t)v1 ^ ~(uint64_t)v2) &
+                                                  ((uint64_t)v1 ^ ures)) >>
+                                                 63) &&
+                                               (sres < INT32_MIN || sres > INT32_MAX))) {
+                                        p1->tab[0] = (js_limb_t)ures;
+                                        p1->tab[1] = (js_limb_t)(ures >> 32);
+                                        tjit_release_bi(ctx->rt, p2);
+                                        sp[-2] = op1;
+                                        st->sp = sp - 1;
+                                        return 0;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         int rc = tjit_bigint_add_sub_fast(ctx, sp, op1, op2, 0);
         if (unlikely(rc < 0)) {
             tjit_ensure_leaf_sf_pc(st, 1);
@@ -940,6 +1125,30 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
             }
         }
         JSValue res = JS_ConcatString(ctx, op1, op2);
+        if (unlikely(JS_IsException(res))) {
+            st->sp = sp - 2;
+            tjit_ensure_leaf_sf_pc(st, 1);
+            return 1;
+        }
+        sp[-2] = res;
+        st->sp = sp - 1;
+        return 0;
+    }
+    if ((t2 == JS_TAG_STRING && JS_VALUE_GET_STRING(op2)->len == 0 &&
+         (t1 == JS_TAG_INT || JS_TAG_IS_FLOAT64(t1))) ||
+        (t1 == JS_TAG_STRING && JS_VALUE_GET_STRING(op1)->len == 0 &&
+         (t2 == JS_TAG_INT || JS_TAG_IS_FLOAT64(t2)))) {
+        JSValue num = (t2 == JS_TAG_STRING) ? op1 : op2;
+        JSValue estr = (t2 == JS_TAG_STRING) ? op2 : op1;
+        int nt = JS_VALUE_GET_TAG(num);
+        JSValue res;
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+        if (nt == JS_TAG_INT)
+            res = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(num));
+        else
+#endif
+            res = js_number_toString(ctx, num, 0, NULL, 1);
+        tjit_dec_or_free_val(ctx, estr);
         if (unlikely(JS_IsException(res))) {
             st->sp = sp - 2;
             tjit_ensure_leaf_sf_pc(st, 1);
@@ -1798,6 +2007,28 @@ static __maybe_unused int tjit_slow_add_loc(TJitState *st, int idx)
         st->var_buf[idx] = js_number(dl + dr);
         return 0;
     }
+    if ((lt == JS_TAG_BIG_INT || lt == JS_TAG_SHORT_BIG_INT) &&
+        (rt == JS_TAG_BIG_INT || rt == JS_TAG_SHORT_BIG_INT)) {
+        if (lt == JS_TAG_SHORT_BIG_INT && rt == JS_TAG_SHORT_BIG_INT) {
+            int64_t v =
+                (int64_t)JS_VALUE_GET_SHORT_BIG_INT(lhs) + (int64_t)JS_VALUE_GET_SHORT_BIG_INT(rhs);
+            if (likely(v >= INT32_MIN && v <= INT32_MAX)) {
+                st->var_buf[idx] = __JS_NewShortBigInt(ctx, (js_slimb_t)v);
+                st->sp = sp - 1;
+                return 0;
+            }
+        }
+        JSValue pair[2] = {lhs, rhs};
+        st->var_buf[idx] = JS_UNDEFINED;
+        st->sp = sp - 1;
+        int rc = tjit_bigint_add_sub_fast(ctx, pair + 2, lhs, rhs, 0);
+        if (unlikely(rc < 0)) {
+            tjit_ensure_leaf_sf_pc(st, 0);
+            return 1;
+        }
+        st->var_buf[idx] = pair[0];
+        return 0;
+    }
     if (likely(lt == JS_TAG_STRING && rt == JS_TAG_STRING)) {
         /* G6-4b parity for fused `loc += str` (TJIT_SLOW_ADD_LOC): lhs lives only in var_buf[idx],
          * so JS_REF_COUNT(p1) == 1 guarantees exclusive ownership (no alias/slice) for O(1) append. */
@@ -2524,7 +2755,8 @@ static __maybe_unused int tjit_slow_put_field(TJitState *st, uint32_t atom)
                  JS_VALUE_GET_TAG(sp[-1]) == JS_TAG_INT)) {
         JSObject *p = JS_VALUE_GET_OBJ(sp[-2]);
         int32_t nlen = JS_VALUE_GET_INT(sp[-1]);
-        if (likely(p->class_id == JS_CLASS_ARRAY && nlen >= 0 && p->shape->prop_count >= 1 &&
+        if (likely(p->class_id == JS_CLASS_ARRAY && nlen >= 0 && p->shape &&
+                   p->shape->prop_count >= 1 &&
                    get_shape_prop(p->shape)[0].atom == JS_ATOM_length &&
                    (get_shape_prop(p->shape)[0].flags & JS_PROP_WRITABLE))) {
             if (p->fast_array) {
