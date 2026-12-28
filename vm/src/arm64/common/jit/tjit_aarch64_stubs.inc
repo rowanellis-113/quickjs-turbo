@@ -5982,6 +5982,10 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     int32_t exc_lbl = tb_new_label(c);
     int32_t alloc_exc_lbl = tb_new_label(c);
     int32_t slow_lbl = tb_new_label(c);
+    int32_t ctor_after_t2 = tb_new_label(c);
+    int32_t ctor_t2_tramp = tb_new_label(c);
+    int32_t wrap_after_t2 = tb_new_label(c);
+    int32_t wrap_t2_tramp = tb_new_label(c);
 
     a64_bti_c(c);
     /* X9 = call_argv = X21 - (W1 << 4), X5 = caller_pc = X25 + W3 */
@@ -6169,6 +6173,9 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     a64_cbz_lbl(c, 1, A64_X8, try_wrap_lbl);
     a64_ldrb(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, disabled));
     a64_cbnz_lbl(c, 0, A64_X12, try_wrap_lbl);
+    a64_ldr32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, tier2_countdown));
+    a64_cbnz_lbl(c, 0, A64_X12, ctor_t2_tramp);
+    tb_bind_label(c, ctor_after_t2);
     a64_ldr32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, flags));
     a64_mov_ri32(c, A64_X13, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
     a64_and_rr(c, 0, A64_X12, A64_X12, A64_X13);
@@ -6240,6 +6247,9 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     a64_cbz_lbl(c, 1, A64_X8, slow_lbl);
     a64_ldrb(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, disabled));
     a64_cbnz_lbl(c, 0, A64_X12, slow_lbl);
+    a64_ldr32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, tier2_countdown));
+    a64_cbnz_lbl(c, 0, A64_X12, wrap_t2_tramp);
+    tb_bind_label(c, wrap_after_t2);
     a64_ldr32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, flags));
     a64_mov_ri32(c, A64_X13, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
     a64_and_rr(c, 0, A64_X12, A64_X12, A64_X13);
@@ -6892,6 +6902,54 @@ static uint8_t *tjit_a64_ensure_direct_ctor_stub(TJitRuntime *jrt)
     a64_add_ri(c, 1, A64_SP, A64_SP, CTOR_FRAME);
     a64_mov_ri32(c, A64_X0, 1);
     a64_ret(c);
+
+    /* Cold Tier-2 upgrade trampoline for direct_ctor_stub */
+    tb_bind_label(c, ctor_t2_tramp);
+    a64_sub_ri(c, 0, A64_X12, A64_X12, 1);
+    a64_str32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, tier2_countdown));
+    a64_cbnz_lbl(c, 0, A64_X12, ctor_after_t2);
+    a64_stp64_pre(c, A64_FP, A64_LR, A64_SP, -80);
+    a64_mov_sp(c, A64_FP, A64_SP);
+    a64_stp64(c, A64_X1, A64_X2, A64_SP, 16);
+    a64_stp64(c, A64_X5, A64_X6, A64_SP, 32);
+    a64_stp64(c, A64_X9, A64_X10, A64_SP, 48);
+    a64_str64(c, A64_X11, A64_SP, 64);
+    a64_mov_rr(c, 1, A64_X0, A64_X10);
+    a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_tier2_upgrade);
+    a64_mov_rr(c, 1, A64_X8, A64_X0);
+    a64_ldp64(c, A64_X1, A64_X2, A64_SP, 16);
+    a64_ldp64(c, A64_X5, A64_X6, A64_SP, 32);
+    a64_ldp64(c, A64_X9, A64_X10, A64_SP, 48);
+    a64_ldr64(c, A64_X11, A64_SP, 64);
+    a64_ldp64_post(c, A64_FP, A64_LR, A64_SP, 80);
+    a64_cbz_lbl(c, 1, A64_X8, try_wrap_lbl);
+    a64_ldrb(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, disabled));
+    a64_cbnz_lbl(c, 0, A64_X12, try_wrap_lbl);
+    a64_b_lbl(c, ctor_after_t2);
+
+    /* Cold Tier-2 upgrade trampoline for Class.create() wrapper's initialize() */
+    tb_bind_label(c, wrap_t2_tramp);
+    a64_sub_ri(c, 0, A64_X12, A64_X12, 1);
+    a64_str32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, tier2_countdown));
+    a64_cbnz_lbl(c, 0, A64_X12, wrap_after_t2);
+    a64_stp64_pre(c, A64_FP, A64_LR, A64_SP, -80);
+    a64_mov_sp(c, A64_FP, A64_SP);
+    a64_stp64(c, A64_X1, A64_X2, A64_SP, 16);
+    a64_stp64(c, A64_X5, A64_X6, A64_SP, 32);
+    a64_stp64(c, A64_X9, A64_X10, A64_SP, 48);
+    a64_stp64(c, A64_X11, A64_X7, A64_SP, 64);
+    a64_mov_rr(c, 1, A64_X0, A64_X7);
+    a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_tier2_upgrade);
+    a64_mov_rr(c, 1, A64_X8, A64_X0);
+    a64_ldp64(c, A64_X1, A64_X2, A64_SP, 16);
+    a64_ldp64(c, A64_X5, A64_X6, A64_SP, 32);
+    a64_ldp64(c, A64_X9, A64_X10, A64_SP, 48);
+    a64_ldp64(c, A64_X11, A64_X7, A64_SP, 64);
+    a64_ldp64_post(c, A64_FP, A64_LR, A64_SP, 80);
+    a64_cbz_lbl(c, 1, A64_X8, slow_lbl);
+    a64_ldrb(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, disabled));
+    a64_cbnz_lbl(c, 0, A64_X12, slow_lbl);
+    a64_b_lbl(c, wrap_after_t2);
 
     /* Slow Fallback: sync st->sp & st->pc, lazy-init st->sf, call tjit_slow_call_ctor */
     tb_bind_label(c, slow_lbl);
