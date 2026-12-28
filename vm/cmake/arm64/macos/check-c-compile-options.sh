@@ -36,6 +36,8 @@ check_token() {
             fi
             if [ "$is_cc1" = "1" ]; then
                 case "$tok" in
+                    -fsanitize-system-ignorelist=* | -fsanitize-ignorelist=*)
+                        ;;
                     *thread* | *memory* | *fuzzer* | *hwaddress* | *dataflow* | *cfi* | *safe-stack* | *shadow-call-stack* | -fsanitize-coverage*)
                         fail_flag "$tok" "MACOS_ARM64 QJS_SANITIZE_NATIVE_VM only admits ASan/UBSan flags"
                         ;;
@@ -198,7 +200,7 @@ if [ "$is_c" -eq 1 ]; then
     if [ "$has_rsp" -eq 1 ]; then
         cc_tmp=$(mktemp "${TMPDIR:-/tmp}/qjs-arm64-cc1.XXXXXX")
         (
-            if [ "$#" -gt 0 ]; then
+            while [ "$#" -gt 0 ]; do
                 case "$(basename "$1")" in
                     python* | pypy*)
                         while [ "$#" -gt 0 ]; do
@@ -209,15 +211,14 @@ if [ "$is_c" -eq 1 ]; then
                             fi
                         done
                         ;;
-                esac
-            fi
-            if [ "$#" -gt 0 ]; then
-                case "$(basename "$1")" in
                     ccache | sccache | distcc)
                         shift
                         ;;
+                    *)
+                        break
+                        ;;
                 esac
-            fi
+            done
             if [ "$#" -gt 0 ]; then
                 cc_bin="$1"
                 shift

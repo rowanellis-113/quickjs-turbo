@@ -3082,15 +3082,18 @@ class DockerBenchEnvTests(unittest.TestCase):
                 "#!/bin/sh\n"
                 'if [ "$1" = "-###" ]; then\n'
                 '  if [ -n "${FAKE_CC1_EXTRA:-}" ]; then\n'
-                '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/asan.txt" "%s"\\n\' "$FAKE_CC1_EXTRA" >&2\n'
+                '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/thread_memory_ws/asan.txt" "%s"\\n\' "$FAKE_CC1_EXTRA" >&2\n'
                 "  else\n"
-                '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/asan.txt"\\n\' >&2\n'
+                '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/thread_memory_ws/asan.txt"\\n\' >&2\n'
                 "  fi\n"
                 "fi\n"
                 "exit 0\n",
                 encoding="utf-8",
             )
             fake_cc.chmod(0o755)
+            fake_ccache = td_path / "ccache"
+            fake_ccache.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_ccache.chmod(0o755)
             fake_py = td_path / "python3"
             fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             fake_py.chmod(0o755)
@@ -3103,6 +3106,7 @@ class DockerBenchEnvTests(unittest.TestCase):
                     "/bin/sh",
                     str(macos_check_path),
                     "qjs",
+                    str(fake_ccache),
                     str(fake_py),
                     "-B",
                     "backport-core.py",
@@ -3125,6 +3129,7 @@ class DockerBenchEnvTests(unittest.TestCase):
                     "/bin/sh",
                     str(macos_check_path),
                     "qjs",
+                    str(fake_ccache),
                     str(fake_py),
                     "-B",
                     "backport-core.py",

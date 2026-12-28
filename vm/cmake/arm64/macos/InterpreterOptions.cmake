@@ -207,17 +207,17 @@ function(_qjs_macos_arm64_check_abi)
                 "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
         # Check the same C options the probe received, including active generator expressions.
         separate_arguments(_flags UNIX_COMMAND "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_upper}}")
-        if(EXISTS "${_probe_dir}/compile-options.txt")
-            file(READ "${_probe_dir}/compile-options.txt" _evaluated_options)
-        else()
-            set(_evaluated_options "")
-        endif()
-        foreach(_option IN LISTS _evaluated_options)
-            if(_option MATCHES "^SHELL:(.*)$")
-                separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
-                list(APPEND _flags ${_group})
-            else()
-                list(APPEND _flags "${_option}")
+        foreach(_opt_file "compile-options.txt" "compile-options-static.txt")
+            if(EXISTS "${_probe_dir}/${_opt_file}")
+                file(READ "${_probe_dir}/${_opt_file}" _evaluated_options)
+                foreach(_option IN LISTS _evaluated_options)
+                    if(_option MATCHES "^SHELL:(.*)$")
+                        separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
+                        list(APPEND _flags ${_group})
+                    else()
+                        list(APPEND _flags "${_option}")
+                    endif()
+                endforeach()
             endif()
         endforeach()
         if(_upper STREQUAL "DEBUG"
@@ -232,12 +232,23 @@ function(_qjs_macos_arm64_check_abi)
                            "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_upper}}")
         list(APPEND _flags ${_link_flags})
         foreach(_flag IN LISTS _flags)
-            if(_flag MATCHES
-               "^(-mabi=|-fpack-struct|-fshort-enums|-fsanitize|-mbranch-protection=)")
+            if(_flag MATCHES "^(-mabi=|-fpack-struct|-fshort-enums|-mbranch-protection=)")
                 set(frame_unavailable
                     "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
                     PARENT_SCOPE)
                 return()
+            elseif(_flag MATCHES "^-fsanitize")
+                if(NOT QJS_SANITIZE_NATIVE_VM
+                   OR NOT
+                      _flag
+                      MATCHES
+                      "^(-fsanitize=(address|undefined|address,undefined|undefined,address)|-fsanitize-trap=undefined)$"
+                )
+                    set(frame_unavailable
+                        "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+                        PARENT_SCOPE)
+                    return()
+                endif()
             elseif(_flag STREQUAL "arm64e" OR _flag MATCHES "^(--target=|-target=)?arm64e($|-)")
                 set(frame_unavailable
                     "MACOS_ARM64 does not qualify arm64e (pointer authentication)"
