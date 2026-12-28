@@ -1243,6 +1243,9 @@ static __maybe_unused int tjit_asm_new_map_set(TJitState *st, JSValue *call_argv
     return 0;
 }
 
+static __maybe_unused int tjit_asm_complete_ctor(TJitState *st, JSValue *call_argv, int argc,
+                                                 TJitCtorCache *cache);
+
 static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorCache *cache)
 {
     JSContext *ctx = st->ctx;
@@ -1426,6 +1429,38 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                     }
                 }
                 if (!handled) {
+                    JSValue bp_this = JS_UNDEFINED;
+                    int bp_dbg_ok = 1;
+#ifdef QJS_DEBUGGER
+                    if (unlikely(ctx->rt->debugger != NULL)) {
+                        const QJSDebugHostHead *dh = (const QJSDebugHostHead *)ctx->rt->debugger;
+                        if (dh->eval_top != NULL ||
+                            (dh->active_session != NULL && dh->debug_interp_enabled))
+                            bp_dbg_ok = 0;
+                    }
+#endif
+                    /* Warm boilerplate cache (bp_complete / final_shapes) even for ES6 class
+                     * constructors with OP_check_ctor (TJIT_FLAG_NEEDS_FULL_STATE && !HAS_LOOP)
+                     * so direct_ctor_stub's zero-frame tjit_asm_complete_ctor activates. */
+                    if (bp_dbg_ok && cache && cache->bp_state >= 0 && !nt_p->is_exotic &&
+                        cb->realm == ctx && cb->byte_code_buf &&
+                        (cache->bp_state == 0 ||
+                         (cache->bp_state == 1 && cache->bp_complete && cache->bp_cb == cb))) {
+                        bp_this = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                        if (unlikely(JS_IsException(bp_this)))
+                            return 1;
+                        if (cache->bp_state == 1 && cache->bp_complete && cache->bp_cb == cb) {
+                            JS_FreeValue(ctx, bp_this);
+                            bp_this = JS_UNDEFINED;
+                            int brc = tjit_asm_complete_ctor(st, call_argv, argc, cache);
+                            if (brc == 0) {
+                                st->sp = call_argv - 1;
+                                return 0;
+                            }
+                            if (unlikely(brc > 0))
+                                return 1;
+                        }
+                    }
                     if (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
                         ctx->rt->tjit_rt->enabled && cb->byte_code_buf) {
                         uint32_t ch = cb->tjit_hotness + 1u;
@@ -1443,7 +1478,10 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                         (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL) &&
                         !((cb->tjit_code->flags & TJIT_FLAG_NEEDS_FULL_STATE) &&
                           !(cb->tjit_code->flags & TJIT_FLAG_HAS_LOOP))) {
-                        JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                        JSValue this_obj = JS_IsUndefined(bp_this)
+                                               ? tjit_ctor_alloc_this(ctx, new_target, p, cache)
+                                               : bp_this;
+                        bp_this = JS_UNDEFINED;
                         if (unlikely(JS_IsException(this_obj)))
                             return 1;
                         int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
@@ -1463,6 +1501,8 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                             JS_FreeValue(ctx, this_obj);
                         }
                     }
+                    if (!JS_IsUndefined(bp_this))
+                        JS_FreeValue(ctx, bp_this);
                 }
             }
         }
