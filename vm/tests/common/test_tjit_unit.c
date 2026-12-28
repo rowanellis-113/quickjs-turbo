@@ -9579,6 +9579,124 @@ static int test_u87_dual_arch_audit_parity(void)
         CHECK(lok, "u87 memlimit negative istr_cache invalidation");
     }
 
+    /* Regression parity for Cut J under compiled wrapper, G6-4b loc/arg string append
+     * (including alias preservation & self-concat), array for..in + string index lookup,
+     * and fast/sparse/read-only array.length shrinking. */
+    {
+        static const char *perf_parity_src =
+            "(function () {\n"
+            "  var out = [];\n"
+            "  /* 1) Cut J wrapper (function() { this.initialize.apply(this, arguments); }) */\n"
+            "  var Cls = function () { this.initialize.apply(this, arguments); };\n"
+            "  Cls.prototype = { initialize: function (a, b, c) { this.x = a + b; this.y = c; } };\n"
+            "  var csum = 0;\n"
+            "  for (var i = 0; i < 120; i++) {\n"
+            "    var o = new Cls(i, 2, 3);\n"
+            "    csum += o.x + o.y;\n"
+            "  }\n"
+            "  out.push(csum);\n"
+            "  /* 2) G6-4b loc += str, arg += str, alias preservation, self-concat, UTF-16 */\n"
+            "  function buildLoc(n) {\n"
+            "    var r = '', snap = '';\n"
+            "    for (var j = 0; j < n; j++) {\n"
+            "      r += 'ab';\n"
+            "      if (j === 10) snap = r;\n"
+            "    }\n"
+            "    return r.length + ',' + snap.length + ',' + (snap === 'ab'.repeat(11));\n"
+            "  }\n"
+            "  function buildArg(n, r) {\n"
+            "    r = '';\n"
+            "    for (var j = 0; j < n; j++) r += 'x';\n"
+            "    return r.length + ',' + r[0] + r[n - 1];\n"
+            "  }\n"
+            "  function buildSelf() {\n"
+            "    var r = 'z';\n"
+            "    for (var j = 0; j < 6; j++) r += r;\n"
+            "    return r.length;\n"
+            "  }\n"
+            "  out.push(buildLoc(80), buildArg(90, ''), buildSelf());\n"
+            "  /* 3) array for..in + numeric string index lookup (incl. '01' / OOB / mutation) */\n"
+            "  var arr = [];\n"
+            "  for (var i = 0; i < 110; i++) arr[i] = i + 1;\n"
+            "  function sumForIn(a) {\n"
+            "    var s = 0;\n"
+            "    for (var k in a) s += a[k];\n"
+            "    return s;\n"
+            "  }\n"
+            "  var fis = 0;\n"
+            "  for (var i = 0; i < 30; i++) fis = sumForIn(arr);\n"
+            "  out.push(fis, String(arr['01']), String(arr['110']), String(arr['0']));\n"
+            "  /* 4) array.length shrink: dense, objects (GC ref), sparse, non-configurable, read-only */\n"
+            "  function shrinkDense(a) {\n"
+            "    for (var k = a.length - 1; k >= 0; k--) a.length = k;\n"
+            "    return a.length;\n"
+            "  }\n"
+            "  var d1 = []; for (var i = 0; i < 64; i++) d1[i] = { v: i };\n"
+            "  var s1 = []; for (var i = 0; i < 64; i++) if (i !== 3) s1[i] = i;\n"
+            "  var r1 = shrinkDense(d1);\n"
+            "  d1.length = 32;\n"
+            "  var r2 = shrinkDense(d1);\n"
+            "  var r3 = shrinkDense(s1);\n"
+            "  s1.length = 32;\n"
+            "  var r4 = shrinkDense(s1);\n"
+            "  var nc = [1, 2, 3];\n"
+            "  Object.defineProperty(nc, 1, { value: 20, configurable: false });\n"
+            "  nc.length = 0;\n"
+            "  var ro = [1, 2];\n"
+            "  Object.defineProperty(ro, 'length', { writable: false });\n"
+            "  var roErr = 0;\n"
+            "  try { (function () { 'use strict'; ro.length = 0; })(); } catch (e) { roErr = 1; }\n"
+            "  out.push(r1, r2, r3, r4, nc.length, nc[1], ro.length, roErr);\n"
+            "  return out.join('|');\n"
+            "})();\n";
+        char p_ref[256];
+        p_ref[0] = '\0';
+        for (int mode = 0; mode < 2; mode++) {
+            const char *prev_jit = getenv("QJS_BASELINE_JIT");
+            char saved_jit[32];
+            int had_prev = 0;
+            if (prev_jit) {
+                snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+                had_prev = 1;
+            }
+            if (mode == 0)
+                setenv("QJS_BASELINE_JIT", "0", 1);
+            JSRuntime *rt = JS_NewRuntime();
+            if (mode == 0) {
+                if (had_prev)
+                    setenv("QJS_BASELINE_JIT", saved_jit, 1);
+                else
+                    unsetenv("QJS_BASELINE_JIT");
+            }
+            CHECK(rt != NULL, "u87 perf parity rt");
+            JSContext *ctx = JS_NewContext(rt);
+            CHECK(ctx != NULL, "u87 perf parity ctx");
+            JSValue rv = JS_Eval(ctx, perf_parity_src, strlen(perf_parity_src), "<u87-perf>",
+                                 JS_EVAL_TYPE_GLOBAL);
+            int bad = 0;
+            if (JS_IsException(rv)) {
+                bad = 1;
+            } else {
+                const char *cs = JS_ToCString(ctx, rv);
+                if (!cs) {
+                    bad = 1;
+                } else if (mode == 0) {
+                    snprintf(p_ref, sizeof(p_ref), "%s", cs);
+                } else if (strcmp(cs, p_ref) != 0) {
+                    fprintf(stderr, "U87 perf parity mismatch: jit='%s' != tier0='%s'\n", cs,
+                            p_ref);
+                    bad = 1;
+                }
+                if (cs)
+                    JS_FreeCString(ctx, cs);
+            }
+            JS_FreeValue(ctx, rv);
+            JS_FreeContext(ctx);
+            JS_FreeRuntime(rt);
+            CHECK(!bad, "u87 perf parity");
+        }
+    }
+
     printf(
         "U87 HOF elide_rest/arrow, istr_cache proto/Symbol/memlimit, elide_args & dtoa/sort parity: PASS\n");
     return 0;

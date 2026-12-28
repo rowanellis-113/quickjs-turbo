@@ -3136,10 +3136,54 @@ static __maybe_unused int tjit_slow_for_in_start(TJitState *st)
 
 static __maybe_unused int tjit_slow_for_in_next(TJitState *st)
 {
+    JSContext *ctx = st->ctx;
+    JSValue *sp = st->sp;
+    JSValue enum_obj = sp[-1];
+    if (likely(JS_VALUE_GET_TAG(enum_obj) == JS_TAG_OBJECT)) {
+        JSObject *p = JS_VALUE_GET_OBJ(enum_obj);
+        if (likely(p->class_id == JS_CLASS_FOR_IN_ITERATOR)) {
+            JSForInIterator *it = p->u.for_in_iterator;
+            if (it->is_array) {
+                if (it->idx >= it->array_length) {
+                    sp[0] = JS_UNDEFINED;
+                    sp[1] = JS_TRUE;
+                    st->sp = sp + 2;
+                    return 0;
+                }
+                if (likely(JS_VALUE_GET_TAG(it->obj) == JS_TAG_OBJECT)) {
+                    JSObject *arr = JS_VALUE_GET_OBJ(it->obj);
+                    if (likely(arr->class_id == JS_CLASS_ARRAY && arr->fast_array &&
+                               it->idx < arr->u.array.count)) {
+                        uint32_t idx = it->idx;
+#ifdef QJS_INT_TO_STRING_FAST_AVAILABLE
+                        JSValue key;
+                        if (likely(idx < 100u && ctx->rt->fast_pools != NULL &&
+                                   (idx < 10u ||
+                                    ctx->rt->fast_pools->small_int_strings[idx - 10u] != NULL))) {
+                            key = qjs_int_to_string_fast(ctx, (int32_t)idx);
+                        } else {
+                            tjit_ensure_leaf_sf_pc(st, 1);
+                            key = (idx <= (uint32_t)INT32_MAX)
+                                      ? qjs_int_to_string_fast(ctx, (int32_t)idx)
+                                      : JS_AtomToString(ctx, __JS_AtomFromUInt32(idx));
+                        }
+                        if (unlikely(JS_IsException(key)))
+                            return 1;
+                        it->idx = idx + 1;
+                        sp[0] = key;
+                        sp[1] = JS_FALSE;
+                        st->sp = sp + 2;
+                        return 0;
+#endif
+                    }
+                }
+            }
+        }
+    }
     st->sf->cur_pc = st->pc + 1;
-    if (unlikely(js_for_in_next(st->ctx, st->sp)))
+    if (unlikely(js_for_in_next(ctx, sp)))
         return 1;
-    st->sp += 2;
+    st->sp = sp + 2;
     return 0;
 }
 
