@@ -905,13 +905,16 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
         (t2 == JS_TAG_BIG_INT || t2 == JS_TAG_SHORT_BIG_INT)) {
         /* General in-place BigInt accumulator when `op1` is uniquely held by `sp[-2]` + the
          * target local/arg overwritten by the immediately following OP_put_loc/OP_put_arg. */
-        if (t1 == JS_TAG_BIG_INT && st->b) {
+        const uint8_t *bi_bc_start = st->b ? st->b->byte_code_buf : NULL;
+        const uint8_t *bi_bc_end = st->b ? (bi_bc_start + st->b->byte_code_len) : NULL;
+        if (t1 == JS_TAG_BIG_INT && st->b && st->pc >= bi_bc_start && st->pc + 1 < bi_bc_end &&
+            *st->pc == OP_add) {
             JSBigInt *p1 = (JSBigInt *)JS_VALUE_GET_PTR(op1);
             if (JS_REF_COUNT(p1) == 2 && p1->len >= 2 &&
                 (t2 == JS_TAG_SHORT_BIG_INT || JS_VALUE_GET_PTR(op2) != p1)) {
                 const uint8_t *nbc = st->pc + 1;
-                const uint8_t *bc_end = st->b->byte_code_buf + st->b->byte_code_len;
-                if (likely(nbc < bc_end)) {
+                const uint8_t *bc_end = bi_bc_end;
+                {
                     int nop = nbc[0];
                     int32_t lidx = -1;
                     int is_arg_acc = 0;
@@ -1030,10 +1033,12 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
          *    and `js_malloc_usable_size` fits `len1 + len2`, append `p2` in-place in O(len2) with 0 alloc!
          *  - Otherwise, if `len1 > 0`, allocate 2x geometric capacity slack via `js_alloc_string` so the
          *    next iterations hit the O(1) in-place path without Rope/O(N^2) churn! */
-        if (t1 == JS_TAG_STRING && t2 == JS_TAG_STRING && st->b) {
+        const uint8_t *bc_start = st->b ? st->b->byte_code_buf : NULL;
+        const uint8_t *bc_end = st->b ? (bc_start + st->b->byte_code_len) : NULL;
+        if (t1 == JS_TAG_STRING && t2 == JS_TAG_STRING && st->b && st->pc >= bc_start &&
+            st->pc + 1 < bc_end && *st->pc == OP_add) {
             const uint8_t *nbc = st->pc + 1;
-            const uint8_t *bc_end = st->b->byte_code_buf + st->b->byte_code_len;
-            if (likely(nbc < bc_end)) {
+            {
                 int nop = nbc[0];
                 int32_t lidx = -1;
                 int32_t aidx = -1;
@@ -2023,7 +2028,7 @@ static __maybe_unused int tjit_slow_add_loc(TJitState *st, int idx)
         st->sp = sp - 1;
         int rc = tjit_bigint_add_sub_fast(ctx, pair + 2, lhs, rhs, 0);
         if (unlikely(rc < 0)) {
-            tjit_ensure_leaf_sf_pc(st, 0);
+            tjit_ensure_leaf_sf_pc(st, 2);
             return 1;
         }
         st->var_buf[idx] = pair[0];
@@ -2070,7 +2075,7 @@ static __maybe_unused int tjit_slow_add_loc(TJitState *st, int idx)
             if (unlikely(!ns)) {
                 JS_FreeValue(ctx, rhs);
                 st->sp = sp - 1;
-                tjit_ensure_leaf_sf_pc(st, 0);
+                tjit_ensure_leaf_sf_pc(st, 2);
                 tjit_capture_backtrace_if_needed(ctx);
                 return 1;
             }
@@ -2090,7 +2095,7 @@ static __maybe_unused int tjit_slow_add_loc(TJitState *st, int idx)
             return 0;
         }
     }
-    tjit_ensure_leaf_sf_pc(st, 0);
+    tjit_ensure_leaf_sf_pc(st, 2);
     JSValue pair[2];
     pair[0] = JS_DupValue(ctx, lhs);
     pair[1] = rhs;
@@ -2758,23 +2763,24 @@ static __maybe_unused int tjit_slow_put_field(TJitState *st, uint32_t atom)
         if (likely(p->class_id == JS_CLASS_ARRAY && nlen >= 0 && p->shape &&
                    p->shape->prop_count >= 1 &&
                    get_shape_prop(p->shape)[0].atom == JS_ATOM_length &&
-                   (get_shape_prop(p->shape)[0].flags & JS_PROP_WRITABLE))) {
+                   (get_shape_prop(p->shape)[0].flags &
+                    (JS_PROP_TMASK | JS_PROP_WRITABLE | JS_PROP_LENGTH)) ==
+                       (JS_PROP_WRITABLE | JS_PROP_LENGTH))) {
             if (p->fast_array) {
                 uint32_t old_len = p->u.array.count;
                 if ((uint32_t)nlen < old_len) {
-                    JSValue *vals = p->u.array.u.values;
                     uint32_t i = old_len;
-                    p->u.array.count = (uint32_t)nlen;
-                    p->prop[0].u.value = sp[-1];
                     while (i > (uint32_t)nlen) {
                         i--;
-                        JSValue ev = vals[i];
-                        vals[i] = JS_UNDEFINED;
+                        JSValue ev = p->u.array.u.values[i];
+                        p->u.array.u.values[i] = JS_UNDEFINED;
+                        p->u.array.count = i;
                         if (unlikely(JS_VALUE_HAS_REF_COUNT(ev))) {
                             tjit_ensure_leaf_sf_pc(st, 5);
                             JS_FreeValue(ctx, ev);
                         }
                     }
+                    p->prop[0].u.value = sp[-1];
                 } else {
                     p->prop[0].u.value = sp[-1];
                 }
@@ -4946,7 +4952,8 @@ static __maybe_unused int tjit_asm_str_key_at0_ex(JSContext *ctx, JSValue *sp_to
     if (ktag != JS_TAG_STRING)
         return 1;
     JSString *str = JS_VALUE_GET_STRING(sp_top[-1]);
-    if ((obj->class_id == JS_CLASS_ARRAY || obj->class_id == JS_CLASS_OBJECT) &&
+    if ((obj->class_id == JS_CLASS_ARRAY || obj->class_id == JS_CLASS_OBJECT ||
+         obj->class_id == JS_CLASS_ARGUMENTS) &&
         !str->is_wide_char && str->len >= 1 && str->len <= 9) {
         const uint8_t *sb = str8(str);
         uint32_t c0 = (uint32_t)sb[0] - (uint32_t)'0';
@@ -7568,46 +7575,6 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
     JSValue *sp = st->sp;
     JSValue obj = sp[-2];
     JSValue idx_val = sp[-1];
-    if (JS_VALUE_GET_TAG(idx_val) == JS_TAG_STRING && JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
-        JSObject *p = JS_VALUE_GET_OBJ(obj);
-        if (likely(p->fast_array &&
-                   (p->class_id == JS_CLASS_ARRAY || p->class_id == JS_CLASS_ARGUMENTS))) {
-            JSString *ks = JS_VALUE_GET_STRING(idx_val);
-            if (likely(!ks->is_wide_char && ks->len >= 1 && ks->len <= 9)) {
-                const uint8_t *kb = str8(ks);
-                uint32_t klen = ks->len;
-                uint32_t idx = 0;
-                int ok = 1;
-                if (klen == 1) {
-                    unsigned d = (unsigned)(kb[0] - '0');
-                    if (d <= 9u)
-                        idx = d;
-                    else
-                        ok = 0;
-                } else if (kb[0] >= '1' && kb[0] <= '9') {
-                    idx = (uint32_t)(kb[0] - '0');
-                    for (uint32_t ki = 1; ki < klen; ki++) {
-                        unsigned d = (unsigned)(kb[ki] - '0');
-                        if (d > 9u) {
-                            ok = 0;
-                            break;
-                        }
-                        idx = idx * 10u + d;
-                    }
-                } else {
-                    ok = 0;
-                }
-                if (likely(ok && idx < (uint32_t)p->u.array.count)) {
-                    JSValue res = js_dup(p->u.array.u.values[idx]);
-                    tjit_dec_or_free_val(ctx, obj);
-                    tjit_dec_or_free_val(ctx, idx_val);
-                    sp[-2] = res;
-                    st->sp = sp - 1;
-                    return 0;
-                }
-            }
-        }
-    }
     if (JS_VALUE_GET_TAG(idx_val) == JS_TAG_SYMBOL && JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT) {
         JSRuntime *rt = ctx->rt;
         TJitRuntime *jrt = rt->tjit_rt;
@@ -7870,8 +7837,8 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
     if (JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT && JS_VALUE_GET_TAG(idx_val) == JS_TAG_STRING) {
         JSObject *p_s = JS_VALUE_GET_OBJ(obj);
         JSString *str_i = JS_VALUE_GET_STRING(idx_val);
-        if (p_s->class_id == JS_CLASS_ARRAY && !str_i->is_wide_char && str_i->len >= 1 &&
-            str_i->len <= 9) {
+        if ((p_s->class_id == JS_CLASS_ARRAY || p_s->class_id == JS_CLASS_ARGUMENTS) &&
+            !str_i->is_wide_char && str_i->len >= 1 && str_i->len <= 9) {
             const uint8_t *sb = str8(str_i);
             uint32_t c0 = (uint32_t)sb[0] - (uint32_t)'0';
             if (c0 <= 9u && (str_i->len == 1 || c0 != 0u)) {
@@ -7902,7 +7869,7 @@ static __maybe_unused int tjit_slow_get_array_el(TJitState *st)
                             st->sp = sp - 1;
                             return 0;
                         }
-                    } else {
+                    } else if (p_s->class_id == JS_CLASS_ARRAY) {
                         JSProperty *pr = NULL;
                         JSShapeProperty *prs =
                             find_own_property(&pr, p_s, __JS_AtomFromUInt32(pidx));

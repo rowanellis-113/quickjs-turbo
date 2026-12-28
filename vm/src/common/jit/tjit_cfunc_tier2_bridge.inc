@@ -876,12 +876,15 @@ static __maybe_unused int tjit_slow_inline_put_field(TJitState *st, JSFunctionBy
     JSValue obj = sp[-2];
     JSValue val = sp[-1];
     tjit_ensure_leaf_sf_pc(st, call_sz);
+    bool saved_strict = st->sf->is_strict_mode;
+    st->sf->is_strict_mode = cb->is_strict_mode;
 #ifdef QJS_PROPERTY_IC
     int rc = js_property_ic_put(ctx, cb, cb->byte_code_buf + ip, obj, atom, val);
 #else
-    int rc = JS_SetPropertyInternal(ctx, obj, atom, val, obj,
-                                    cb->is_strict_mode ? JS_PROP_THROW_STRICT : 0);
+    int rc =
+        JS_SetPropertyInternal(ctx, obj, atom, val, obj, cb->is_strict_mode ? JS_PROP_THROW : 0);
 #endif
+    st->sf->is_strict_mode = saved_strict;
     JS_FreeValue(ctx, obj);
     st->sp = sp - 2;
     if (unlikely(rc < 0)) {

@@ -658,6 +658,8 @@ static int tc_is_general_inlineable_callee_vrefs(JSContext *ctx, JSFunctionBytec
     uint32_t inner_calls = 0;
     for (uint32_t p = 0; p < clen;) {
         int op = cbc[p];
+        if (op == OP_put_array_el && cb->is_strict_mode != caller_b->is_strict_mode)
+            return 0;
         int sz = tc_opcode_size(op);
         if (sz <= 0 || p + (uint32_t)sz > clen)
             return 0;
@@ -827,6 +829,8 @@ static int tc_scan_sro_callee(JSContext *ctx, JSFunctionBytecode *caller_b, JSFu
 
     for (uint32_t p = 0; p < clen;) {
         int op = cbc[p];
+        if (op == OP_put_array_el && cb->is_strict_mode != caller_b->is_strict_mode)
+            return 0;
         int sz = tc_opcode_size(op);
         if (sz <= 0 || p + (uint32_t)sz > clen)
             return 0;

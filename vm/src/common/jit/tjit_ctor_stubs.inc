@@ -1384,14 +1384,20 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                                 JS_VALUE_GET_OBJ(init_fn_val)->u.func.function_bytecode;
                             int drc = -1;
                             JSValue init_ret = JS_UNDEFINED;
-                            if (!icb->tjit_code) {
+                            if (!icb->tjit_code && ctx->rt->tjit_rt && ctx->rt->tjit_rt->enabled &&
+                                icb->tjit_hotness != UINT32_MAX) {
                                 TJitCode *ijc = tjit_compile_function_ex(
                                     icb->realm, icb,
                                     JS_VALUE_GET_OBJ(init_fn_val)->u.func.var_refs);
                                 if (ijc)
                                     tjit_bind_code(icb, ijc);
+                                else
+                                    icb->tjit_hotness = UINT32_MAX;
                             }
-                            if (icb->tjit_code) {
+                            if (icb->tjit_code && !icb->tjit_code->disabled &&
+                                (icb->tjit_code->flags & TJIT_FLAG_FAST_CALL) &&
+                                !((icb->tjit_code->flags & TJIT_FLAG_NEEDS_FULL_STATE) &&
+                                  !(icb->tjit_code->flags & TJIT_FLAG_HAS_LOOP))) {
                                 if (icb->tjit_code->flags & TJIT_FLAG_NO_PUT_ARG) {
                                     drc = tjit_direct_call_js(ctx, init_fn_val, this_obj, argc,
                                                               call_argv, &init_ret);
@@ -1419,31 +1425,43 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                             JS_FreeValue(ctx, this_obj);
                     }
                 }
-                if (!handled &&
-                    ((cb->tjit_code && !cb->tjit_code->disabled &&
-                      (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL) &&
-                      !((cb->tjit_code->flags & TJIT_FLAG_NEEDS_FULL_STATE) &&
-                        !(cb->tjit_code->flags & TJIT_FLAG_HAS_LOOP))) ||
-                     (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
-                      tjit_should_compile_hot(ctx->rt->tjit_rt, cb, cb->tjit_hotness + 1u)))) {
-                    JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
-                    if (unlikely(JS_IsException(this_obj)))
-                        return 1;
-                    int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
-                                                     call_argv, &ret, 1);
-                    if (drc == 0) {
-                        if (JS_IsObject(ret)) {
-                            JS_FreeValue(ctx, this_obj);
-                        } else {
-                            JS_FreeValue(ctx, ret);
-                            ret = this_obj;
+                if (!handled) {
+                    if (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
+                        ctx->rt->tjit_rt->enabled && cb->byte_code_buf) {
+                        uint32_t ch = cb->tjit_hotness + 1u;
+                        if (tjit_should_compile_hot(ctx->rt->tjit_rt, cb, ch)) {
+                            cb->tjit_hotness = ch;
+                            TJitCode *cjc =
+                                tjit_compile_function_ex(cb->realm, cb, p->u.func.var_refs);
+                            if (cjc)
+                                tjit_bind_code(cb, cjc);
+                            else
+                                cb->tjit_hotness = UINT32_MAX;
                         }
-                        handled = 1;
-                    } else if (drc > 0) {
-                        JS_FreeValue(ctx, this_obj);
-                        return 1;
-                    } else {
-                        JS_FreeValue(ctx, this_obj);
+                    }
+                    if (cb->tjit_code && !cb->tjit_code->disabled &&
+                        (cb->tjit_code->flags & TJIT_FLAG_FAST_CALL) &&
+                        !((cb->tjit_code->flags & TJIT_FLAG_NEEDS_FULL_STATE) &&
+                          !(cb->tjit_code->flags & TJIT_FLAG_HAS_LOOP))) {
+                        JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                        if (unlikely(JS_IsException(this_obj)))
+                            return 1;
+                        int drc = tjit_direct_call_js_nt(ctx, func_obj, this_obj, new_target, argc,
+                                                         call_argv, &ret, 1);
+                        if (drc == 0) {
+                            if (JS_IsObject(ret)) {
+                                JS_FreeValue(ctx, this_obj);
+                            } else {
+                                JS_FreeValue(ctx, ret);
+                                ret = this_obj;
+                            }
+                            handled = 1;
+                        } else if (drc > 0) {
+                            JS_FreeValue(ctx, this_obj);
+                            return 1;
+                        } else {
+                            JS_FreeValue(ctx, this_obj);
+                        }
                     }
                 }
             }
