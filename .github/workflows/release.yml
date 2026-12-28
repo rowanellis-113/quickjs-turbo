@@ -509,7 +509,7 @@ jobs:
           path: quickjs-turbo-*-macos-x86_64-sdk.tar.gz
 
   android-ndk:
-    name: SDK Android NDK (ANDROID_ARM64 + Multi-ABI)
+    name: SDK Android NDK (ANDROID_ARM64 + ANDROID_X86_64 + Multi-ABI)
     needs: meta
     runs-on: ubuntu-24.04
     steps:

@@ -177,7 +177,7 @@ def export_bundle(source_root: Path, build_dir: Path, out_root: Path) -> Path:
         raise RuntimeError(
             f"Cannot export pregen bundle from non-native backend{detail}. "
             "Configure with a native backend (e.g. -G Ninja -DCMAKE_BUILD_TYPE=Release "
-            "-DQJS_FRAME_BACKEND=AUTO on a supported toolchain with Python 3.10+) and rebuild first."
+            "-DQJS_FRAME_BACKEND=AUTO on a supported toolchain with Python 3.9+) and rebuild first."
         )
 
     slug = effective.lower()

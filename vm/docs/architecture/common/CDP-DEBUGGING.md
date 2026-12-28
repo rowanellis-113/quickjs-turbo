@@ -51,7 +51,7 @@ All targets default to `-DQJS_DEBUGGER=OFF` (including prebuilt Release SDKs). E
 | Linux `x86-64` / `ARM64` (`LINUX_X86_64`, `LINUX_AARCH64`) | Yes | Yes | CI-verified with real Chrome DevTools (`debugger.yml`) |
 | Windows `x64` MSVC (`/MD`, `/MT`) & MinGW (`WIN_X86_64`) | Yes | Yes | `ws2_32`/`bcrypt` dynamically loaded so `/MT` stays `KERNEL32.dll`-only; MSVC CI-verified with real Chrome |
 | macOS `x86-64` / `ARM64` (`MACOS_X86_64`, `MACOS_ARM64`) | Yes | Yes | CI-verified with real Chrome DevTools (`debugger.yml`) |
-| Android NDK (`ANDROID_ARM64` + multi-ABI `PORTABLE`) | Yes | Yes | Pass `--debugger ON` to `build_android_ndk.py` (build-verified in `ci.yml`) |
+| Android NDK (`ANDROID_ARM64`, `ANDROID_X86_64` + multi-ABI `PORTABLE`) | Yes | Yes | Pass `--debugger ON` to `build_android_ndk.py` (build-verified in `ci.yml`) |
 | iOS / Apple XCFramework (`MACOS_ARM64` / `PORTABLE`) | Yes | Yes | Supported via CMake `-DQJS_DEBUGGER=ON` (off by default in `product-ios-arm64.sh`) |
 | WebAssembly (`WASM32_TURBO` / `PORTABLE`, WASI & Emscripten) | Yes | Stub only (host bridges transport) | Includes `qjs-wasi-cdp` flat bridge; WASI Preview 1 / browser sandboxes lack `listen()` sockets; CI-verified on Wasmtime + Node WASI. See [WASI / `quickjs-wasi` CDP guide](../wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration) |
 | Generic `PORTABLE` (Debug / ASan+UBSan / TSan) | Yes | Yes | CI-verified in `debugger.yml` |

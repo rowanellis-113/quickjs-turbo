@@ -148,6 +148,7 @@ set(_qjs_san_native_ok FALSE)
 if((QJS_SANITIZE_NATIVE_VM
     OR _qjs_jit_requested STREQUAL "ON"
     OR QJS_SANITIZER_ALLOW_NATIVE)
+   AND NOT (ANDROID AND QJS_ENABLE_ASAN)
    AND NOT _qjs_gc_stress_active
    AND NOT QJS_ENABLE_MSAN
    AND NOT QJS_ENABLE_TSAN)
@@ -168,6 +169,15 @@ if(_qjs_gc_stress_active
    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
        AND NOT _qjs_san_native_ok
        AND NOT _qjs_wasm_ubsan_trap_only))
+    if(DEFINED QJS_FRAME_BACKEND
+       AND NOT QJS_FRAME_BACKEND STREQUAL ""
+       AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE"
+       AND NOT QJS_FRAME_BACKEND STREQUAL "AUTO")
+        message(
+            FATAL_ERROR
+                "QJS_FRAME_BACKEND=${QJS_FRAME_BACKEND} cannot be combined with unqualified sanitizer or GC stress builds. Use QJS_FRAME_BACKEND=PORTABLE or AUTO (or enable QJS_SANITIZE_NATIVE_VM=ON on qualified ASan/UBSan native backends)."
+        )
+    endif()
     if(DEFINED QJS_FRAME_BACKEND AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE")
         message(STATUS "Sanitizer or GC stress active; forcing PORTABLE backend")
     endif()
@@ -213,7 +223,7 @@ else()
     set(SUNOS FALSE)
 endif()
 
-if(NOT CMAKE_BUILD_TYPE)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     message(STATUS "No build type selected, default to Release")
     set(CMAKE_BUILD_TYPE "Release")
 endif()
@@ -593,7 +603,7 @@ if(QJS_ENABLE_UBSAN)
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI"
        OR EMSCRIPTEN
        OR (ANDROID
-           AND QJS_SANITIZE_NATIVE_VM
+           AND (QJS_SANITIZE_NATIVE_VM OR _qjs_san_native_ok)
            AND NOT QJS_ENABLE_ASAN))
         message(STATUS "Building with UBSan (trap mode for ${CMAKE_SYSTEM_NAME})")
         add_compile_options(

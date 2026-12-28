@@ -101,7 +101,7 @@ int main(void) {
 <details>
 <summary>Build from source</summary>
 
-Build from the repository root with CMake `3.20+`, Ninja and Python `3.10+`. A matching assembly bundle with `QJS_USE_PREGEN_ASM=ON` lets you omit Python.
+Build from the repository root with CMake `3.20+`, Ninja and Python `3.9+` (`3.10+` on Linux/Windows/Android). A matching assembly bundle with `QJS_USE_PREGEN_ASM=ON` lets you omit Python.
 
 ```sh
 cmake -S vm -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=AUTO

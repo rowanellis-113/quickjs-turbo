@@ -31,9 +31,10 @@ elseif(
     )
 elseif(
     BUILD_SHARED_LIBS
+    OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
+    OR (QJS_ENABLE_UBSAN
         AND NOT QJS_SANITIZE_NATIVE_VM
         AND NOT _qjs_san_native_ok)
     OR QJS_ENABLE_GC_STRESS
@@ -45,6 +46,7 @@ elseif(
 elseif(
     _qjs_android_x86_all_flags MATCHES
     "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|FORCE_GC_AT_MALLOC"
+    OR _qjs_android_x86_all_flags MATCHES "-fsanitize=([^ \t]*,)?(thread|memory|fuzzer|address)"
     OR (NOT QJS_SANITIZE_NATIVE_VM
         AND NOT _qjs_san_native_ok
         AND _qjs_android_x86_all_flags MATCHES "-fsanitize"))
@@ -52,7 +54,7 @@ elseif(
 elseif(
     _qjs_android_x86_all_flags
     MATCHES
-    "-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant"
+    "-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-model=(fast|aggressive)|-ffp-contract=fast|-fapprox-func|-fno-honor-nans|-fno-honor-infinities|-menable-no-nans|-menable-no-infs|-menable-unsafe-fp-math|-mreassociate"
 )
     set(frame_unavailable
         "ANDROID_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics; unsafe floating-point flags are not qualified"

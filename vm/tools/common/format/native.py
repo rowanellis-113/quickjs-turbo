@@ -54,7 +54,7 @@ def candidates():
         for p in ROOT.iterdir()
         if p.is_file() and (p.suffix in C_SUFFIXES or p.suffix.lower() in ASSEMBLY_SUFFIXES)
     ]
-    for directory in ("src", "asm", "tests", "examples", "gen"):
+    for directory in ("src", "asm", "cmake", "tests", "examples", "gen"):
         if not (ROOT / directory).is_dir():
             continue
         for path in (ROOT / directory).rglob("*"):

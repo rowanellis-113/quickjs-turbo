@@ -15,6 +15,14 @@ endif()
 # zero GNU binutils required, supports add_subdirectory() and local LTO isolation).
 function(qjs_win_x86_64_reason out_reason)
     set(reason "")
+    get_property(_qjs_win64_is_multi GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_win64_build_type_upper)
+    set(_qjs_win64_active_c_flags "${CMAKE_C_FLAGS}")
+    if(_qjs_win64_build_type_upper AND DEFINED CMAKE_C_FLAGS_${_qjs_win64_build_type_upper})
+        set(_qjs_win64_active_c_flags
+            "${_qjs_win64_active_c_flags} ${CMAKE_C_FLAGS_${_qjs_win64_build_type_upper}}")
+    endif()
+    get_directory_property(_qjs_win64_dir_defs COMPILE_DEFINITIONS)
     string(
         TOLOWER
             "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_DEBUG} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL} ${CMAKE_EXE_LINKER_FLAGS}"
@@ -35,6 +43,15 @@ function(qjs_win_x86_64_reason out_reason)
         set(reason "WIN_X86_64 requires parser enabled")
     elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
         set(reason "WIN_X86_64 requires the source-bound core overlay")
+    elseif(_qjs_win64_is_multi AND NOT QJS_USE_PREGEN_ASM)
+        set(reason
+            "WIN_X86_64 source generation requires a single-config generator (Ninja) or QJS_USE_PREGEN_ASM=ON with Release-only configurations"
+        )
+    elseif(_qjs_win64_active_c_flags MATCHES "(^|[ \t])[-/]D(DUMP_LEAKS|ENABLE_DUMPS)(=|[ \t]|$)"
+           OR "${_qjs_win64_dir_defs}" MATCHES "(^|;)(DUMP_LEAKS|ENABLE_DUMPS)(=|;|$)")
+        set(reason
+            "WIN_X86_64 requires an NDEBUG Release layout without DUMP_LEAKS/ENABLE_DUMPS (24-byte JSString ABI)"
+        )
     elseif(
         QJS_ENABLE_ASAN
         OR QJS_ENABLE_MSAN
@@ -43,10 +60,49 @@ function(qjs_win_x86_64_reason out_reason)
         OR QJS_ENABLE_GC_STRESS
         OR all_flags MATCHES "[-/]fsanitize")
         set(reason "WIN_X86_64 instrumented/sanitizer builds fall back to portable C")
+    elseif(
+        all_flags
+        MATCHES
+        "[-/]fp:fast|-ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-model=(fast|aggressive)|-ffp-contract=fast|-fapprox-func|-fno-honor-nans|-fno-honor-infinities"
+    )
+        set(reason
+            "WIN_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics; unsafe floating-point flags are not qualified"
+        )
     elseif(CMAKE_VERSION VERSION_LESS 3.20)
         set(reason "WIN_X86_64 requires CMake 3.20 or newer")
     else()
-        if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        if(_qjs_win64_is_multi)
+            if(CMAKE_CONFIGURATION_TYPES)
+                set(_qjs_win64_ndebug_configs ${CMAKE_CONFIGURATION_TYPES})
+            else()
+                set(_qjs_win64_ndebug_configs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
+            endif()
+        elseif(CMAKE_BUILD_TYPE)
+            set(_qjs_win64_ndebug_configs "${CMAKE_BUILD_TYPE}")
+        else()
+            set(_qjs_win64_ndebug_configs "__QJS_DEFAULT__")
+        endif()
+        include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
+        qjs_probe_effective_ndebug(
+            _qjs_win64_ndebug_ok
+            _qjs_win64_failed_cfg
+            _qjs_win64_opaque_dep
+            "qjs-win64-ndebug"
+            0
+            "${_qjs_win64_ndebug_configs}"
+            "${_qjs_win64_is_multi}")
+        if(_qjs_win64_opaque_dep)
+            if(NOT frame_requested STREQUAL "WIN_X86_64")
+                set(reason
+                    "WIN_X86_64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_win64_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=WIN_X86_64 to defer ABI verification to target compilation"
+                )
+            endif()
+        elseif(NOT _qjs_win64_ndebug_ok)
+            set(reason
+                "WIN_X86_64 requires NDEBUG (24-byte JSString ABI); configuration '${_qjs_win64_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+            )
+        endif()
+        if(NOT reason AND CMAKE_C_COMPILER_ID STREQUAL "MSVC")
             get_filename_component(compiler_dir "${CMAKE_C_COMPILER}" DIRECTORY)
             find_program(
                 QJS_FRAME_MASM
