@@ -122,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allocator", help="Explicit QJS_EXPERIMENT_ALLOCATOR override")
     parser.add_argument("--extra-env", action="append", default=[], help="Extra KEY=VALUE env var")
     parser.add_argument(
+        "--exclude-config",
+        action="append",
+        default=[],
+        help="Optional run-test262 -x exclusion config file (e.g., test262-fast.conf)",
+    )
+    parser.add_argument(
         "--emulator",
         action="append",
         default=[],
@@ -187,7 +193,10 @@ def main(argv: list[str] | None = None) -> int:
         key, val = item.split("=", 1)
         env[key] = val
 
-    cmd = [*args.emulator, str(runner), "-m", "-c", "test262.conf", "-a", "-t", str(args.threads)]
+    cmd = [*args.emulator, str(runner), "-m", "-c", "test262.conf"]
+    for exclude_cfg in args.exclude_config:
+        cmd.extend(["-x", exclude_cfg])
+    cmd.extend(["-a", "-t", str(args.threads)])
     stdout_path = output.with_name(f"{args.name}.stdout")
     stderr_path = output.with_name(f"{args.name}.stderr")
 

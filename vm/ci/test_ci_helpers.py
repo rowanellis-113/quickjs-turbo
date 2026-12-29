@@ -206,6 +206,8 @@ class VerifyTest262Tests(unittest.TestCase):
                     str(pass_runner),
                     "--name",
                     "mock-pass",
+                    "--exclude-config",
+                    "test262-fast.conf",
                     "--skip-corpus-pin",
                     "--output",
                     str(report),
@@ -217,6 +219,8 @@ class VerifyTest262Tests(unittest.TestCase):
             loaded = json.loads(report.read_text(encoding="utf-8"))
             self.assertTrue(loaded["passed"])
             self.assertEqual(loaded["counts"]["fixed"], 1)
+            self.assertIn("-x", loaded["command"])
+            self.assertIn("test262-fast.conf", loaded["command"])
 
             fail_runner = _create_mock_runner(
                 tmp,
@@ -246,6 +250,25 @@ class VerifyTest262Tests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(fail_proc.returncode, 1)
+
+    def test_optimization_coverage_tjit_guards(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        asm_trace = (repo_root / "vm" / "tests" / "common" / "trace_optimization_asm.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('env["QJS_BASELINE_JIT"] = "0"', asm_trace)
+
+        tests_cmake = (repo_root / "vm" / "cmake" / "common" / "InterpreterTests.cmake").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("NAME tjit-t1-test262-fast", tests_cmake)
+        self.assertIn("ci/verify_test262.py", tests_cmake)
+        self.assertIn("--exclude-config test262-fast.conf", tests_cmake)
+
+        opt_yml = (repo_root / ".github" / "workflows" / "optimization.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("-E '^(interpreter-optimization-fuzz|upstream-test-std)$'", opt_yml)
 
 
 class InstallWin64MinGWTests(unittest.TestCase):
