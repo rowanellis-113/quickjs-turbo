@@ -14,6 +14,10 @@ static void js_closure_templates_set_class_proto(JSContext *ctx, JSClassID class
     /* set_value publishes the replacement before releasing the old value.
        Detached local shape owners protect old prototypes across reentry. */
     set_value(ctx, &ctx->class_proto[class_id], obj);
+#ifdef QJS_PROPERTY_IC
+    ctx->rt->property_ic_epoch++;
+    js_property_ic_bump_mega_epoch(ctx->rt);
+#endif
     js_free_shape_null(ctx->rt, old[0]);
     js_free_shape_null(ctx->rt, old[1]);
 }

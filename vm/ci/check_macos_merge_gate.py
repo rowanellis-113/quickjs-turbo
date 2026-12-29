@@ -22,9 +22,16 @@ DEFAULT_NDEBUG_ABI_ERRORS = (
     "macOS size: JSString",
     "aarch64 size: JSString",
 )
-ARM64_FORBIDDEN_OPT_ERRORS = ("MACOS_ARM64 forbidden compile option '-fno-signed-zeros'",)
+ARM64_FORBIDDEN_OPT_ERRORS = (
+    "MACOS_ARM64 forbidden compile option '-fno-signed-zeros'",
+    "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics",
+)
+X86_FORBIDDEN_OPT_ERRORS = (
+    "MACOS_X86_64 forbidden compile option '-fno-signed-zeros'",
+    "MACOS_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics",
+)
 _DIAG_LINE_RE = re.compile(
-    r"(?:^|\s)(?:fatal\s+)?error:|static_assert failed|CMake Error|MACOS_ARM64 forbidden compile option",
+    r"(?:^|\s)(?:fatal\s+)?error:|static_assert failed|CMake Error|MACOS_(?:ARM64|X86_64) forbidden compile option",
     re.IGNORECASE,
 )
 
@@ -441,18 +448,25 @@ def check_header_and_conditional_matrix(
     print(f"MERGE_GATE_HEADERS_AND_COND_IFACE_OK arch={arch} backend={backend}")
 
 
-def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Path, debugger: str):
+def check_macos_interface_fp_options(
+    work: Path, vm_source: Path, pregen_dir: Path, arch: str, backend: str, debugger: str
+):
+    pfx = "arm64" if arch == "arm64" else "x86"
+    flags_check_lib = f"qjs-macos-{pfx}-flags-check-lib"
+    forbidden_opt_errors = (
+        ARM64_FORBIDDEN_OPT_ERRORS if backend == "MACOS_ARM64" else X86_FORBIDDEN_OPT_ERRORS
+    )
     # Verify forbidden FP flags (e.g. -fno-signed-zeros) passed via parent INTERFACE
     # libraries (unconditional, conditional Release, transitive) are rejected on BOTH
     # qjs-core and qjs, while Debug-only conditional flags remain accepted in Release.
     for target in ("qjs-core", "qjs"):
         _check_case(
             work,
-            name=f"arm64_iface_nsz_{target.replace('-', '_')}",
+            name=f"{pfx}_iface_nsz_{target.replace('-', '_')}",
             vm_source=vm_source,
             pregen_dir=pregen_dir,
-            arch="arm64",
-            backend="MACOS_ARM64",
+            arch=arch,
+            backend=backend,
             debugger=debugger,
             setup_cmake=(
                 "add_library(fp_cfg INTERFACE)\n"
@@ -461,16 +475,17 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
             ),
             headers={},
             expect_build_ok=False,
-            expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+            allow_configure_reject=True,
+            expect_err_substrs=forbidden_opt_errors,
             target=target,
         )
     _check_case(
         work,
-        name="arm64_iface_nsz_release_cond",
+        name=f"{pfx}_iface_nsz_release_cond",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake=(
             "add_library(leaf_fp INTERFACE)\n"
@@ -481,16 +496,17 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
         ),
         headers={},
         expect_build_ok=False,
-        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        allow_configure_reject=True,
+        expect_err_substrs=forbidden_opt_errors,
         target="qjs",
     )
     _check_case(
         work,
-        name="arm64_iface_nsz_debug_only_ok",
+        name=f"{pfx}_iface_nsz_debug_only_ok",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake=(
             "add_library(fp_cfg INTERFACE)\n"
@@ -505,11 +521,11 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
     # must succeed through CMake generate and compile on both qjs-core (OBJECT) and qjs (STATIC).
     _check_case(
         work,
-        name="arm64_target_type_wall_iface_ok",
+        name=f"{pfx}_target_type_wall_iface_ok",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake=(
             "add_library(warn_cfg INTERFACE)\n"
@@ -522,11 +538,11 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
     )
     _check_case(
         work,
-        name="arm64_target_type_wall_dir_ok",
+        name=f"{pfx}_target_type_wall_dir_ok",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake=(
             "add_compile_options($<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,STATIC_LIBRARY>:-Wall>)"
@@ -538,7 +554,7 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
     # Directory-scoped non-GLOBAL IMPORTED target created inside an sdk/ subdirectory
     # injecting -fno-signed-zeros must be caught on BOTH qjs-core and qjs.
     for target in ("qjs-core", "qjs"):
-        case_dir = work / f"arm64_sdk_imported_nsz_{target.replace('-', '_')}"
+        case_dir = work / f"{pfx}_sdk_imported_nsz_{target.replace('-', '_')}"
         src = case_dir / "src"
         sdk_dir = src / "sdk"
         sdk_dir.mkdir(parents=True, exist_ok=True)
@@ -558,7 +574,7 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
             f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
             'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
             f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
-            'set(QJS_FRAME_BACKEND "MACOS_ARM64" CACHE STRING "" FORCE)\n'
+            f'set(QJS_FRAME_BACKEND "{backend}" CACHE STRING "" FORCE)\n'
             f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n',
             encoding="utf-8",
         )
@@ -573,34 +589,37 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
                 "-G",
                 "Ninja",
                 "-DCMAKE_BUILD_TYPE=Release",
-                "-DCMAKE_OSX_ARCHITECTURES=arm64",
-                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+                f"-DCMAKE_OSX_ARCHITECTURES={arch}",
+                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target(arch)}",
             ]
         )
         if cfg.returncode != 0:
+            cfg_collapsed = " ".join((cfg.stdout + " " + cfg.stderr).split())
+            if any(substr in cfg_collapsed for substr in forbidden_opt_errors):
+                continue
             raise AssertionError(
-                f"[arm64/{case_dir.name}] unexpected configure failure:\n{cfg.stdout}\n{cfg.stderr}"
+                f"[{arch}/{case_dir.name}] unexpected configure failure:\n{cfg.stdout}\n{cfg.stderr}"
             )
         res = _run(["cmake", "--build", str(bld), "--parallel", "4", "--target", target])
         combined = res.stdout + "\n" + res.stderr
         if res.returncode == 0:
             raise AssertionError(
-                f"[arm64/{case_dir.name}] expected SDK IMPORTED -fno-signed-zeros rejection on {target}, but build succeeded"
+                f"[{arch}/{case_dir.name}] expected SDK IMPORTED -fno-signed-zeros rejection on {target}, but build succeeded"
             )
         diag_lines = _extract_diagnostic_lines(combined)
-        if not any(substr in line for line in diag_lines for substr in ARM64_FORBIDDEN_OPT_ERRORS):
+        if not any(substr in line for line in diag_lines for substr in forbidden_opt_errors):
             raise AssertionError(
-                f"[arm64/{case_dir.name}] expected diagnostic line matching {ARM64_FORBIDDEN_OPT_ERRORS!r}, "
+                f"[{arch}/{case_dir.name}] expected diagnostic line matching {forbidden_opt_errors!r}, "
                 f"got {diag_lines!r}\nFull output:\n{combined}"
             )
     # Per-source-file -fno-signed-zeros on dtoa.c alone must be caught on qjs.
     _check_case(
         work,
-        name="arm64_per_source_dtoa_nsz",
+        name=f"{pfx}_per_source_dtoa_nsz",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake="",
         post_cmake=(
@@ -609,18 +628,18 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
         ),
         headers={},
         expect_build_ok=False,
-        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        expect_err_substrs=forbidden_opt_errors,
         target="qjs",
     )
     # Paired direct vs @flags.rsp response file on the exact same source file (extra.c):
     # both MUST fail BEFORE producing extra.c.o, while a legal @ok.rsp (-Wall) passes.
     bld_direct = _check_case(
         work,
-        name="arm64_cond_source_release_nsz",
+        name=f"{pfx}_cond_source_release_nsz",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake="",
         post_cmake=(
@@ -630,7 +649,7 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
         ),
         headers={"extra.c": "int qjs_extra_tu(void) { return 1; }"},
         expect_build_ok=False,
-        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        expect_err_substrs=forbidden_opt_errors,
         target="qjs",
     )
     if list(bld_direct.rglob("*extra.c.o")):
@@ -638,11 +657,11 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
 
     bld_rsp = _check_case(
         work,
-        name="arm64_rsp_file_nsz",
+        name=f"{pfx}_rsp_file_nsz",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake="",
         post_cmake=(
@@ -655,23 +674,21 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
             "flags.rsp": "-fno-signed-zeros",
         },
         expect_build_ok=False,
-        expect_err_substrs=ARM64_FORBIDDEN_OPT_ERRORS,
+        expect_err_substrs=forbidden_opt_errors,
         target="qjs",
     )
     if list(bld_rsp.rglob("*extra.c.o")):
         raise AssertionError("@flags.rsp -fno-signed-zeros produced extra.c.o despite rejection")
     # Also verify the standalone CheckCompileOptions.cmake custom target itself rejects @flags.rsp
     # (independent of the compile-launcher wrapper check-c-compile-options.sh).
-    rsp_check_only = _run(
-        ["cmake", "--build", str(bld_rsp), "--target", "qjs-macos-arm64-flags-check-lib"]
-    )
+    rsp_check_only = _run(["cmake", "--build", str(bld_rsp), "--target", flags_check_lib])
     rsp_check_out = rsp_check_only.stdout + "\n" + rsp_check_only.stderr
     if rsp_check_only.returncode == 0:
         raise AssertionError(
             "Standalone CheckCompileOptions target unexpectedly succeeded on @flags.rsp -fno-signed-zeros"
         )
     rsp_diag_lines = _extract_diagnostic_lines(rsp_check_out)
-    if not any(substr in line for line in rsp_diag_lines for substr in ARM64_FORBIDDEN_OPT_ERRORS):
+    if not any(substr in line for line in rsp_diag_lines for substr in forbidden_opt_errors):
         raise AssertionError(
             f"Standalone CheckCompileOptions target failed with unexpected diagnostics: {rsp_diag_lines!r}\n"
             f"Full output:\n{rsp_check_out}"
@@ -679,11 +696,11 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
 
     _check_case(
         work,
-        name="arm64_rsp_file_wall_ok",
+        name=f"{pfx}_rsp_file_wall_ok",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake="",
         post_cmake=(
@@ -705,14 +722,14 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
     # - Case B (swapped): top-level has -fno-signed-zeros, qjs_sub/ has -Wall
     #   -> standalone CheckCompileOptions MUST REJECT AND full qjs build MUST FAIL before extra.c.o.
     for rel_name, top_rsp, sub_rsp, expect_ok in (
-        ("arm64_rel_rsp_top_wall_sub_nsz_ok", "-Wall\n", "-fno-signed-zeros\n", True),
-        ("arm64_rel_rsp_top_nsz_sub_wall_reject", "-fno-signed-zeros\n", "-Wall\n", False),
+        (f"{pfx}_rel_rsp_top_wall_sub_nsz_ok", "-Wall\n", "-fno-signed-zeros\n", True),
+        (f"{pfx}_rel_rsp_top_nsz_sub_wall_reject", "-fno-signed-zeros\n", "-Wall\n", False),
     ):
         src_rel, bld_rel = _write_parent_case(
             work / rel_name,
             vm_source=vm_source,
             pregen_dir=pregen_dir,
-            backend="MACOS_ARM64",
+            backend=backend,
             debugger=debugger,
             setup_cmake="",
             post_cmake=(
@@ -733,58 +750,54 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
                 "-G",
                 "Ninja",
                 "-DCMAKE_BUILD_TYPE=Release",
-                "-DCMAKE_OSX_ARCHITECTURES=arm64",
-                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+                f"-DCMAKE_OSX_ARCHITECTURES={arch}",
+                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target(arch)}",
             ]
         )
         if cfg_rel.returncode != 0:
             raise AssertionError(
-                f"[arm64/{rel_name}] unexpected configure failure:\n{cfg_rel.stdout}\n{cfg_rel.stderr}"
+                f"[{arch}/{rel_name}] unexpected configure failure:\n{cfg_rel.stdout}\n{cfg_rel.stderr}"
             )
         (bld_rel / "sdk-flags.rsp").write_text(top_rsp, encoding="utf-8")
         (bld_rel / "qjs_sub" / "sdk-flags.rsp").write_text(sub_rsp, encoding="utf-8")
-        chk_rel = _run(
-            ["cmake", "--build", str(bld_rel), "--target", "qjs-macos-arm64-flags-check-lib"]
-        )
+        chk_rel = _run(["cmake", "--build", str(bld_rel), "--target", flags_check_lib])
         chk_out = chk_rel.stdout + "\n" + chk_rel.stderr
         if expect_ok:
             if chk_rel.returncode != 0:
                 raise AssertionError(
-                    f"[arm64/{rel_name}] standalone precheck wrongly rejected top=-Wall sub=-fno-signed-zeros:\n{chk_out}"
+                    f"[{arch}/{rel_name}] standalone precheck wrongly rejected top=-Wall sub=-fno-signed-zeros:\n{chk_out}"
                 )
             bld_r = _run(["cmake", "--build", str(bld_rel), "--parallel", "4", "--target", "qjs"])
             if bld_r.returncode != 0:
                 raise AssertionError(
-                    f"[arm64/{rel_name}] qjs build failed despite top=-Wall:\n{bld_r.stdout}\n{bld_r.stderr}"
+                    f"[{arch}/{rel_name}] qjs build failed despite top=-Wall:\n{bld_r.stdout}\n{bld_r.stderr}"
                 )
         else:
             if chk_rel.returncode == 0:
                 raise AssertionError(
-                    f"[arm64/{rel_name}] standalone precheck wrongly accepted top=-fno-signed-zeros sub=-Wall"
+                    f"[{arch}/{rel_name}] standalone precheck wrongly accepted top=-fno-signed-zeros sub=-Wall"
                 )
             rel_diags = _extract_diagnostic_lines(chk_out)
-            if not any(
-                substr in line for line in rel_diags for substr in ARM64_FORBIDDEN_OPT_ERRORS
-            ):
+            if not any(substr in line for line in rel_diags for substr in forbidden_opt_errors):
                 raise AssertionError(
-                    f"[arm64/{rel_name}] standalone precheck failed with unexpected diagnostics: {rel_diags!r}\n{chk_out}"
+                    f"[{arch}/{rel_name}] standalone precheck failed with unexpected diagnostics: {rel_diags!r}\n{chk_out}"
                 )
             bld_r = _run(["cmake", "--build", str(bld_rel), "--parallel", "4", "--target", "qjs"])
             if bld_r.returncode == 0:
                 raise AssertionError(
-                    f"[arm64/{rel_name}] qjs build unexpectedly succeeded with top=-fno-signed-zeros"
+                    f"[{arch}/{rel_name}] qjs build unexpectedly succeeded with top=-fno-signed-zeros"
                 )
             if list(bld_rel.rglob("*extra.c.o")):
                 raise AssertionError(
-                    f"[arm64/{rel_name}] produced extra.c.o despite top=-fno-signed-zeros"
+                    f"[{arch}/{rel_name}] produced extra.c.o despite top=-fno-signed-zeros"
                 )
     _check_case(
         work,
-        name="arm64_cond_source_debug_only_ok",
+        name=f"{pfx}_cond_source_debug_only_ok",
         vm_source=vm_source,
         pregen_dir=pregen_dir,
-        arch="arm64",
-        backend="MACOS_ARM64",
+        arch=arch,
+        backend=backend,
         debugger=debugger,
         setup_cmake="",
         post_cmake=(
@@ -797,7 +810,7 @@ def check_arm64_interface_fp_options(work: Path, vm_source: Path, pregen_dir: Pa
         target="qjs",
     )
     print(
-        "MERGE_GATE_ARM64_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported,per-source-dtoa,cond-source-release,rsp-file accepts=debug-only,target-type-wall,cond-source-debug,rsp-wall"
+        f"MERGE_GATE_{pfx.upper()}_IFACE_FP_OK rejects=unconditional,release-transitive,sdk-imported,per-source-dtoa,cond-source-release,rsp-file accepts=debug-only,target-type-wall,cond-source-debug,rsp-wall"
     )
 
 
@@ -2004,6 +2017,105 @@ def check_x86_debug_and_pregen_ndebug(
     )
 
 
+def check_apple_non_macos_jit_gate(
+    work: Path,
+    vm_source: Path,
+    pregen_dir: Path,
+    arch: str,
+    backend: str,
+    debugger: str,
+):
+    # Verify Mac Catalyst via add_compile_options(-target <arch>-apple-ios14.0-macabi) + explicit
+    # QJS_BASELINE_JIT=ON keeps native Mach-O TVM active while compiling out 100% of TJIT+RJIT,
+    # and that passing a macOS baseline_jit=ON pregen bundle cleanly falls back to PORTABLE under AUTO
+    # (and fails fast with an actionable diagnostic when the Mach-O backend is explicitly forced).
+    macabi_triple = f"{arch}-apple-ios14.0-macabi"
+    cat_bld = _check_case(
+        work,
+        name="catalyst_dir_opt_jit_off",
+        vm_source=vm_source,
+        pregen_dir=None,
+        arch=arch,
+        backend="AUTO",
+        debugger=debugger,
+        setup_cmake=f"add_compile_options(-target {macabi_triple})",
+        headers={},
+        expect_build_ok=True,
+        extra_cmake=("-DQJS_BASELINE_JIT=ON",),
+        use_pregen=False,
+        expected_effective=backend,
+    )
+    bp = json.loads((cat_bld / "qjs_sub/generated/backports/BACKPORTS.json").read_text("utf-8"))
+    if bp.get("baseline_jit") is not False:
+        raise AssertionError(f"[{arch}] Expected Mac Catalyst baseline_jit=False, got {bp}")
+    nm_out = _run(["nm", str(cat_bld / "qjs_sub/libqjs.a")]).stdout
+    for forbidden_sym in ("tjit_compile_function", "rjit_compile", "pthread_jit_write_protect_np"):
+        if forbidden_sym in nm_out:
+            raise AssertionError(
+                f"[{arch}] Forbidden JIT symbol {forbidden_sym!r} leaked into Mac Catalyst libqjs.a"
+            )
+
+    # AUTO + macOS baseline_jit=ON pregen bundle on Mac Catalyst MUST fall back cleanly to PORTABLE
+    _check_case(
+        work,
+        name="catalyst_pregen_jit_on_auto_portable",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch=arch,
+        backend="AUTO",
+        debugger=debugger,
+        setup_cmake=f"add_compile_options(-target {macabi_triple})",
+        headers={},
+        expect_build_ok=True,
+        use_pregen=True,
+        expected_effective="PORTABLE",
+    )
+
+    # Explicit Mach-O backend + macOS baseline_jit=ON pregen bundle on Mac Catalyst MUST fail fast
+    _check_case(
+        work,
+        name="catalyst_pregen_jit_on_explicit_reject",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch=arch,
+        backend=backend,
+        debugger=debugger,
+        setup_cmake=f"add_compile_options(-target {macabi_triple})",
+        headers={},
+        expect_build_ok=False,
+        expect_err_substrs=("pregen bundle has baseline_jit=ON",),
+        use_pregen=True,
+        allow_configure_reject=True,
+    )
+
+    # Sysroot path under /xren/watchman/... MUST NOT false-positive as xros/watchos on pure macOS
+    sdk_res = _run(["xcrun", "--show-sdk-path"])
+    if sdk_res.returncode == 0 and sdk_res.stdout.strip():
+        tricky_parent = work / "xren" / "watchman"
+        tricky_parent.mkdir(parents=True, exist_ok=True)
+        tricky_sdk = tricky_parent / "MacOSX.sdk"
+        if not tricky_sdk.exists():
+            os.symlink(sdk_res.stdout.strip(), tricky_sdk)
+        tricky_bld = _check_case(
+            work,
+            name="macos_sysroot_xr_watch_no_false_positive",
+            vm_source=vm_source,
+            pregen_dir=pregen_dir,
+            arch=arch,
+            backend="AUTO",
+            debugger=debugger,
+            setup_cmake="",
+            headers={},
+            expect_build_ok=True,
+            extra_cmake=(f"-DCMAKE_OSX_SYSROOT={tricky_sdk.as_posix()}",),
+            use_pregen=True,
+            expected_effective=backend,
+        )
+        if not (tricky_bld / "qjs_sub/libqjs.a").is_file():
+            raise AssertionError(f"[{arch}] Missing libqjs.a in tricky sysroot case")
+    print(f"MERGE_GATE_APPLE_JIT_BOUNDARY_OK arch={arch} backend={backend}")
+
+
 def check_consumer(
     work: Path,
     vm_source: Path,
@@ -2249,6 +2361,268 @@ def check_xcframework_publish(work: Path, vm_source: Path):
     print(f"MERGE_GATE_XCFRAMEWORK_OK origin={next(iter(origins))} slices=3 lock_cancel=OK")
 
 
+def check_arm64_pregen_ndebug_probe(
+    work: Path,
+    vm_source: Path,
+    pregen_dir: Path,
+    debugger: str,
+    run_native: bool,
+):
+    ndebug_probe_text = (vm_source / "cmake/common/NdebugProbe.cmake").read_text(encoding="utf-8")
+    if "IMPORTED_TARGETS" in ndebug_probe_text:
+        raise AssertionError("NdebugProbe.cmake must not use CMake 3.21+ IMPORTED_TARGETS property")
+
+    sib_consumer_src = (
+        '#include "quickjs.h"\n'
+        "#include <stdio.h>\n"
+        "int main(void) {\n"
+        "    JSRuntime *rt = JS_NewRuntime();\n"
+        "    JSContext *ctx = JS_NewContext(rt);\n"
+        '    JSValue v = JS_Eval(ctx, "21 * 2", 6, "<sib>", JS_EVAL_TYPE_GLOBAL);\n'
+        "    int32_t out = -1;\n"
+        "    if (JS_IsException(v) || JS_ToInt32(ctx, &out, v) != 0) return 2;\n"
+        '    printf("%d\\n", (int)out);\n'
+        "    JS_FreeValue(ctx, v);\n"
+        "    JS_FreeContext(ctx);\n"
+        "    JS_FreeRuntime(rt);\n"
+        "    return out == 42 ? 0 : 3;\n"
+        "}\n"
+    )
+    # 1. Sibling sdk/ subdirectory with parent function + private non-GLOBAL IMPORTED warning target
+    for req_backend, exp_backend in (("AUTO", "PORTABLE"), ("MACOS_ARM64", "MACOS_ARM64")):
+        sib_case = work / f"arm64_sibling_sdk_parent_fn_{req_backend.lower()}"
+        sib_src = sib_case / "src"
+        (sib_src / "sdk").mkdir(parents=True, exist_ok=True)
+        (sib_src / "consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+        (sib_src / "sdk/CMakeLists.txt").write_text(
+            "add_library(sdk::priv_warn INTERFACE IMPORTED)\n"
+            "parent_apply_sdk_warn(sdk::priv_warn)\n"
+            "add_library(sdk_pub INTERFACE)\n"
+            "target_link_libraries(sdk_pub INTERFACE $<$<CONFIG:Release>:sdk::priv_warn>)\n",
+            encoding="utf-8",
+        )
+        (sib_src / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.20)\n"
+            f"project(gate_arm64_sib_{req_backend.lower()} LANGUAGES C)\n"
+            "function(parent_apply_sdk_warn tgt)\n"
+            "    set_target_properties(${tgt} PROPERTIES INTERFACE_COMPILE_OPTIONS -Wall)\n"
+            "endfunction()\n"
+            "add_subdirectory(sdk)\n"
+            "link_libraries(sdk_pub)\n"
+            'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+            'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+            'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+            f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+            f'set(QJS_FRAME_BACKEND "{req_backend}" CACHE STRING "" FORCE)\n'
+            f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+            "add_executable(gate_consumer consumer.c)\n"
+            "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+            encoding="utf-8",
+        )
+        sib_bld = sib_case / "bld"
+        cfg_sib = _run(
+            [
+                "cmake",
+                "-S",
+                str(sib_src),
+                "-B",
+                str(sib_bld),
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+            ]
+        )
+        if cfg_sib.returncode != 0:
+            raise AssertionError(
+                f"[arm64/sibling_sdk_parent_fn_{req_backend}] configure failed:\n{cfg_sib.stdout}\n{cfg_sib.stderr}"
+            )
+        sib_backend = json.loads((sib_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+        if sib_backend["effective"] != exp_backend:
+            raise AssertionError(
+                f"Expected {exp_backend} for arm64 sibling SDK parent-fn ({req_backend}), got {sib_backend}"
+            )
+        bld_sib = _run(
+            ["cmake", "--build", str(sib_bld), "--parallel", "4", "--target", "gate_consumer"]
+        )
+        if bld_sib.returncode != 0:
+            raise AssertionError(
+                f"[arm64/sibling_sdk_parent_fn_{req_backend}] build failed:\n{bld_sib.stdout}\n{bld_sib.stderr}"
+            )
+        if run_native:
+            out = _run([str(sib_bld / "gate_consumer")])
+            if out.returncode != 0 or out.stdout.strip() != "42":
+                raise AssertionError(
+                    f"ARM64 sibling SDK parent-fn ({req_backend}) consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+                )
+
+    # 2. Release + $<TARGET_NAME_IF_EXISTS:opt_undef> (-UNDEBUG): AUTO -> PORTABLE, explicit -> reject
+    bld_opt_ud = _check_case(
+        work,
+        name="arm64_opt_dep_release_undef_auto",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="AUTO",
+        expected_effective="PORTABLE",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef>)"
+        ),
+        headers={},
+        expect_build_ok=True,
+        target="gate_consumer",
+        with_consumer=True,
+        config="Release",
+        use_pregen=True,
+    )
+    if run_native:
+        out = _run([str(bld_opt_ud / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"ARM64 TARGET_NAME_IF_EXISTS -UNDEBUG AUTO consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    _check_case(
+        work,
+        name="arm64_opt_dep_release_undef_explicit",
+        vm_source=vm_source,
+        pregen_dir=pregen_dir,
+        arch="arm64",
+        backend="MACOS_ARM64",
+        debugger=debugger,
+        setup_cmake=(
+            "add_library(opt_undef INTERFACE)\n"
+            "target_compile_options(opt_undef INTERFACE -UNDEBUG)\n"
+            "link_libraries($<TARGET_NAME_IF_EXISTS:opt_undef>)"
+        ),
+        headers={},
+        expect_build_ok=False,
+        allow_configure_reject=True,
+        config="Release",
+        use_pregen=True,
+    )
+
+    # 3. Sibling sdk/ parent-var -UNDEBUG: AUTO -> PORTABLE, explicit -> real-target ABI rejection
+    sib_u_case = work / "arm64_sibling_sdk_parent_var_undef_auto"
+    sib_u_src = sib_u_case / "src"
+    (sib_u_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_u_src / "consumer.c").write_text(sib_consumer_src, encoding="utf-8")
+    (sib_u_src / "sdk/CMakeLists.txt").write_text(
+        "add_library(sdk::priv_undef INTERFACE IMPORTED)\n"
+        "if(PARENT_DISABLE_NDEBUG)\n"
+        "    set_target_properties(sdk::priv_undef PROPERTIES INTERFACE_COMPILE_OPTIONS -UNDEBUG)\n"
+        "endif()\n"
+        "add_library(sdk_pub INTERFACE)\n"
+        "target_link_libraries(sdk_pub INTERFACE sdk::priv_undef)\n",
+        encoding="utf-8",
+    )
+    (sib_u_src / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(gate_arm64_sib_undef LANGUAGES C)\n"
+        "set(PARENT_DISABLE_NDEBUG ON)\n"
+        "add_subdirectory(sdk)\n"
+        "link_libraries(sdk_pub)\n"
+        'set(QJS_BUILD_CLI OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'set(QJS_PROPERTY_IC ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_DEBUGGER {debugger} CACHE BOOL "" FORCE)\n'
+        'set(QJS_USE_PREGEN_ASM ON CACHE BOOL "" FORCE)\n'
+        f'set(QJS_PREGEN_DIR "{pregen_dir.as_posix()}" CACHE PATH "" FORCE)\n'
+        'set(QJS_FRAME_BACKEND "AUTO" CACHE STRING "" FORCE)\n'
+        f'add_subdirectory("{vm_source.as_posix()}" qjs_sub)\n'
+        "add_executable(gate_consumer consumer.c)\n"
+        "target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n",
+        encoding="utf-8",
+    )
+    sib_u_bld = sib_u_case / "bld"
+    cfg_su = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_u_src),
+            "-B",
+            str(sib_u_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+        ]
+    )
+    if cfg_su.returncode != 0:
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_auto] configure failed:\n{cfg_su.stdout}\n{cfg_su.stderr}"
+        )
+    su_backend = json.loads((sib_u_bld / "qjs_sub/interpreter-backend.json").read_text("utf-8"))
+    if su_backend["effective"] != "PORTABLE":
+        raise AssertionError(
+            f"Expected PORTABLE fallback for arm64 sibling SDK parent-var -UNDEBUG, got {su_backend}"
+        )
+    bld_su = _run(
+        ["cmake", "--build", str(sib_u_bld), "--parallel", "4", "--target", "gate_consumer"]
+    )
+    if bld_su.returncode != 0:
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_auto] build failed:\n{bld_su.stdout}\n{bld_su.stderr}"
+        )
+    if run_native:
+        out = _run([str(sib_u_bld / "gate_consumer")])
+        if out.returncode != 0 or out.stdout.strip() != "42":
+            raise AssertionError(
+                f"ARM64 sibling SDK parent-var -UNDEBUG PORTABLE consumer 21 * 2 != 42: rc={out.returncode} out={out.stdout!r}"
+            )
+    sib_ue_case = work / "arm64_sibling_sdk_parent_var_undef_explicit"
+    sib_ue_src = sib_ue_case / "src"
+    (sib_ue_src / "sdk").mkdir(parents=True, exist_ok=True)
+    (sib_ue_src / "sdk/CMakeLists.txt").write_text(
+        (sib_u_src / "sdk/CMakeLists.txt").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (sib_ue_src / "CMakeLists.txt").write_text(
+        (sib_u_src / "CMakeLists.txt")
+        .read_text(encoding="utf-8")
+        .replace('QJS_FRAME_BACKEND "AUTO"', 'QJS_FRAME_BACKEND "MACOS_ARM64"')
+        .replace("add_executable(gate_consumer consumer.c)\n", "")
+        .replace("target_link_libraries(gate_consumer PRIVATE quickjs-turbo::qjs)\n", ""),
+        encoding="utf-8",
+    )
+    sib_ue_bld = sib_ue_case / "bld"
+    cfg_sue = _run(
+        [
+            "cmake",
+            "-S",
+            str(sib_ue_src),
+            "-B",
+            str(sib_ue_bld),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={_deploy_target('arm64')}",
+        ]
+    )
+    if cfg_sue.returncode != 0:
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_explicit] unexpected configure failure:\n{cfg_sue.stdout}\n{cfg_sue.stderr}"
+        )
+    bld_sue = _run(["cmake", "--build", str(sib_ue_bld), "--parallel", "4", "--target", "qjs"])
+    sue_combined = bld_sue.stdout + "\n" + bld_sue.stderr
+    if bld_sue.returncode == 0:
+        raise AssertionError(
+            "[arm64/sibling_sdk_parent_var_undef_explicit] expected real target ABI rejection, but build succeeded"
+        )
+    sue_diags = _extract_diagnostic_lines(sue_combined)
+    if not any(substr in line for line in sue_diags for substr in DEFAULT_NDEBUG_ABI_ERRORS):
+        raise AssertionError(
+            f"[arm64/sibling_sdk_parent_var_undef_explicit] missing ABI diagnostic, got {sue_diags!r}"
+        )
+    print("MERGE_GATE_ARM64_NDEBUG_PROBE_OK sibling_sdk=OK opt_dep=OK parent_var_undef=OK")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--source", type=Path, required=True)
@@ -2267,14 +2641,22 @@ def main():
         check_header_and_conditional_matrix(
             work, vm_source, pregen_dir, args.arch, args.backend, args.debugger
         )
+        check_macos_interface_fp_options(
+            work, vm_source, pregen_dir, args.arch, args.backend, args.debugger
+        )
         if args.arch == "arm64":
-            check_arm64_interface_fp_options(work, vm_source, pregen_dir, args.debugger)
+            check_arm64_pregen_ndebug_probe(
+                work, vm_source, pregen_dir, args.debugger, args.run_consumer
+            )
         else:
             check_x86_debug_and_pregen_ndebug(
                 work, vm_source, pregen_dir, args.debugger, args.run_consumer
             )
         check_consumer(
             work, vm_source, pregen_dir, args.arch, args.backend, args.debugger, args.run_consumer
+        )
+        check_apple_non_macos_jit_gate(
+            work, vm_source, pregen_dir, args.arch, args.backend, args.debugger
         )
         if args.check_xcframework:
             check_xcframework_publish(work, vm_source)

@@ -1,4 +1,4 @@
-/* Single-chase L1-cached MSD radix sort for 8-bit strings on macOS ARM64. MIT. */
+/* Single-chase L1-cached MSD radix sort for 8-bit strings on macOS. MIT. */
 typedef struct JSDefaultStringSortTask {
     uint32_t start, count, depth;
 } JSDefaultStringSortTask;

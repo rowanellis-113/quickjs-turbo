@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1.7
 # Reproducible multi-arch (linux/amd64, linux/arm64) benchmark image for QuickJS-Turbo.
 #
-# Pre-installs the exact pinned benchmark toolchain:
+# Pre-installs the exact pinned benchmark toolchain for the 5-way comparison
+# (QuickJS-Turbo TJIT, QuickJS-Turbo TVM, QuickJS-Turbo PORTABLE, Bellard QuickJS latest,
+# and QuickJS-NG latest):
 #   - GCC 13, CMake, Ninja, Python 3, GNU time, taskset
-#   - Node.js v24.13.0 (golden oracle + WASI host + optional --jitless peer)
+#   - Node.js v24.13.0 (npm100 differential correctness oracle & WASI host only; no --jitless)
 #   - WASI SDK 34.0 + Wasmtime v48.0.11 (WASM32_TURBO + WASI peer builds & execution)
+#   - QuickJS-NG v0.19.0 (native Release binary + source for WASI peer build)
 #   - Bellard QuickJS 2026-06-04 (native -O3 binary + source for WASI peer build)
 #   - Optional pre-bundled offline corpora:
 #       * V8-v7 (official v8/v8@3.14.5.10, 10 SHA-256 verified files, PREINSTALL_V8=1)
@@ -25,6 +28,7 @@ ARG NODE_VERSION=24.13.0
 ARG WASI_SDK_MAJOR=34
 ARG WASI_SDK_VERSION=34.0
 ARG WASMTIME_VERSION=48.0.11
+ARG NG_VERSION=0.19.0
 ARG BELLARD_VERSION=2026-06-04
 ARG PREINSTALL_V8=1
 ARG PREINSTALL_JETSTREAM=1
@@ -35,6 +39,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     CXX=g++-13 \
     WASI_SDK=/opt/wasi-sdk \
     WASMTIME=/opt/wasmtime/wasmtime \
+    NG_SRC=/opt/quickjs-ng \
+    NG_BIN=/opt/quickjs-ng/qjs \
     BELLARD_SRC=/opt/bellard-quickjs \
     BELLARD_BIN=/opt/bellard-quickjs/qjs \
     QJS_BENCH_CACHE=/cache \
@@ -98,6 +104,22 @@ RUN set -eux; \
     node --version; \
     /opt/wasmtime/wasmtime --version; \
     /opt/wasi-sdk/bin/clang --version
+
+# Fetch, SHA-256 verify, and build QuickJS-NG latest (v0.19.0) while preserving source for WASI.
+RUN set -eux; \
+    mkdir -p /opt/quickjs-ng; \
+    curl -fsSL -o /tmp/quickjs-ng.tar.gz "https://github.com/quickjs-ng/quickjs/archive/refs/tags/v${NG_VERSION}.tar.gz"; \
+    echo "99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf  /tmp/quickjs-ng.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/quickjs-ng.tar.gz --strip-components=1 -C /opt/quickjs-ng; \
+    rm -f /tmp/quickjs-ng.tar.gz; \
+    cmake -S /opt/quickjs-ng -B /tmp/ng-build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DQJS_BUILD_CLI=ON \
+        -DQJS_BUILD_EXAMPLES=OFF; \
+    cmake --build /tmp/ng-build --parallel "$(nproc)" --target qjs_exe; \
+    cp /tmp/ng-build/qjs /opt/quickjs-ng/qjs; \
+    rm -rf /tmp/ng-build; \
+    /opt/quickjs-ng/qjs -e "print('NG_OK')"
 
 # Fetch, SHA-256 verify, and build Bellard QuickJS reference peer (-O3 -DNDEBUG) while preserving source for WASI.
 RUN set -eux; \

@@ -7,19 +7,19 @@ Current pinned base: **QuickJS-NG `0.18.0`** (`d7215b0ad3fc2c562e8317fd9bca058fd
 
 ## Prerequisites
 
-All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.10+** (zero Python required when building from an exported `QJS_USE_PREGEN_ASM=ON` bundle), and a 64-bit C11 compiler:
+All native platforms require **CMake 3.20+**, **Ninja**, **Python 3.9+** (`3.10+` on Linux/Windows/Android; zero Python required when building from an exported `QJS_USE_PREGEN_ASM=ON` bundle), and a 64-bit C11 compiler:
 
 | Target | Backend | Toolchain Requirements |
 | --- | --- | --- |
-| Linux `x86-64` | `LINUX_X86_64` | GCC 13/14+ (`glibc` / `musl`), GNU binutils (`readelf`, `objdump`, `as`) |
-| Linux `ARM64` | `LINUX_AARCH64` | Native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for cross-testing |
-| Android `arm64-v8a` | `ANDROID_ARM64` | Android NDK r26+ (CI: r29) Clang + Bionic (`ANDROID_NDK_HOME`; `PORTABLE` on `armeabi-v7a`, `x86_64`, `x86`). See [ANDROID-NDK.md](ANDROID-NDK.md) |
-| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
-| macOS / iOS `ARM64` | `MACOS_ARM64` | Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`). See [APPLE-CMAKE.md](APPLE-CMAKE.md) & [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
-| Windows `x86-64` | `WIN_X86_64` | MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; keep MinGW `bin/` first on `PATH` so 32-bit `libwinpthread-1.dll` cannot shadow 64-bit DLLs). See [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
-| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` (`wasm32-wasip1`, Clang + WASI sysroot) or Emscripten (`emcmake`). See [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
+| Linux `x86-64` | `LINUX_X86_64` | GCC 13/14+ (`glibc` / `musl`), GNU binutils (`readelf`, `objdump`, `as`), default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`; pass `-DQJS_BASELINE_JIT=OFF` for zero JIT) |
+| Linux `ARM64` | `LINUX_AARCH64` | Native GCC 13/14+ or `aarch64-linux-gnu-gcc` + `qemu-aarch64` (`qemu-user`) for cross-testing, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
+| Android `arm64-v8a` & `x86_64` | `ANDROID_ARM64`, `ANDROID_X86_64` | Android NDK r26+ (CI: r29) Clang + Bionic (`ANDROID_NDK_HOME`; default-ON `QJS_BASELINE_JIT=AUTO` on 64-bit ABIs; `PORTABLE` on 32-bit `armeabi-v7a`, `x86`). See [ANDROID-NDK.md](ANDROID-NDK.md) |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Xcode Command Line Tools (`otool`, `dwarfdump`), default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT` on macOS). See [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
+| macOS / iOS `ARM64` | `MACOS_ARM64` | Apple Clang 14+, Xcode Command Line Tools (`otool`, `dwarfdump`), default-ON `QJS_BASELINE_JIT=AUTO` on macOS (`TARGET_OS_OSX`); `0` JIT / `0 RWX` on iOS, iPadOS, tvOS, watchOS, visionOS, and Mac Catalyst. See [APPLE-CMAKE.md](APPLE-CMAKE.md) & [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
+| Windows `x86-64` | `WIN_X86_64` | MSVC 19+ (`cl` + `ml64`), LLVM `clang-cl`, or MinGW-w64 GCC 13+ (zero GNU binutils required for MSVC/`clang-cl`; default-ON `QJS_BASELINE_JIT=AUTO` `TJIT+RJIT`; keep MinGW `bin/` first on `PATH` so 32-bit `libwinpthread-1.dll` cannot shadow 64-bit DLLs). See [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
+| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` (`wasm32-wasip1`, Clang + WASI sysroot) or Emscripten (`emcmake`), default-ON dual-layer `QJS_WASM_JIT=AUTO`. See [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
 
-`QJS_FRAME_BACKEND=AUTO` (default for `-S .`, `-S vm`, and `add_subdirectory(.../vm)`) selects the native register-frame ASM VM on supported targets (including `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, and `WASM32_TURBO`) and automatically falls back to `PORTABLE` C for non-`Ninja` generators (when `QJS_USE_PREGEN_ASM=OFF` on Linux/macOS/Android), single-pass multi-arch fat builds, shared libraries (`BUILD_SHARED_LIBS=ON`), default `Debug` builds without `-DNDEBUG` (40-byte `JSString`, on both `arm64` and `x86_64`; single-config `x86_64` `Debug` with explicit `-DNDEBUG` keeps `MACOS_X86_64`), sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz), and `FORCE_GC_AT_MALLOC`. Strict backend names fail at configure time if prerequisites are missing. Call `QJS_GetTurboInfo(rt, &info)` at runtime (or inspect `interpreter-backend.json`) to verify the effective backend.
+`QJS_FRAME_BACKEND=AUTO` (default for `-S .`, `-S vm`, and `add_subdirectory(.../vm)`) selects the native register-frame ASM VM on supported targets (including `MACOS_ARM64`, `MACOS_X86_64`, `ANDROID_ARM64`, `ANDROID_X86_64`, and `WASM32_TURBO`) and automatically falls back to `PORTABLE` C for non-`Ninja` generators (when `QJS_USE_PREGEN_ASM=OFF` on Linux/macOS/Android), single-pass multi-arch fat builds, shared libraries (`BUILD_SHARED_LIBS=ON`), default `Debug` builds without `-DNDEBUG` (40-byte `JSString`, on both `arm64` and `x86_64`; single-config `x86_64` `Debug` with explicit `-DNDEBUG` keeps `MACOS_X86_64`), sanitizers (`ASan`/`UBSan`/`TSan`/`MSan`/Fuzz), and `FORCE_GC_AT_MALLOC`. Strict backend names fail at configure time if prerequisites are missing. Call `QJS_GetTurboInfo(rt, &info)` at runtime (or inspect `interpreter-backend.json`) to verify the effective backend.
 
 ## Build Commands by Platform
 
@@ -47,7 +47,7 @@ bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sd
 
 - Official Linux glibc release SDKs (`linux-x86_64-sdk.tar.gz`, `linux-aarch64-sdk.tar.gz`) are built in `manylinux_2_28` containers (`GLIBC <= 2.28`, `-fPIC`) for broad distro compatibility (Debian 10+, Ubuntu 20.04+, RHEL/Rocky/Alma 8+, Amazon Linux 2023); standalone Alpine musl SDKs (`linux-x86_64-musl-sdk.tar.gz`, `linux-aarch64-musl-sdk.tar.gz`, also `-fPIC`) are published separately. `vm/ci/verify_elf_sdk.py` enforces glibc ceilings, musl purity, zero non-PIC/static-TLS relocations, and `dlopen()` `.so` hygiene.
 
-### Android NDK (`ANDROID_ARM64` + Multi-ABI)
+### Android NDK (`ANDROID_ARM64`, `ANDROID_X86_64` + Multi-ABI)
 
 See [ANDROID-NDK.md](ANDROID-NDK.md) for full Gradle/CMake integration details.
 
@@ -121,13 +121,13 @@ target_link_libraries(your_app PRIVATE quickjs-turbo::qjs)
 - Under `add_subdirectory()`, `QJS_BUILD_CLI` and `QJS_ENABLE_INSTALL` default to `OFF`.
 - Host LTO (`-flto`, `/GL`) stays enabled for the application; native ASM/bridge objects isolate `-fno-lto` / `/GL-` locally on `qjs` / `qjs-core`.
 - When built with `-DQJS_DEBUGGER=ON`, two additional CMake targets are exported: `quickjs-turbo::qjs-cdp-core` (serverless JSON-RPC CDP protocol engine with zero sockets/threads) and `quickjs-turbo::qjs-cdp` (adds the built-in HTTP/WebSocket inspector server). See [CDP-DEBUGGING.md](CDP-DEBUGGING.md).
-- Use `#include "quickjs-turbo.h"` for additive embedder controls and helpers without `getenv()`: `QJS_TurboOptionsInit`, `QJS_SetTurboDefaults`, `QJS_GetTurboDefaults`, `JS_SetRuntimeTurboOptions`, `JS_PurgePropertyIC`, `QJS_GetTurboInfo`, `QJS_GetDateValue`, `QJS_NewArrayBufferAlias`, `JS_IsHardUnwindActive`, `JS_ConsumeHardUnwindException`, `QJS_GCSchedulerConfigInit`, `QJS_SetGCScheduler`, `QJS_SetGCFrameMode`, `QJS_RunGCIdle`, `JS_WRITE_OBJ_SOURCE_OFFSETS`, `JS_WRITE_OBJ_INLINE_PC2LINE`, `QJS_SetImmutableSource`, `QJS_SetAllowDynamicCode`, `QJS_GetAllowDynamicCode`, `QJS_GetErrorSourceLocation`, `QJS_WRITE_OBJ_LAZY`, `QJS_WriteLazyBytecode`, `QJS_WriteLazyBytecodeEntries`, `QJS_ReadLazyBytecode`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`, `QJS_GetLazyBytecodeStats`, `QJS_BeginStartupGCWindow`, and `QJS_EndStartupGCWindow`.
+- Use `#include "quickjs-turbo.h"` for additive embedder controls and helpers without `getenv()`: `QJS_TurboOptionsInit`, `QJS_SetTurboDefaults`, `QJS_GetTurboDefaults`, `JS_SetRuntimeTurboOptions`, `JS_PurgePropertyIC`, `QJS_GetTurboInfo`, `QJS_GetDateValue`, `QJS_NewArrayBufferAlias`, `JS_IsHardUnwindActive`, `JS_ConsumeHardUnwindException`, `QJS_GCSchedulerConfigInit`, `QJS_SetGCScheduler`, `QJS_SetGCFrameMode`, `QJS_RunGCIdle`, `JS_WRITE_OBJ_SOURCE_OFFSETS`, `JS_WRITE_OBJ_INLINE_PC2LINE`, `QJS_SetImmutableSource`, `QJS_SetAllowDynamicCode`, `QJS_GetAllowDynamicCode`, `QJS_GetErrorSourceLocation`, `QJS_DefineLazyGlobal`, `QJS_WRITE_OBJ_LAZY`, `QJS_WRITE_OBJ_LAZY_MODULE`, `QJS_READ_OBJ_LAZY_METHODS`, `QJS_WriteLazyBytecode`, `QJS_WriteLazyBytecodeEntries`, `QJS_ReadLazyBytecode`, `QJS_RetainLazyImage`, `QJS_ReleaseLazyImage`, `QJS_NewLazyClosure`, `QJS_GetLazyBytecodeStats`, `QJS_BeginStartupGCWindow`, and `QJS_EndStartupGCWindow`.
 - Diagnostic `QJS_DISABLE_*` environment variables use **presence semantics** (`getenv(name) != NULL`, including `=0` or empty string; unset the variable to re-enable). Production embedders wanting explicit typed `ON`/`OFF` controls should use `QJS_SetTurboDefaults()` / `JS_SetRuntimeTurboOptions()` instead of environment variables. When hot-toggling `binding_cell` via `JS_SetRuntimeTurboOptions()`, `ON`→`OFF` invalidates cached cells immediately and `OFF`→`ON` re-learns global read sites, while already-warmed global write sites (`OP_put_var`) on an existing IC slab stay on hash fallback across an `ON`→`OFF`→`ON` cycle unless idle IC slabs are purged via `JS_PurgePropertyIC(rt)`.
 - Since `v0.17.0-turbo.7`, `QJS_REALM_ISOLATION` defaults to `ON`. A pre-generated SDK must match the consumer setting (bundles produced before this option use `OFF`).
 
 ## Offline Python-Free Builds (`QJS_USE_PREGEN_ASM`)
 
-For a desktop release SDK, set `<pregen-dir>` to `<sdk>/share/quickjs-turbo/pregen`. For the Android NDK SDK, use `<sdk>/pregen` with `ANDROID_ARM64`. Use the matching QuickJS-Turbo source revision. WASI requires a separate export from a `WASM32_TURBO` build.
+For a desktop release SDK, set `<pregen-dir>` to `<sdk>/share/quickjs-turbo/pregen`. For the Android NDK SDK, use `<sdk>/pregen` with `ANDROID_ARM64` or `ANDROID_X86_64`. Use the matching QuickJS-Turbo source revision. WASI requires a separate export from a `WASM32_TURBO` build.
 
 Linux x86-64 SDKs for `turbo.4` include two independently generated variants. CMake selects the one matching GCC's `__CET__` value (undefined or 0, and 3 for full protection). Keep the compiler's protection settings. For branch-only or return-only protection, export a bundle with the same flags as the offline target. All configurations sharing a build directory must use the same CET profile.
 
@@ -141,7 +141,7 @@ On the offline machine, configure and build without Python.
 
 ```sh
 cmake -S vm -B build/offline -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DQJS_FRAME_BACKEND=<LINUX_X86_64|LINUX_AARCH64|ANDROID_ARM64|MACOS_X86_64|MACOS_ARM64|WIN_X86_64|WASM32_TURBO> \
+  -DQJS_FRAME_BACKEND=<LINUX_X86_64|LINUX_AARCH64|ANDROID_ARM64|ANDROID_X86_64|MACOS_X86_64|MACOS_ARM64|WIN_X86_64|WASM32_TURBO> \
   -DQJS_PROPERTY_IC=ON -DQJS_USE_PREGEN_ASM=ON -DQJS_PREGEN_DIR=<pregen-dir>
 cmake --build build/offline --target qjs_exe
 ```

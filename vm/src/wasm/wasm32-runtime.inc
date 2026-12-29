@@ -99,7 +99,10 @@ typedef struct QJSWasmFrame {
 } QJSWasmFrame;
 
 static QJS_WASM_TLS QJSWasmFrame *qjs_wasm_next_wf = NULL;
+#ifndef QJS_WASM_PORTABLE_WJIT
 static QJS_WASM_TLS uint32_t qjs_wasm_poll_ticks = 0;
+static QJS_WASM_TLS uint32_t qjs_wasm_cold_ticks = 0;
+#endif
 
 #ifdef QJS_WASM_PROFILE_COLD
 #if defined(__wasm_atomics__)
@@ -162,10 +165,17 @@ static void qjs_wasm_prof_dump(void)
 }
 #endif
 
+#ifndef QJS_WASM_PORTABLE_WJIT
 static __attribute__((noinline)) int qjs_wasm_cold_step(QJSWasmFrame *wf, uint32_t opcode);
+#endif
 static __attribute__((noinline)) int qjs_wasm_cold_exception(QJSWasmFrame *wf);
 static __attribute__((noinline)) int qjs_wasm_cold_done(QJSWasmFrame *wf, JSValue ret_val);
 static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf);
+#if QJS_WASM_JIT_ACTIVE
+static __attribute__((noinline, cold)) int qjs_wjit_top_entry(QJSWasmFrame *wf, JSValue *out_ret);
+static __attribute__((noinline, cold)) int qjs_wjit_dispatch_cold(QJSWasmFrame *wf,
+                                                                  uint32_t entry_pc_off);
+#endif
 
 static inline JSValue qjs_wasm_run_loop(QJSWasmFrame *wf)
 {
@@ -174,6 +184,14 @@ static inline JSValue qjs_wasm_run_loop(QJSWasmFrame *wf)
 #ifdef QJS_WASM_PROFILE_COLD
     if (unlikely(QJS_WASM_PROF_TRY_REGISTER()))
         atexit(qjs_wasm_prof_dump);
+#endif
+#if QJS_WASM_JIT_ACTIVE
+    if (unlikely(wf->b->wjit_state != 1u /* QJS_WJIT_DECLINED */)) {
+        JSValue top_ret = JS_UNDEFINED;
+        if (qjs_wjit_top_entry(wf, &top_ret))
+            return top_ret;
+        wf = qjs_wasm_next_wf;
+    }
 #endif
     for (;;) {
         JSValue ret = qjs_wasm_hot_loop(wf);
@@ -257,6 +275,16 @@ static inline bool qjs_wasm_is_float64(JSValue v)
     return JS_TAG_IS_FLOAT64((int32_t)tag);
 }
 
+static inline bool qjs_wasm_is_num(JSValue v)
+{
+    return qjs_wasm_is_int(v) || qjs_wasm_is_float64(v);
+}
+
+static inline double qjs_wasm_num_to_f64(JSValue v)
+{
+    return qjs_wasm_is_int(v) ? (double)(int32_t)v : JS_VALUE_GET_FLOAT64(v);
+}
+
 static inline bool qjs_wasm_to_fast_double(JSValue v, double *out)
 {
     if (qjs_wasm_is_int(v)) {
@@ -313,6 +341,7 @@ static inline int qjs_wasm_to_bool_free(JSContext *ctx, JSValue v)
     return JS_ToBoolFree(ctx, v);
 }
 
+#ifndef QJS_WASM_PORTABLE_WJIT
 /* Return: 0 = ok, 1 = exception, 2 = OSR re-enter hot loop (for V8 TurboFan tier-up). */
 static __attribute__((noinline)) int qjs_wasm_poll_slow(JSContext *ctx)
 {
@@ -325,6 +354,7 @@ static __attribute__((noinline)) int qjs_wasm_poll_slow(JSContext *ctx)
         return 2;
     return 0;
 }
+#endif
 
 static inline int qjs_wasm_frame_active(JSRuntime *rt)
 {

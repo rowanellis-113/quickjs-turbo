@@ -84,6 +84,7 @@ endif()
 if(QJS_INTERP_FRAME_GLOBAL_BINDING)
     list(APPEND qjs_defines QJS_AARCH64_GLOBAL_BINDING)
 endif()
+list(APPEND qjs_defines "QJS_UNIFIED_TLS_HEADER=\"android-arm64-tls-ic.h\"")
 
 set(qjs_arm_vm_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/aarch64-vm")
 set(qjs_arm_vm_core "${qjs_arm_vm_dir}/quickjs-aarch64.c")

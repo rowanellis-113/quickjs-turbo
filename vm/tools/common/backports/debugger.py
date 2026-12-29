@@ -253,7 +253,7 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
     )
     dbg = dbg.replace(
         "    size_t alloca_size;\n",
-        "    size_t alloca_size;\n    QJSDebugFrame dbg_frame;\n    bool dbg_pushed = false;\n    uint8_t dbg_exit_async_ret = 0;\n",
+        "    size_t alloca_size;\n    QJSDebugFrame dbg_frame;\n    QJSDebugResumeState *dbg_resume = NULL;\n    bool dbg_pushed = false;\n    uint8_t dbg_exit_async_ret = 0;\n",
         1,
     )
 
@@ -415,9 +415,56 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         raise ValueError("Debugger interpreter OP_return_async anchor changed")
     dbg = dbg.replace(ret_async_old, ret_async_new, 1)
 
+    # Support mid-frame handoff from TJIT debug bailout (preserves caller's sf/var_buf/arg_buf/stack_buf).
+    resume_poll_old = "    if (js_poll_interrupts(caller_ctx))\n        return JS_EXCEPTION;"
+    resume_poll_new = (
+        "    if (unlikely(flags & QJS_DEBUG_CALL_FLAG_RESUME)) {\n"
+        "        dbg_resume = (QJSDebugResumeState *)JS_VALUE_GET_PTR(func_obj);\n"
+        "        sf = dbg_resume->sf;\n"
+        "        p = JS_VALUE_GET_OBJ(sf->cur_func);\n"
+        "        b = dbg_resume->b;\n"
+        "        ctx = b->realm;\n"
+        "        var_refs = dbg_resume->var_refs;\n"
+        "        local_buf = arg_buf = dbg_resume->arg_buf;\n"
+        "        var_buf = dbg_resume->var_buf;\n"
+        "        stack_buf = dbg_resume->stack_buf;\n"
+        "        sp = dbg_resume->sp;\n"
+        "        pc = dbg_resume->pc;\n"
+        "        this_obj = dbg_resume->this_obj;\n"
+        "        func_obj = dbg_resume->func_obj;\n"
+        "        new_target = dbg_resume->new_target;\n"
+        "        argc = dbg_resume->argc;\n"
+        "        argv = dbg_resume->argv;\n"
+        "        qjs_debug_push_frame(rt, &dbg_frame, sf, b, stack_buf, &sp, &pc, this_obj, dbg_resume->is_readonly_args);\n"
+        "        dbg_pushed = true;\n"
+        "        goto restart;\n"
+        "    }\n"
+        "    if (js_poll_interrupts(caller_ctx))\n"
+        "        return JS_EXCEPTION;"
+    )
+    if dbg.count(resume_poll_old) != 1:
+        raise ValueError("Debugger interpreter resume poll anchor changed")
+    dbg = dbg.replace(resume_poll_old, resume_poll_new, 1)
+
+    # Skip frame teardown on normal done: when resuming a caller-owned frame.
+    done_old = "    done:\n        if (unlikely(sf->var_ref_count != 0)) {"
+    done_new = (
+        "    done:\n"
+        "        if (unlikely(dbg_resume != NULL)) {\n"
+        "            dbg_resume->sp = sp;\n"
+        "            dbg_resume->pc = pc;\n"
+        "            goto dbg_resume_exit;\n"
+        "        }\n"
+        "        if (unlikely(sf->var_ref_count != 0)) {"
+    )
+    if dbg.count(done_old) != 1:
+        raise ValueError("Debugger interpreter done anchor changed")
+    dbg = dbg.replace(done_old, done_new, 1)
+
     # Capture return value for STEP_OUT (only on normal completion) and pop QJSDebugFrame.
     ret_pop_old = "    rt->current_stack_frame = sf->prev_frame;\n    return ret_val;"
     ret_pop_new = (
+        " dbg_resume_exit:\n"
         "    if (dbg_pushed) {\n"
         "        bool dbg_is_exc = JS_IsException(ret_val);\n"
         "        bool dbg_is_suspended = (b->func_kind != JS_FUNC_NORMAL && !dbg_is_exc && !dbg_exit_async_ret);\n"
@@ -428,6 +475,11 @@ def _generate_debug_interp(patched: str, build_root: Path) -> Path:
         "                qjs_debug_on_frame_return(ctx, &dbg_frame, sp[-1]);\n"
         "        }\n"
         "        qjs_debug_pop_frame(rt, &dbg_frame, dbg_is_exc, dbg_is_suspended);\n"
+        "    }\n"
+        "    if (unlikely(dbg_resume != NULL)) {\n"
+        "        dbg_resume->sp = sp;\n"
+        "        dbg_resume->pc = pc;\n"
+        "        return ret_val;\n"
         "    }\n"
         "    rt->current_stack_frame = sf->prev_frame;\n"
         "    return ret_val;"
@@ -704,40 +756,42 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     )
     patched = _replace_exact_lines(
         patched,
-        "        if (abuf->shared && rt->sab_funcs.sab_free) {\n"
-        "            rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
-        "        } else {\n"
-        "            if (abuf->realloc_func)\n"
-        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        { uint8_t _sh = abuf->shared, *_dt = abuf->data; JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func; void *_op = abuf->opaque;\n"
+        "          p->u.array_buffer = NULL; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL;\n"
+        "          if (_sh && rt->sab_funcs.sab_free) rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, _dt);\n"
+        "          else if (_rf) { abuf->in_realloc = 1; _rf(rt, _op, _dt, 0); abuf->in_realloc = 0; }\n"
+        "          (void)0;\n"
         "        }",
         "        if (abuf->data) qjs_debug_on_array_buffer_free(rt, p, abuf);\n"
-        "        if (abuf->shared && rt->sab_funcs.sab_free) { rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, abuf->data);\n"
-        "        } else {\n"
-        "            if (abuf->realloc_func)\n"
-        "                abuf->realloc_func(rt, abuf->opaque, abuf->data, 0);\n"
+        "        { uint8_t _sh = abuf->shared, *_dt = abuf->data; JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func; void *_op = abuf->opaque;\n"
+        "          p->u.array_buffer = NULL; abuf->data = NULL; abuf->byte_length = 0; abuf->detached = true; abuf->realloc_func = NULL; abuf->opaque = NULL;\n"
+        "          if (_sh && rt->sab_funcs.sab_free) rt->sab_funcs.sab_free(rt->sab_funcs.sab_opaque, _dt);\n"
+        "          else if (_rf) { abuf->in_realloc = 1; _rf(rt, _op, _dt, 0); abuf->in_realloc = 0; }\n"
         "        }",
         "js_array_buffer_finalizer backing store invalidation",
     )
     patched = _replace_exact_lines(
         patched,
-        "    if (!abuf || abuf->detached)\n        return;\n    if (abuf->realloc_func) {",
-        "    if (!abuf || abuf->detached) return;\n"
+        "    if (!abuf || abuf->detached || abuf->in_realloc)\n"
+        "        return;\n"
+        "    { JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func;",
+        "    if (!abuf || abuf->detached || abuf->in_realloc) return;\n"
         "    if (abuf->data) qjs_debug_on_array_buffer_free(ctx->rt, JS_VALUE_GET_OBJ(obj), abuf);\n"
-        "    if (abuf->realloc_func) {",
+        "    { JSReallocArrayBufferDataFunc *_rf = abuf->realloc_func;",
         "JS_DetachArrayBuffer backing store invalidation",
     )
     patched = _replace_exact_lines(
         patched,
-        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data,\n"
-        "                                  max_int(len, 1));\n"
+        '        if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer resize is not reentrant");\n'
+        "        abuf->in_realloc = 1; data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1)); abuf->in_realloc = 0;\n"
         "        if (!data)\n"
         "            return JS_ThrowOutOfMemory(ctx);\n"
         "        if (len > abuf->byte_length)\n"
         "            memset(&data[abuf->byte_length], 0, len - abuf->byte_length);\n"
         "        abuf->byte_length = len;\n"
         "        abuf->data = data;",
-        "        { uint8_t *dbg_old_ = abuf->data;\n"
-        "        data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1));\n"
+        '        { if (unlikely(abuf->in_realloc)) return JS_ThrowTypeError(ctx, "ArrayBuffer resize is not reentrant"); uint8_t *dbg_old_ = abuf->data;\n'
+        "        abuf->in_realloc = 1; data = abuf->realloc_func(ctx->rt, abuf->opaque, abuf->data, max_int(len, 1)); abuf->in_realloc = 0;\n"
         "        if (!data) return JS_ThrowOutOfMemory(ctx);\n"
         "        if (dbg_old_ && data != dbg_old_) qjs_debug_on_heap_entity_free(ctx->rt, dbg_old_);\n"
         "        if (len > abuf->byte_length)\n"

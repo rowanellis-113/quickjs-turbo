@@ -16,7 +16,10 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
             VERBATIM)
     endif()
     if(QJS_ENABLE_INSTALL)
-        set(qjs_macos_install_files "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json")
+        set(qjs_macos_install_files
+            "${CMAKE_CURRENT_BINARY_DIR}/interpreter-backend.json"
+            "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-native/VM.json"
+            "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-native/MACOS-ADAPT.json")
         if(TARGET qjs_exe AND NOT QJS_USE_PREGEN_ASM)
             list(APPEND qjs_macos_install_files "${CMAKE_CURRENT_BINARY_DIR}/BUILD.json"
                  "${CMAKE_CURRENT_BINARY_DIR}/native-macho.txt")

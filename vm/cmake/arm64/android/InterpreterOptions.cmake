@@ -34,19 +34,24 @@ elseif(
     OR QJS_ENABLE_ASAN
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR (QJS_ENABLE_UBSAN AND NOT QJS_SANITIZE_NATIVE_VM)
+    OR (QJS_ENABLE_UBSAN
+        AND NOT QJS_SANITIZE_NATIVE_VM
+        AND NOT _qjs_san_native_ok)
     OR QJS_ENABLE_GC_STRESS
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
         "ANDROID_ARM64 requires static qjs, source overlays, no unqualified sanitizers, GC stress, or old VM diagnostics"
     )
-elseif(_qjs_android_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(
+    _qjs_android_arm64_all_flags MATCHES "-mabi=|-fpack-struct|-fshort-enums"
+    OR _qjs_android_arm64_all_flags MATCHES "-fsanitize=([^ \t]*,)?(thread|memory|fuzzer|address)"
+    OR (NOT _qjs_san_native_ok AND _qjs_android_arm64_all_flags MATCHES "-fsanitize"))
     set(frame_unavailable "ANDROID_ARM64 does not admit ABI-altering or sanitizer/fuzz flags")
 elseif(
     _qjs_android_arm64_all_flags
     MATCHES
-    "-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant"
+    "-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-model=(fast|aggressive)|-ffp-contract=fast|-fapprox-func|-fno-honor-nans|-fno-honor-infinities|-menable-no-nans|-menable-no-infs|-menable-unsafe-fp-math|-mreassociate"
 )
     set(frame_unavailable
         "ANDROID_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics; unsafe floating-point flags are not qualified"
@@ -129,6 +134,12 @@ option(QJS_INTERP_FRAME_CALL_FORWARD "Logical Function.call forwarding family (e
 option(QJS_INTERP_FRAME_ARRAY_OWN "Native ordinary numeric-array own-data leaf" ON)
 option(QJS_AARCH64_VM_INSTRUMENT
        "Instrument completed ARM64 VM activations for functional path proof" OFF)
+if(QJS_AARCH64_VM_INSTRUMENT)
+    message(
+        FATAL_ERROR
+            "ANDROID_ARM64 does not support QJS_AARCH64_VM_INSTRUMENT=ON (use LINUX_AARCH64 or omit this option)"
+    )
+endif()
 message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(

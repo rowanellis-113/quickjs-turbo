@@ -10,7 +10,7 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 | [Build & Embed Guide](BUILDING.md) | Platform builds, `quickjs-turbo::qjs`, `quickjs-turbo.h`, `QJS_USE_PREGEN_ASM` and Test262 |
 | [Chrome DevTools / CDP Inspector](CDP-DEBUGGING.md) | `qjs --inspect-brk`, source maps, CPU profiles, heap snapshots and the CDP API |
 | [Apple CMake Integration](APPLE-CMAKE.md) | Mach-O builds and XCFrameworks for macOS, iOS, iPadOS, tvOS and visionOS |
-| [Android NDK Guide](ANDROID-NDK.md) | Gradle/CMake, `ANDROID_ARM64` (`arm64-v8a`), `PORTABLE` ABIs, 16 KiB ELF alignment and offline builds |
+| [Android NDK Guide](ANDROID-NDK.md) | Gradle/CMake, `ANDROID_ARM64` (`arm64-v8a`), `ANDROID_X86_64` (`x86_64`), `PORTABLE` ABIs, 16 KiB ELF alignment and offline builds |
 | [WebAssembly (`WASM32_TURBO`)](../wasm/WASM32-TURBO.md) | WASI and Emscripten builds, split dispatch loop, 256 KiB arena and `PORTABLE` fallback |
 | [Upstream QuickJS-NG Manual](../../../../docs/docs/intro.md) | QuickJS-NG `0.18.0` C API, CLI and standard library |
 
@@ -20,7 +20,7 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 | --- | --- |
 | [Optimizations](OPTIMIZATIONS.md) | Fast paths, eligibility checks and runtime switches by backend |
 | [Hybrid GC & Memory](HYBRID-GC.md) | Reference counting, cycle collection, frame budgets and ablation controls |
-| [ABI & Proposed Baseline JIT](ABI-AND-BASELINE-JIT.md) | Public C ABI, internal register layout and the separate baseline JIT proposal |
+| [ABI & Baseline JIT](ABI-AND-BASELINE-JIT.md) | Public C ABI, internal register layout, three-tier Baseline JIT (`TJIT+RJIT`), and adaptive `WASM-JIT` |
 | [Directory Layout](DIRECTORY-LAYOUT.md) | Sources, generators, CMake files and tests under `vm/` |
 
 ## 3. Shared Subsystem Notes (`subsystems/`)
@@ -47,7 +47,7 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 
 - [macOS ARM64 (`MACOS_ARM64`)](../arm64/MACOS-ARM64-RELEASE.md) · Mach-O, generated assembly checks and M1 results.
 - [Linux ARM64 Release](../arm64/LINUX-AARCH64-RELEASE.md) & [Hardware Notes](../arm64/LINUX-AARCH64-HARDWARE.md) · AArch64 dispatch, Graviton2 results and CI history.
-- [Android NDK (`ANDROID_ARM64`)](ANDROID-NDK.md) · Bionic `arm64-v8a` and multi-ABI Gradle/CMake builds.
+- [Android NDK (`ANDROID_ARM64`, `ANDROID_X86_64`)](ANDROID-NDK.md) · Bionic `arm64-v8a` / `x86_64` native ASM VMs + default-on `TJIT+RJIT` and multi-ABI Gradle/CMake builds.
 - Internal ARM64 references · [Portable C Bring-up](../arm64/LINUX-AARCH64.md), [Mechanism Inventory](../arm64/LINUX-AARCH64-MECHANISMS.json), and 27 per-worker ABI notes in `../arm64/workers/LINUX-AARCH64-*.md`.
 
 ### WebAssembly (`wasm/`)

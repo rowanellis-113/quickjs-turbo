@@ -25,6 +25,11 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from arm64.android.tls_layout import TLS_IC_OFFSETS, render_tls_header, render_tls_source
+from common.macho.c_adapt import (
+    COMMON_HOT_INLINE_REWRITES,
+    apply_inline_rewrites,
+    rewrite_includes,
+)
 
 STANDALONE_ASM_SOURCES = (
     "asm/arm64/linux/comparison-identity.S",
@@ -62,6 +67,8 @@ TLS_MODEL_IN_ATTR_RE = re.compile(
 
 NOIPA_RE = re.compile(r"\bnoipa\b")
 X18_OPERAND_RE = re.compile(r"\b[xw]18\b")
+A64_X18_ENUM_RE = re.compile(r"\bA64_X18\b")
+C_STR_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 
 
 def sha(path: Path) -> str:
@@ -102,6 +109,48 @@ def verify_no_x18(text: str, label: str) -> None:
             raise ValueError(
                 f"Reserved Android platform register x18/w18 in {label}:{lineno}: {raw}"
             )
+
+
+def verify_jit_no_x18(source: Path) -> list[str]:
+    """Verify Android ARM64 TJIT/Tier-2/RJIT sources reserve A64_X18 and never emit x18/w18."""
+    jit_dir = source / "src/arm64/common/jit"
+    if not jit_dir.is_dir():
+        return []
+    verified: list[str] = []
+    for path in sorted(jit_dir.iterdir()):
+        if not path.is_file() or path.suffix not in {".h", ".inc", ".c"}:
+            continue
+        rel = path.relative_to(source).as_posix()
+        text = path.read_text(encoding="utf-8")
+        if path.name == "tjit_abi_aarch64.h":
+            if "(1u << A64_X18)" not in text or "A64_TJIT_FORBIDDEN_GPR_MASK" not in text:
+                raise ValueError(f"Missing A64_X18 in A64_TJIT_FORBIDDEN_GPR_MASK inside {rel}")
+        in_block = False
+        for lineno, raw in enumerate(text.splitlines(), 1):
+            line = raw
+            if in_block:
+                end = line.find("*/")
+                if end < 0:
+                    continue
+                line = line[end + 2 :]
+                in_block = False
+            while "/*" in line:
+                start = line.find("/*")
+                end = line.find("*/", start + 2)
+                if end < 0:
+                    line = line[:start]
+                    in_block = True
+                    break
+                line = line[:start] + line[end + 2 :]
+            code = C_STR_LITERAL_RE.sub('""', _strip_asm_comments(line))
+            if X18_OPERAND_RE.search(code):
+                raise ValueError(
+                    f"Reserved Android platform register x18/w18 in {rel}:{lineno}: {raw}"
+                )
+            if path.name != "tjit_abi_aarch64.h" and A64_X18_ENUM_RE.search(code):
+                raise ValueError(f"Forbidden A64_X18 register emission in {rel}:{lineno}: {raw}")
+        verified.append(rel)
+    return verified
 
 
 def adapt_vm_asm(text: str) -> tuple[str, dict[str, int]]:
@@ -147,7 +196,78 @@ def adapt_vm_asm(text: str) -> tuple[str, dict[str, int]]:
     return text, tls_counts
 
 
-def adapt_c_text(text: str) -> str:
+def _replace_exact(text: str, old: str, new: str, label: str) -> str:
+    cnt = text.count(old)
+    if cnt != 1:
+        raise ValueError(f"Expected 1 occurrence for {label}, found {cnt}")
+    return text.replace(old, new, 1)
+
+
+def _patch_android_regexp_header(text: str) -> str:
+    text = _replace_exact(
+        text,
+        "typedef struct js_linux_regexp_empty_proto_cache {",
+        "typedef struct __attribute__((__may_alias__)) js_linux_regexp_empty_proto_cache {",
+        "android js_linux_regexp_empty_proto_cache may_alias",
+    )
+    return _replace_exact(
+        text,
+        "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 192)",
+        '#include "android-arm64-tls-ic.h"\n'
+        "QJS_ANDROID_TLS_ASSERT_SLOT(js_linux_regexp_empty_proto_cache_t, 1,\n"
+        "                            QJS_ANDROID_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
+        "                            QJS_ANDROID_TLS_ALIGN_LINUX_RE_EMPTY_CACHE,\n"
+        '                            "Android ARM64 linux_re_empty_cache layout");\n'
+        "static inline js_linux_regexp_empty_proto_cache_t *js_linux_regexp_empty_cache_tls_ptr(void)\n"
+        "{\n"
+        "    return QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_LINUX_RE_EMPTY_CACHE,\n"
+        "                                      js_linux_regexp_empty_proto_cache_t);\n"
+        "}",
+        "android quickjs-linux-regexp.h unified TLS",
+    )
+
+
+def _patch_android_literals_header(text: str) -> str:
+    text = '#include "android-arm64-tls-ic.h"\n' + text
+    for old_s, new_s, label in (
+        (
+            "typedef struct FastGetFieldCache {",
+            "typedef struct __attribute__((__may_alias__)) FastGetFieldCache {",
+            "android FastGetFieldCache may_alias",
+        ),
+        (
+            "static _Thread_local FastGetFieldCache fg_cache[32];",
+            "QJS_ANDROID_TLS_ASSERT_SLOT(FastGetFieldCache, 32, QJS_ANDROID_TLS_SIZE_FG_CACHE,\n"
+            '                            QJS_ANDROID_TLS_ALIGN_FG_CACHE, "Android ARM64 fg_cache layout");',
+            "android fg_cache decl",
+        ),
+        (
+            "FastGetFieldCache *e = &fg_cache[slot];",
+            "FastGetFieldCache *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];",
+            "android fg_cache use",
+        ),
+        (
+            "typedef struct {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
+            "typedef struct __attribute__((__may_alias__)) {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
+            "android CLCacheEntry may_alias",
+        ),
+        (
+            "static _Thread_local CLCacheEntry cl_cache[64];",
+            "QJS_ANDROID_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_ANDROID_TLS_SIZE_CL_CACHE,\n"
+            '                            QJS_ANDROID_TLS_ALIGN_CL_CACHE, "Android ARM64 cl_cache layout");',
+            "android cl_cache decl",
+        ),
+        (
+            "CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];",
+            "CLCacheEntry *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];",
+            "android cl_cache use",
+        ),
+    ):
+        text = _replace_exact(text, old_s, new_s, label)
+    return text
+
+
+def adapt_c_text(text: str, inline_counts: dict[str, int] | None = None) -> str:
     text = TLS_MODEL_IN_ATTR_RE.sub("", text)
     text = NOIPA_RE.sub("noinline", text)
     text = text.replace(
@@ -158,6 +278,7 @@ def adapt_c_text(text: str) -> str:
         "__atomic_load_n(&JS_FrameSlowDirectData.mode, __ATOMIC_RELAXED)",
         "atomic_load_explicit(&JS_FrameSlowDirectData.mode, memory_order_relaxed)",
     )
+    text = apply_inline_rewrites(text, COMMON_HOT_INLINE_REWRITES, inline_counts=inline_counts)
     return text
 
 
@@ -293,6 +414,7 @@ def main() -> int:
     put(vm_asm, adapted_asm)
     for rel in STANDALONE_ASM_SOURCES:
         verify_no_x18((source / rel).read_text(encoding="utf-8"), rel)
+    verified_jit_files = verify_jit_no_x18(source)
 
     # 3. Copy & adapt standalone Linux ARM64 policy C units so Linux source owners stay untouched.
     adapted_c_files: dict[str, str] = {
@@ -303,7 +425,40 @@ def main() -> int:
         put(dst_path, adapt_c_text((source / src_rel).read_text(encoding="utf-8")))
         adapted_c_files[dst_name] = sha(dst_path)
 
-    # 4. Adapt all generated C/header/inc files in output for Clang (noipa -> noinline, strip local-exec TLS).
+    # 4. Adapt all generated C/header/inc files in output for Clang (noipa -> noinline, strip local-exec TLS)
+    #    and transitively adapt included .inc files (apply COMMON_HOT_INLINE_REWRITES & noipa->noinline).
+    inc_root = out / "android-inc"
+    if inc_root.exists():
+        shutil.rmtree(inc_root)
+    inc_root.mkdir(parents=True, exist_ok=True)
+    adapted_inc: dict[str, str | None] = {}
+    adapted_inc_hashes: dict[str, str] = {}
+    inline_counts: dict[str, int] = {}
+
+    def adapt_included_rel(rel_path: str) -> str | None:
+        if rel_path in adapted_inc:
+            return adapted_inc[rel_path]
+        src_path = source / rel_path
+        if not src_path.is_file():
+            return None
+        raw = src_path.read_text(encoding="utf-8")
+        adapted_inc[rel_path] = None
+        transformed = adapt_c_text(raw, inline_counts=inline_counts)
+        transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
+        if transformed == raw:
+            return None
+        out_rel = "android-inc/" + rel_path
+        adapted_inc[rel_path] = out_rel
+        dest = out / out_rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        put(dest, transformed)
+        adapted_inc_hashes[out_rel] = sha(dest)
+        return out_rel
+
+    android_patchers = {
+        "quickjs-linux-regexp.h": _patch_android_regexp_header,
+        "quickjs-linux-literals.h": _patch_android_literals_header,
+    }
     adapted_generated = []
     for path in sorted(out.iterdir()):
         if not path.is_file() or path.suffix not in {".c", ".h", ".inc"}:
@@ -311,7 +466,11 @@ def main() -> int:
         if path.name in adapted_c_files or path.name == "android-arm64-tls-ic.h":
             continue
         raw = path.read_text(encoding="utf-8")
-        fixed = adapt_c_text(raw)
+        fixed = adapt_c_text(raw, inline_counts=inline_counts)
+        patcher = android_patchers.get(path.name)
+        if patcher is not None:
+            fixed = patcher(fixed)
+        fixed = rewrite_includes(fixed, None, source, adapt_included_rel)
         if fixed != raw:
             put(path, fixed)
             adapted_generated.append(path.name)
@@ -323,16 +482,18 @@ def main() -> int:
         "tls_model": "bionic-pic-safe-cached-slot-x29-112",
         "tls_ic_sites": tls_counts,
         "x18_verified_files": [vm_asm.name, *STANDALONE_ASM_SOURCES],
+        "x18_verified_jit_files": verified_jit_files,
         "vm_asm_sha256": sha(vm_asm),
         "tls_header_sha256": sha(tls_h),
         "adapted_c_files": adapted_c_files,
         "adapted_generated_files": adapted_generated,
+        "adapted_inc_files": adapted_inc_hashes,
         "vm_receipt_sha256": sha(out / "VM.json"),
     }
     put(out / "ANDROID-ADAPT.json", json.dumps(receipt, indent=2) + "\n")
     print(
         f"ANDROID_ARM64_ADAPTED tls_sites={sum(tls_counts.values())} "
-        f"adapted_gen={len(adapted_generated)} x18_clean=True"
+        f"adapted_gen={len(adapted_generated)} adapted_inc={len(adapted_inc_hashes)} x18_clean=True"
     )
     return 0
 

@@ -82,7 +82,12 @@ def format_sources(language, write):
         tool = Path(sysconfig.get_path("scripts")) / ("shfmt.exe" if os.name == "nt" else "shfmt")
         if subprocess.check_output([str(tool), "--version"], text=True).strip() != "v3.14.1":
             raise RuntimeError("Expected upstream shfmt v3.14.1")
-        paths = sorted((ROOT / "tools").rglob("*.sh"))
+        paths = sorted(
+            path
+            for directory in ("tools", "cmake", "ci")
+            if (ROOT / directory).is_dir()
+            for path in (ROOT / directory).rglob("*.sh")
+        )
 
         def formatter(text, path):
             return subprocess.run(
@@ -119,7 +124,7 @@ def format_sources(language, write):
             changes[path] = formatted
     for path, formatted in changes.items():
         if write:
-            path.write_text(formatted, encoding="utf-8", newline="\n")
+            path.write_bytes(formatted.encode("utf-8"))
         else:
             print("Formatting required:", path.relative_to(ROOT).as_posix())
     print(language, "format:", len(paths), "files;", len(changes), "changed")

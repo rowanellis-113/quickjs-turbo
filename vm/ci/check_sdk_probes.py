@@ -6,7 +6,7 @@ import re
 import subprocess
 
 PROBE = re.compile(
-    r"\b_?(qjs_test_(?:ctor_cache_|runtime_mega_|rt_\w*mega_epoch|shared_source_)\w*)\b"
+    r"\b_?(qjs_test_(?:ctor_cache_|runtime_mega_|rt_\w*mega_epoch|shared_source_)\w*|qjs_tjit_debug_\w+|lre_rjit_debug_\w+)\b"
 )
 
 
@@ -68,6 +68,15 @@ def main():
             assert not leaked, (path, sorted(leaked))
     required = {"qjs_test_ctor_cache_get_stats", "qjs_test_shared_source_take_lookups"}
     assert required <= positive, ("Missing positive controls", sorted(required - positive))
+    if not dumpbin:
+        tjit_unit = args.build / ("tjit-test-unit" + suffix)
+        if tjit_unit.is_file():
+            tjit_pos, _ = symbols(tjit_unit, [])
+            tjit_req = {"qjs_tjit_debug_wx_arena_mode", "lre_rjit_debug_compiled_count"}
+            assert tjit_req <= tjit_pos, (
+                "Missing TJIT/RJIT debug probe positive controls",
+                sorted(tjit_req - tjit_pos),
+            )
     print("SDK_PROBE_SYMBOLS_PASS")
 
 

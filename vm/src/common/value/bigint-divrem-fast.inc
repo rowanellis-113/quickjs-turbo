@@ -212,6 +212,7 @@ static QJS_BIGINT_COLD_CODE int js_bigint_try_mod_pm(JSContext *ctx, js_limb_t *
     return 1;
 }
 
+#if defined(__SIZEOF_INT128__) || (defined(_MSC_VER) && defined(_M_X64))
 #define QJS_BIGINT_PM255_DIRECT 1
 static QJS_BIGINT_COLD_CODE JSBigInt *js_bigint_mod_pm255_direct(JSContext *ctx, const JSBigInt *a,
                                                                  uint32_t c, int a_sign)
@@ -365,6 +366,7 @@ static QJS_BIGINT_COLD_CODE JSBigInt *js_bigint_mod_pm255_direct(JSContext *ctx,
     }
     return res;
 }
+#endif
 
 static inline bool js_bigint_try_divrem_stack(JSContext *ctx, const JSBigInt *a, const JSBigInt *b,
                                               int na, int nb, int a_sign, int b_sign, bool is_rem,

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -25,6 +26,7 @@ import release_version
 import turbo_history
 import verify_elf_sdk
 import verify_pe_imports
+import verify_sdk_receipt
 import verify_test262
 
 
@@ -423,7 +425,11 @@ class AndroidNdkHelperTests(unittest.TestCase):
             build_android_ndk.ABI_METADATA["arm64-v8a"]["expected_backend"], "ANDROID_ARM64"
         )
         self.assertTrue(build_android_ndk.ABI_METADATA["arm64-v8a"]["is_64bit"])
-        for abi in ("armeabi-v7a", "x86_64", "x86"):
+        self.assertEqual(
+            build_android_ndk.ABI_METADATA["x86_64"]["expected_backend"], "ANDROID_X86_64"
+        )
+        self.assertTrue(build_android_ndk.ABI_METADATA["x86_64"]["is_64bit"])
+        for abi in ("armeabi-v7a", "x86"):
             self.assertEqual(build_android_ndk.ABI_METADATA[abi]["expected_backend"], "PORTABLE")
 
     def test_find_ndk_validates_toolchain_file(self) -> None:
@@ -440,8 +446,9 @@ class AndroidNdkHelperTests(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     build_android_ndk.find_ndk(None)
 
-    def test_linux_build_peers_android_cohort_excludes_node_jitless(self) -> None:
-        script = Path(__file__).resolve().parents[1] / "tools/common/bench/linux-build-peers.py"
+    def test_linux_build_peers_5way_cohort_excludes_node_jitless(self) -> None:
+        bench_dir = Path(__file__).resolve().parents[1] / "tools/common/bench"
+        script = bench_dir / "linux-build-peers.py"
         spec = importlib.util.spec_from_file_location("linux_build_peers_mod", script)
         assert spec is not None and spec.loader is not None
         mod = importlib.util.module_from_spec(spec)
@@ -450,21 +457,24 @@ class AndroidNdkHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             out_dir = root / "peers-out"
-            qjs_linux = root / "qjs-linux"
+            qjs_tjit = root / "qjs-turbo-tjit"
+            qjs_tvm = root / "qjs-turbo-tvm"
+            qjs_port = root / "qjs-portable"
+            qjs_bel = root / "qjs-bellard"
+            qjs_ng = root / "qjs-ng"
             qjs_android = root / "qjs-android"
-            fake_node = root / "node"
-            for bin_path in (qjs_linux, qjs_android, fake_node):
+            for bin_path in (qjs_tjit, qjs_tvm, qjs_port, qjs_bel, qjs_ng, qjs_android):
                 bin_path.write_bytes(b"\x7fELF-mock-" + bin_path.name.encode("ascii"))
 
             with patch.object(mod, "host_elf_machine", return_value=183):
+                # Node --jitless flags (--fetch-node / --node) are removed and rejected
                 with self.assertRaises(SystemExit):
                     mod.main(
                         [
                             "--output",
                             str(out_dir),
-                            "--android-cohort",
-                            "--qjs-android",
-                            str(qjs_android),
+                            "--qjs-tjit",
+                            str(qjs_tjit),
                             "--fetch-node",
                             "--skip-primjs",
                             "--skip-hermes",
@@ -475,11 +485,10 @@ class AndroidNdkHelperTests(unittest.TestCase):
                         [
                             "--output",
                             str(out_dir),
-                            "--android-cohort",
-                            "--qjs-android",
-                            str(qjs_android),
+                            "--qjs-tjit",
+                            str(qjs_tjit),
                             "--node",
-                            str(fake_node),
+                            str(qjs_tjit),
                             "--skip-primjs",
                             "--skip-hermes",
                         ]
@@ -489,8 +498,16 @@ class AndroidNdkHelperTests(unittest.TestCase):
                         "--output",
                         str(out_dir),
                         "--android-cohort",
-                        "--qjs",
-                        str(qjs_linux),
+                        "--qjs-tjit",
+                        str(qjs_tjit),
+                        "--qjs-tvm",
+                        str(qjs_tvm),
+                        "--qjs-portable",
+                        str(qjs_port),
+                        "--qjs-bellard",
+                        str(qjs_bel),
+                        "--qjs-ng",
+                        str(qjs_ng),
                         "--qjs-android",
                         str(qjs_android),
                         "--skip-primjs",
@@ -501,9 +518,18 @@ class AndroidNdkHelperTests(unittest.TestCase):
             engines = json.loads((out_dir / "engines.json").read_text(encoding="utf-8"))
             names = [e["name"] for e in engines]
             kinds = {e["engine"] for e in engines}
-            self.assertEqual(names, ["cand", "android"])
+            self.assertEqual(
+                names, ["turbo-tjit", "turbo-tvm", "portable", "bellard", "ng", "android"]
+            )
+            self.assertIn("bellard", kinds)
             self.assertNotIn("node", kinds)
             self.assertNotIn("node", names)
+
+            # Verify linux-peers.py and linux-selected.py exclude node and support bellard
+            for fname in ("linux-peers.py", "linux-selected.py"):
+                p_src = (bench_dir / fname).read_text(encoding="utf-8")
+                self.assertNotIn('"--jitless"', p_src)
+                self.assertIn('"bellard"', p_src)
 
             # Reject missing explicit engine paths and empty manifests
             with patch.object(mod, "host_elf_machine", return_value=183):
@@ -676,6 +702,365 @@ class AndroidNdkHelperTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(mod.detect_debug_build(hdr_build), "ON")
+
+    def test_android_arm64_jit_x18_gate_and_pregen_baseline_jit_contract(self) -> None:
+        vm_root = Path(__file__).resolve().parents[1]
+        script = vm_root / "tools/arm64/android/prepare_android_arm64.py"
+        spec = importlib.util.spec_from_file_location("prepare_android_arm64_jit_mod", script)
+        assert spec is not None and spec.loader is not None
+        prep_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prep_mod)
+
+        # 1. Real vm/src/arm64/common/jit/* must pass x18/A64_X18 ShadowCallStack audit.
+        verified = prep_mod.verify_jit_no_x18(vm_root)
+        self.assertIn("src/arm64/common/jit/tjit_abi_aarch64.h", verified)
+        self.assertGreaterEqual(len(verified), 7)
+
+        # 2. Negative controls: reject x18/w18 asm operand, A64_X18 emission, or missing mask.
+        with tempfile.TemporaryDirectory() as td:
+            fake_vm = Path(td) / "vm"
+            jit_dir = fake_vm / "src/arm64/common/jit"
+            jit_dir.mkdir(parents=True)
+            abi_h = jit_dir / "tjit_abi_aarch64.h"
+            abi_h.write_text(
+                "enum { A64_X18 = 18 };\n#define A64_TJIT_FORBIDDEN_GPR_MASK (1u << A64_X18)\n",
+                encoding="utf-8",
+            )
+            emit_inc = jit_dir / "tjit_aarch64_tier1.inc"
+            emit_inc.write_text("/* x18 reserved in comment */ int ok = 1;\n", encoding="utf-8")
+            self.assertEqual(len(prep_mod.verify_jit_no_x18(fake_vm)), 2)
+
+            emit_inc.write_text(
+                "void bad(void) { a64_movz(c, 1, A64_X18, 0, 0); }\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "A64_X18"):
+                prep_mod.verify_jit_no_x18(fake_vm)
+
+            emit_inc.write_text('void bad2(void) { __asm__("mov x0, x18"); }\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "A64_X18|x18"):
+                # Note: string literal stripped, test bare token outside quotes too:
+                emit_inc.write_text("int w18 = 0;\n", encoding="utf-8")
+                prep_mod.verify_jit_no_x18(fake_vm)
+
+            emit_inc.write_text("int ok = 1;\n", encoding="utf-8")
+            abi_h.write_text("#define A64_TJIT_FORBIDDEN_GPR_MASK 0u\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "A64_TJIT_FORBIDDEN_GPR_MASK"):
+                prep_mod.verify_jit_no_x18(fake_vm)
+
+        # 3. build_android_ndk.py --baseline-jit=ON warns and disables JIT on PORTABLE-only invocation.
+        with tempfile.TemporaryDirectory() as td:
+            ndk = Path(td) / "ndk"
+            llvm_bin = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+            llvm_bin.mkdir(parents=True)
+            (ndk / "build/cmake").mkdir(parents=True)
+            (ndk / "build/cmake/android.toolchain.cmake").write_text("# mock\n", encoding="utf-8")
+            seen_cmds: list[list[str]] = []
+
+            def fake_run(argv, **kwargs):
+                seen_cmds.append([str(x) for x in argv])
+                raise RuntimeError("STOP_AFTER_CONFIGURE")
+
+            stderr_buf = io.StringIO()
+            with (
+                patch.object(build_android_ndk, "run", side_effect=fake_run),
+                contextlib.redirect_stderr(stderr_buf),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "STOP_AFTER_CONFIGURE"):
+                    build_android_ndk.main(
+                        [
+                            "--ndk",
+                            str(ndk),
+                            "--build",
+                            str(Path(td) / "b"),
+                            "--out",
+                            str(Path(td) / "o"),
+                            "--abis",
+                            "armeabi-v7a",
+                            "--baseline-jit",
+                            "ON",
+                        ]
+                    )
+            self.assertIn("WARNING: --baseline-jit=ON requested", stderr_buf.getvalue())
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertIn("-DQJS_BASELINE_JIT=OFF", seen_cmds[0])
+
+        # 4. Pregen.cmake must enforce baseline_jit agreement between bundle and build.
+        cmake_exe = shutil.which("cmake")
+        if cmake_exe:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                bundle = root / "bundles/android_arm64"
+                (bundle / "generated/abi").mkdir(parents=True)
+                marker = b"/* android arm64 fixture */\n"
+                abi_hdr = b"#define QJS_ABI_SIZE_JSString (24)\n"
+                (bundle / "fixture.inc").write_bytes(marker)
+                (bundle / "generated/abi/interpreter-private-abi.h").write_bytes(abi_hdr)
+                manifest = {
+                    "schema": 1,
+                    "upstream_revision": "test",
+                    "property_ic": "ON",
+                    "realm_isolation": "ON",
+                    "baseline_jit": "ON",
+                    "debug_build": "OFF",
+                    "files": {
+                        "fixture.inc": hashlib.sha256(marker).hexdigest(),
+                        "generated/abi/interpreter-private-abi.h": hashlib.sha256(
+                            abi_hdr
+                        ).hexdigest(),
+                    },
+                }
+                (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                script_cm = root / "check_pregen_jit.cmake"
+                script_cm.write_text(
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    f'set(QJS_PREGEN_DIR "{(root / "bundles").as_posix()}")\n'
+                    "set(QJS_UPSTREAM_REVISION test)\n"
+                    "set(QJS_PROPERTY_IC ON)\n"
+                    "set(QJS_REALM_ISOLATION ON)\n"
+                    f'include("{(vm_root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+                    "qjs_load_pregen_bundle(android_arm64)\n",
+                    encoding="utf-8",
+                )
+                ok_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=ON",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+                bad_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=OFF",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad_run.returncode, 0)
+                self.assertIn("QJS_BASELINE_JIT=OFF does not match pregen bundle", bad_run.stderr)
+
+    def test_android_x86_64_adapt_and_archive_pic_gate(self) -> None:
+        vm_root = Path(__file__).resolve().parents[1]
+        adapt_script = vm_root / "tools/x86/android/adapt_android.py"
+        spec = importlib.util.spec_from_file_location("adapt_android_mod", adapt_script)
+        assert spec is not None and spec.loader is not None
+        adapt_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(adapt_mod)
+
+        # 1. adapt_c_text rewrites GCC noipa -> noinline, strips static tls_model, preserves ELF section.
+        sample_c = (
+            '__attribute__((noipa, section(".text.hot"))) static void f(void) {}\n'
+            'static __thread __attribute__((tls_model("local-exec"))) int tls_a;\n'
+            'static _Thread_local __attribute__((tls_model("initial-exec"), aligned(64))) int tls_b;\n'
+            "#if defined(__linux__) && defined(__x86_64__)\nint ok = 1;\n#endif\n"
+        )
+        adapted = adapt_mod.adapt_c_text(sample_c)
+        self.assertIn("noinline", adapted)
+        self.assertNotIn("noipa", adapted)
+        self.assertIn('section(".text.hot")', adapted)
+        self.assertNotIn("tls_model", adapted)
+        self.assertIn(
+            "(defined(__linux__) || defined(__ANDROID__)) && defined(__x86_64__)", adapted
+        )
+
+        # 2. Real JIT headers + clean generated ASM pass verify_asm_and_jit_pic_clean; segment/static TLS fails.
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "out"
+            out_dir.mkdir(parents=True)
+            for asm_name in (
+                "quickjs-linux-vm.S",
+                "quickjs-linux-bridges.S",
+                "quickjs-linux-entry.S",
+            ):
+                (out_dir / asm_name).write_text(
+                    ".text\n.globl JS_FrameInterp\nJS_FrameInterp:\n  ret\n",
+                    encoding="utf-8",
+                )
+            asm_hashes, jit_verified = adapt_mod.verify_asm_and_jit_pic_clean(vm_root, out_dir)
+            self.assertEqual(len(asm_hashes), 3)
+            self.assertIn("src/common/jit/tjit.inc", jit_verified)
+            self.assertIn("src/common/jit/rjit.inc", jit_verified)
+
+            for bad_asm in (
+                "  movq %fs:0, %rax\n",
+                "  leaq foo@TPOFF(%rax), %rcx\n",
+                "  movq bar@GOTTPOFF(%rip), %rax\n",
+            ):
+                (out_dir / "quickjs-linux-vm.S").write_text(bad_asm, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Forbidden static/segment TLS"):
+                    adapt_mod.verify_asm_and_jit_pic_clean(vm_root, out_dir)
+
+        # 3. x86_64 ELF relocation gate accepts PIC/TLSLD/DTPOFF32 and rejects static-TLS & 32-bit abs.
+        clean_readelf = (
+            "000000000010 000500000004 R_X86_64_PLT32   0000 __tls_get_addr - 4\n"
+            "000000000018 000600000014 R_X86_64_TLSLD   0000 rjit_tls - 4\n"
+            "000000000020 000600000015 R_X86_64_DTPOFF32 0000 rjit_tls + 0\n"
+            "000000000028 000700000002 R_X86_64_PC32    0000 helper - 4\n"
+            "000000000030 00080000002a R_X86_64_REX_GOTPCRELX 0000 sym - 4\n"
+        )
+        self.assertEqual(build_android_ndk.find_forbidden_x86_64_relocs(clean_readelf), [])
+        for bad_rel in (
+            "R_X86_64_TPOFF32",
+            "R_X86_64_TPOFF64",
+            "R_X86_64_GOTTPOFF",
+            "R_X86_64_32",
+            "R_X86_64_32S",
+        ):
+            self.assertEqual(
+                build_android_ndk.find_forbidden_x86_64_relocs(f"0000 0001 {bad_rel} 0000 sym\n"),
+                [bad_rel],
+            )
+
+        # 4. Pregen.cmake enforces baseline_jit agreement for android_x86_64 bundles.
+        cmake_exe = shutil.which("cmake")
+        if cmake_exe:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                bundle = root / "bundles/android_x86_64"
+                (bundle / "generated/android-x86-abi").mkdir(parents=True)
+                marker = b"/* android x86_64 fixture */\n"
+                abi_hdr = b"#define QJS_ABI_SIZE_JSString (24)\n"
+                (bundle / "fixture.inc").write_bytes(marker)
+                (bundle / "generated/android-x86-abi/interpreter-private-abi.h").write_bytes(
+                    abi_hdr
+                )
+                manifest = {
+                    "schema": 1,
+                    "upstream_revision": "test",
+                    "property_ic": "ON",
+                    "realm_isolation": "ON",
+                    "baseline_jit": "ON",
+                    "debug_build": "OFF",
+                    "files": {
+                        "fixture.inc": hashlib.sha256(marker).hexdigest(),
+                        "generated/android-x86-abi/interpreter-private-abi.h": hashlib.sha256(
+                            abi_hdr
+                        ).hexdigest(),
+                    },
+                }
+                (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                script_cm = root / "check_pregen_x86_64_jit.cmake"
+                script_cm.write_text(
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    f'set(QJS_PREGEN_DIR "{(root / "bundles").as_posix()}")\n'
+                    "set(QJS_UPSTREAM_REVISION test)\n"
+                    "set(QJS_PROPERTY_IC ON)\n"
+                    "set(QJS_REALM_ISOLATION ON)\n"
+                    f'include("{(vm_root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+                    "qjs_load_pregen_bundle(android_x86_64)\n",
+                    encoding="utf-8",
+                )
+                ok_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=ON",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+                bad_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=OFF",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad_run.returncode, 0)
+                self.assertIn("QJS_BASELINE_JIT=OFF does not match pregen bundle", bad_run.stderr)
+
+    def test_macos_x86_64_and_arm64_pregen_baseline_jit_contract(self) -> None:
+        vm_root = Path(__file__).resolve().parents[1]
+        cm_text = " ".join((vm_root / "CMakeLists.txt").read_text(encoding="utf-8").split())
+        self.assertIn('QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"', cm_text)
+        self.assertIn('QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"', cm_text)
+        self.assertIn('CMAKE_SYSTEM_NAME STREQUAL "Darwin"', cm_text)
+
+        cmake_exe = shutil.which("cmake")
+        if not cmake_exe:
+            return
+        for slug, abi_dir in (
+            ("macos_x86_64", "generated/macos-abi"),
+            ("macos_arm64", "generated/aarch64-vm"),
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                bundle = root / "bundles" / slug
+                (bundle / abi_dir).mkdir(parents=True)
+                marker = f"/* {slug} jit fixture */\n".encode("utf-8")
+                abi_hdr = b"#define QJS_ABI_SIZE_JSString (24)\n"
+                (bundle / "fixture.inc").write_bytes(marker)
+                (bundle / abi_dir / "interpreter-private-abi.h").write_bytes(abi_hdr)
+                manifest = {
+                    "schema": 1,
+                    "upstream_revision": "test",
+                    "property_ic": "ON",
+                    "realm_isolation": "ON",
+                    "baseline_jit": "ON",
+                    "debug_build": "OFF",
+                    "files": {
+                        "fixture.inc": hashlib.sha256(marker).hexdigest(),
+                        f"{abi_dir}/interpreter-private-abi.h": hashlib.sha256(abi_hdr).hexdigest(),
+                    },
+                }
+                (bundle / "PREGEN-MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+                script_cm = root / f"check_pregen_{slug}_jit.cmake"
+                script_cm.write_text(
+                    "cmake_minimum_required(VERSION 3.20)\n"
+                    f'set(QJS_PREGEN_DIR "{(root / "bundles").as_posix()}")\n'
+                    "set(QJS_UPSTREAM_REVISION test)\n"
+                    "set(QJS_PROPERTY_IC ON)\n"
+                    "set(QJS_REALM_ISOLATION ON)\n"
+                    f'include("{(vm_root / "cmake/common/Pregen.cmake").as_posix()}")\n'
+                    f"qjs_load_pregen_bundle({slug})\n",
+                    encoding="utf-8",
+                )
+                ok_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=ON",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(ok_run.returncode, 0, ok_run.stderr)
+                bad_run = subprocess.run(
+                    [
+                        cmake_exe,
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DQJS_BASELINE_JIT=OFF",
+                        "-P",
+                        str(script_cm),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(bad_run.returncode, 0)
+                self.assertIn("QJS_BASELINE_JIT=OFF does not match pregen bundle", bad_run.stderr)
 
 
 class UnifiedBenchAndChartTests(unittest.TestCase):
@@ -1597,13 +1982,16 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
 
     def test_primary_timed_block_failures_return_nonzero_and_unverified(self) -> None:
         mod = self._load_mod()
+        self.assertNotIn("node", mod.ENGINE_LABELS)
+        for key in ("turbo_tjit", "turbo_tvm", "portable", "bellard", "ng"):
+            self.assertIn(key, mod.ENGINE_LABELS)
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
             dist = work / "dist"
             dist.mkdir()
             (dist / "acorn.mjs").write_text("// mock bundle\n", encoding="utf-8")
 
-            # Case 1: Precheck passes, both timed blocks fail on primary turbo -> rc=1, verified=0
+            # Case 1: Precheck passes, both timed blocks fail on primary turbo-tjit -> rc=1, verified=0
             seq_both_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
@@ -1616,11 +2004,10 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -1634,8 +2021,9 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             self.assertEqual(data1["verified_count"], 0)
             self.assertFalse(data1["packages"][0]["digest_match"])
             self.assertTrue(data1["primary_failures"])
+            self.assertNotIn("node", data1["engine_order"])
 
-            # Case 2: Precheck passes, only 1/2 timed blocks succeed on primary turbo -> rc=1, verified=0
+            # Case 2: Precheck passes, only 1/2 timed blocks succeed on primary turbo-tjit -> rc=1, verified=0
             seq_one_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
@@ -1648,11 +2036,10 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -1666,15 +2053,18 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             self.assertEqual(data2["verified_count"], 0)
             self.assertFalse(data2["packages"][0]["digest_match"])
 
-            # Case 3: Primary turbo completes 2/2 blocks, optional bellard fails -> rc=0, verified=1, peer_failures listed
+            # Case 3: Primary turbo-tjit + turbo-tvm complete 2/2 blocks, optional bellard fails -> rc=0, verified=1
             seq_peer_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
-                # Block 1: turbo, bellard
                 {"ok": True, "digest": "d1", "body_ms": 1.1, "load_ms": 0.1, "wall_ms": 2.1},
+                # Block 1: turbo_tjit, turbo_tvm, bellard
+                {"ok": True, "digest": "d1", "body_ms": 1.1, "load_ms": 0.1, "wall_ms": 2.1},
+                {"ok": True, "digest": "d1", "body_ms": 1.5, "load_ms": 0.1, "wall_ms": 2.5},
                 {"ok": False, "err": "DOMException not defined"},
-                # Block 2 (reversed): bellard, turbo
+                # Block 2 (reversed): bellard, turbo_tvm, turbo_tjit
                 {"ok": False, "err": "DOMException not defined"},
+                {"ok": True, "digest": "d1", "body_ms": 1.6, "load_ms": 0.1, "wall_ms": 2.6},
                 {"ok": True, "digest": "d1", "body_ms": 1.2, "load_ms": 0.1, "wall_ms": 2.2},
             ]
             out3 = work / "peer_fail.json"
@@ -1683,13 +2073,14 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
+                        "--turbo-tvm",
+                        "/mock/qjs-turbo-tvm",
                         "--bellard",
                         "/mock/qjs-bellard",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -1702,10 +2093,11 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
             data3 = json.loads(out3.read_text(encoding="utf-8"))
             self.assertEqual(data3["verified_count"], 1)
             self.assertTrue(data3["packages"][0]["digest_match"])
+            self.assertEqual(data3["engine_order"], ["turbo_tjit", "turbo_tvm", "bellard"])
             self.assertEqual(len(data3["primary_failures"]), 0)
             self.assertEqual(len(data3["peer_failures"]), 2)
 
-            # Case 4: Precheck fails on primary turbo, both timed blocks succeed -> rc=1, verified=0
+            # Case 4: Precheck fails on primary turbo-tjit, both timed blocks succeed -> rc=1, verified=0
             seq_precheck_fail = [
                 {"ok": True, "digest": "d1", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
                 {"ok": True, "digest": "WRONG", "body_ms": 1.0, "load_ms": 0.1, "wall_ms": 2.0},
@@ -1718,11 +2110,10 @@ class RealworldNpm100BenchExitCodeTests(unittest.TestCase):
                     [
                         "--work-dir",
                         str(work),
-                        "--turbo",
-                        "/mock/qjs-turbo",
+                        "--turbo-tjit",
+                        "/mock/qjs-turbo-tjit",
                         "--node",
                         "/mock/node",
-                        "--no-node-jitless",
                         "--only",
                         "acorn",
                         "--blocks",
@@ -1751,6 +2142,9 @@ class DockerBenchEnvTests(unittest.TestCase):
 
         self.assertIn("safe.directory '*'", dockerfile)
         self.assertIn("sha256sum -c -", dockerfile)
+        self.assertIn("NG_VERSION=0.19.0", dockerfile)
+        self.assertIn("NG_SRC=/opt/quickjs-ng", dockerfile)
+        self.assertIn("NG_BIN=/opt/quickjs-ng/qjs", dockerfile)
         self.assertIn("PREINSTALL_V8", dockerfile)
         self.assertIn("PREINSTALL_JETSTREAM", dockerfile)
         self.assertIn("PREINSTALL_NPM100", dockerfile)
@@ -1761,8 +2155,10 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("--network=none", wf)
         self.assertIn("v8-native.json", wf)
         self.assertIn("jetstream10-native.json", wf)
+        self.assertIn("BENCH_IMAGE_5WAY_PEERS_OK", wf)
         self.assertIn("ghcr.io/rowanellis-113/quickjs-turbo-bench", readme)
         self.assertIn("vm/tools/common/bench/bootstrap.py", readme)
+        self.assertNotIn("--with-node-jitless", readme)
         self.assertIn("PRODUCTION.md", readme)
 
         release_wf = (repo_root / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -1880,13 +2276,60 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertEqual(parsed_nsh["cases"]["mount_component"], 628.6)
         self.assertGreater(parsed_nsh["reactive_geomean_ns"], 300.0)
         self.assertEqual(len(mod.V8_V7_FILES), 10)
+        self.assertEqual(len(mod.NG_SHA256), 64)
         self.assertEqual(len(mod.BELLARD_SHA256), 64)
+        self.assertEqual(mod.ALL_PEERS, ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng"))
         self.assertEqual(
-            mod.parse_csv_choices("turbo,ng,turbo", mod.ALL_PEERS, "--peers"),
-            ["turbo", "ng"],
+            mod.parse_csv_choices(
+                "turbo,ng,turbo-tjit", mod.ALL_PEERS, "--peers", mod.PEER_ALIASES
+            ),
+            ["turbo-tjit", "ng"],
         )
         with self.assertRaises(SystemExit):
-            mod.parse_csv_choices("bogus", mod.ALL_PEERS, "--peers")
+            mod.parse_csv_choices("bogus", mod.ALL_PEERS, "--peers", mod.PEER_ALIASES)
+
+        # Verify Node --jitless is removed and --ng-ref / --bellard-ref are exposed
+        bs_parser = mod.build_parser()
+        bs_opts = {opt for act in bs_parser._actions for opt in act.option_strings}
+        self.assertNotIn("--with-node-jitless", bs_opts)
+        self.assertIn("--ng-ref", bs_opts)
+        self.assertIn("--bellard-ref", bs_opts)
+        self.assertIn("--ng-src", bs_opts)
+        self.assertIn("--ng-bin", bs_opts)
+
+        # Verify bench_macos.py (x86 + arm64) and shared macos_cohort.py use 5-way cohort
+        # and exclude Node --jitless, and pin_darwin_core gracefully falls back on Apple Silicon.
+        macos_x86_src = (repo_root / "vm/tools/x86/macos/bench_macos.py").read_text(
+            encoding="utf-8"
+        )
+        macos_arm64_src = (repo_root / "vm/tools/arm64/macos/bench_macos.py").read_text(
+            encoding="utf-8"
+        )
+        macos_cohort_src = (repo_root / "vm/tools/common/bench/macos_cohort.py").read_text(
+            encoding="utf-8"
+        )
+        for src in (macos_x86_src, macos_arm64_src, macos_cohort_src):
+            self.assertNotIn('"--jitless"', src)
+        self.assertIn("MACOS_X86_64", macos_x86_src)
+        self.assertIn("MACOS_ARM64", macos_arm64_src)
+        self.assertIn('"turbo-tjit"', macos_cohort_src)
+        self.assertIn('"turbo-tvm"', macos_cohort_src)
+        self.assertIn('"portable"', macos_cohort_src)
+        mc_spec = importlib.util.spec_from_file_location(
+            "qjs_bench_macos_cohort", bench_dir / "macos_cohort.py"
+        )
+        assert mc_spec and mc_spec.loader
+        cohort_mod = importlib.util.module_from_spec(mc_spec)
+        mc_spec.loader.exec_module(cohort_mod)
+        self.assertEqual(
+            cohort_mod.FORWARD_ORDER,
+            ("turbo-tjit", "turbo-tvm", "portable", "ng", "bellard"),
+        )
+        self.assertEqual(
+            cohort_mod.REPORT_ROW_ORDER,
+            ("turbo-tjit", "turbo-tvm", "portable", "bellard", "ng"),
+        )
+        self.assertIn("darwin-default-qos-unpinned", macos_cohort_src)
 
         for os_name, arch in (
             ("linux", "x86_64"),
@@ -1942,12 +2385,14 @@ class DockerBenchEnvTests(unittest.TestCase):
                         "runtimes": {
                             "wasmtime": {
                                 "v8": {
-                                    "turbo": {"median_score": 1052.0},
+                                    "turbo-tjit": {"median_score": 1180.0},
+                                    "portable": {"median_score": 980.0},
                                     "bellard": {"median_score": 780.0},
                                     "ng": {"median_score": 745.0},
                                 },
                                 "jetstream11": {
-                                    "turbo": {"geomean_ms": 112.5, "cases": {"Air": 95.0}},
+                                    "turbo-tjit": {"geomean_ms": 98.5, "cases": {"Air": 82.0}},
+                                    "portable": {"geomean_ms": 120.0, "cases": {"Air": 105.0}},
                                     "bellard": {"geomean_ms": 160.0, "cases": {"Air": 140.0}},
                                     "ng": {"geomean_ms": 150.0, "cases": {"Air": 135.0}},
                                 },
@@ -1965,8 +2410,15 @@ class DockerBenchEnvTests(unittest.TestCase):
         )
         for sym in ("--std", "js_std_load_script", "js_std_load_file", "js_os_now", "loadScript"):
             self.assertIn(sym, wasi_peers_src)
-        self.assertIn("bellard", mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")])
-        self.assertIn("bellard", mod.SUITE_SUPPORTED_PEERS[("jetstream", "wasm")])
+        self.assertEqual(
+            mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")],
+            ("turbo-tjit", "portable", "bellard", "ng"),
+        )
+        self.assertEqual(
+            mod.SUITE_SUPPORTED_PEERS[("jetstream", "wasm")],
+            ("turbo-tjit", "portable", "bellard", "ng"),
+        )
+        self.assertNotIn("turbo-tvm", mod.SUITE_SUPPORTED_PEERS[("v8", "wasm")])
         self.assertNotIn("bellard", mod.SUITE_SUPPORTED_PEERS[("micro56", "wasm")])
 
         # P1-3: Windows npm100 bundler must use win32-safe npm-cli.js / cmd.exe npm.cmd invocation
@@ -2615,13 +3067,182 @@ class DockerBenchEnvTests(unittest.TestCase):
 
         # P2 macOS arm64 compile-option gate must reject -fsanitize=address by default and allow it
         # only when QJS_SANITIZE_NATIVE_VM=1 (while still rejecting -fsanitize=thread).
-        macos_check = (
+        macos_check_path = (
             repo_root / "vm" / "cmake" / "arm64" / "macos" / "check-c-compile-options.sh"
-        ).read_text(encoding="utf-8")
+        )
+        macos_check = macos_check_path.read_text(encoding="utf-8")
         self.assertIn("QJS_SANITIZE_NATIVE_VM", macos_check)
         self.assertIn(
             "-fsanitize=address | -fsanitize=undefined | -fsanitize=address,undefined", macos_check
         )
+        if os.name != "nt":
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                fake_cc = td_path / "clang"
+                fake_cc.write_text(
+                    "#!/bin/sh\n"
+                    'if [ "$1" = "-###" ]; then\n'
+                    '  if [ -n "${FAKE_CC1_EXTRA:-}" ]; then\n'
+                    '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/thread_memory_ws/asan.txt" "%s"\\n\' "$FAKE_CC1_EXTRA" >&2\n'
+                    "  else\n"
+                    '    printf \'"clang" "-cc1" "-fsanitize=address,alignment,array-bounds" "-fsanitize-system-ignorelist=/tmp/thread_memory_ws/asan.txt"\\n\' >&2\n'
+                    "  fi\n"
+                    "fi\n"
+                    "exit 0\n",
+                    encoding="utf-8",
+                )
+                fake_cc.chmod(0o755)
+                fake_ccache = td_path / "ccache"
+                fake_ccache.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_ccache.chmod(0o755)
+                fake_py = td_path / "python3"
+                fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_py.chmod(0o755)
+                rsp = td_path / "flags.rsp"
+                rsp.write_text("-O2 -fsanitize=address,undefined\n", encoding="utf-8")
+                env_san = os.environ.copy()
+                env_san["QJS_SANITIZE_NATIVE_VM"] = "1"
+                p_ok = subprocess.run(
+                    [
+                        "/bin/sh",
+                        str(macos_check_path),
+                        "qjs",
+                        str(fake_ccache),
+                        str(fake_py),
+                        "-B",
+                        "backport-core.py",
+                        "--",
+                        str(fake_cc),
+                        "-c",
+                        "foo.c",
+                        f"@{rsp}",
+                    ],
+                    env=env_san,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(p_ok.returncode, 0, p_ok.stderr)
+                env_bad_cc1 = env_san.copy()
+                env_bad_cc1["FAKE_CC1_EXTRA"] = "-fapprox-func"
+                p_bad_cc1 = subprocess.run(
+                    [
+                        "/bin/sh",
+                        str(macos_check_path),
+                        "qjs",
+                        str(fake_ccache),
+                        str(fake_py),
+                        "-B",
+                        "backport-core.py",
+                        "--",
+                        str(fake_cc),
+                        "-c",
+                        "foo.c",
+                        f"@{rsp}",
+                    ],
+                    env=env_bad_cc1,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(p_bad_cc1.returncode, 0)
+                self.assertIn("-fapprox-func", p_bad_cc1.stderr)
+                p_bad_fuzz = subprocess.run(
+                    [
+                        "/bin/sh",
+                        str(macos_check_path),
+                        "qjs",
+                        str(fake_cc),
+                        "-c",
+                        "foo.c",
+                        "-fsanitize=fuzzer-no-link",
+                    ],
+                    env=env_san,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(p_bad_fuzz.returncode, 0)
+
+            # P3-1 macOS x86-64 compile-option gate: arbitrary ccache/python wrapper nesting,
+            # ignorelist path containing thread/memory, and -cc1 coverage/FP rejection.
+            macos_x86_check_path = (
+                repo_root / "vm" / "cmake" / "x86" / "macos" / "check-c-compile-options.sh"
+            )
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                fake_cc = td_path / "clang"
+                fake_cc.write_text(
+                    "#!/bin/sh\n"
+                    'if [ "$1" = "-###" ]; then\n'
+                    '  if [ -n "${FAKE_CC1_EXTRA:-}" ]; then\n'
+                    '    printf \'"clang" "-cc1" "-fsanitize=address,alignment" "-fsanitize-system-ignorelist=/tmp/memory-thread/asan.txt" "%s"\\n\' "$FAKE_CC1_EXTRA" >&2\n'
+                    "  else\n"
+                    '    printf \'"clang" "-cc1" "-fsanitize=address,alignment" "-fsanitize-system-ignorelist=/tmp/memory-thread/asan.txt"\\n\' >&2\n'
+                    "  fi\n"
+                    "fi\n"
+                    "exit 0\n",
+                    encoding="utf-8",
+                )
+                fake_cc.chmod(0o755)
+                fake_py = td_path / "python3"
+                fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_py.chmod(0o755)
+                fake_ccache = td_path / "ccache"
+                fake_ccache.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_ccache.chmod(0o755)
+                rsp = td_path / "flags.rsp"
+                rsp.write_text("-O2 -fsanitize=address,undefined\n", encoding="utf-8")
+                env_san = os.environ.copy()
+                env_san["QJS_SANITIZE_NATIVE_VM"] = "1"
+                for cmd in (
+                    [
+                        "/bin/sh",
+                        str(macos_x86_check_path),
+                        "qjs",
+                        str(fake_py),
+                        "-B",
+                        "backport-core.py",
+                        "--",
+                        str(fake_ccache),
+                        str(fake_cc),
+                        "-c",
+                        "foo.c",
+                        f"@{rsp}",
+                    ],
+                    [
+                        "/bin/sh",
+                        str(macos_x86_check_path),
+                        "qjs",
+                        str(fake_ccache),
+                        str(fake_py),
+                        "-B",
+                        "backport-core.py",
+                        "--",
+                        str(fake_cc),
+                        "-c",
+                        "foo.c",
+                        f"@{rsp}",
+                    ],
+                ):
+                    p_ok = subprocess.run(
+                        cmd, env=env_san, capture_output=True, text=True, check=False
+                    )
+                    self.assertEqual(p_ok.returncode, 0, p_ok.stderr)
+                    env_cov = env_san.copy()
+                    env_cov["FAKE_CC1_EXTRA"] = "-fsanitize-coverage-type=1"
+                    p_cov = subprocess.run(
+                        cmd, env=env_cov, capture_output=True, text=True, check=False
+                    )
+                    self.assertNotEqual(p_cov.returncode, 0)
+                    self.assertIn("-fsanitize-coverage-type=1", p_cov.stderr)
+                    env_fp = env_san.copy()
+                    env_fp["FAKE_CC1_EXTRA"] = "-fapprox-func"
+                    p_fp = subprocess.run(
+                        cmd, env=env_fp, capture_output=True, text=True, check=False
+                    )
+                    self.assertNotEqual(p_fp.returncode, 0)
+                    self.assertIn("-fapprox-func", p_fp.stderr)
 
 
 class VerifyElfSdkTests(unittest.TestCase):
@@ -2792,6 +3413,160 @@ Relocation section '.rela.text' at offset 0x400 contains 1 entries:
                 "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
                 (repo_root / script).read_text(encoding="utf-8"),
             )
+
+    def test_verify_sdk_receipt_macos_and_linux_pregen_and_baseline_jit(self) -> None:
+        commit = "6e4157fced0876ee630e72cc53d4d5e6f57150f0"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for platform, slug in (
+                ("macos-x86_64", "macos_x86_64"),
+                ("macos-arm64", "macos_arm64"),
+            ):
+                sdk = root / platform
+                (sdk / "bin").mkdir(parents=True)
+                (sdk / "lib").mkdir(parents=True)
+                (sdk / "share/doc/quickjs").mkdir(parents=True)
+                pregen_dir = sdk / "share/quickjs-turbo/pregen" / slug
+                pregen_dir.mkdir(parents=True)
+
+                qjs_bytes = b"macho-qjs-" + platform.encode("ascii")
+                lib_bytes = b"macho-lib-" + platform.encode("ascii")
+                inc_bytes = b"/* adapted pregen */\n"
+                (sdk / "bin/qjs").write_bytes(qjs_bytes)
+                (sdk / "lib/libqjs.a").write_bytes(lib_bytes)
+                (pregen_dir / "generated.inc").write_bytes(inc_bytes)
+
+                (sdk / "quickjs-turbo-version.json").write_text(
+                    json.dumps({"platform": platform, "git_sha": commit}),
+                    encoding="utf-8",
+                )
+                build_json = {
+                    "source_commit": commit,
+                    "source_dirty": "",
+                    "baseline_jit": True,
+                    "binary_sha256": hashlib.sha256(qjs_bytes).hexdigest(),
+                    "archive_sha256": hashlib.sha256(lib_bytes).hexdigest(),
+                    "build_archive_sha256": "a" * 64,
+                }
+                (sdk / "share/doc/quickjs/BUILD.json").write_text(
+                    json.dumps(build_json), encoding="utf-8"
+                )
+                manifest = {
+                    "schema": 1,
+                    "slug": slug,
+                    "baseline_jit": "ON",
+                    "file_count": 1,
+                    "files": {"generated.inc": hashlib.sha256(inc_bytes).hexdigest()},
+                }
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                verify_sdk_receipt.verify(sdk, platform, commit)
+
+                # Negative 1: tampered pregen file must be caught on macOS SDKs.
+                (pregen_dir / "generated.inc").write_bytes(b"/* tampered */\n")
+                with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "generated.inc").write_bytes(inc_bytes)
+
+                # Negative 2: baseline_jit=OFF in PREGEN-MANIFEST.json must be rejected.
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps({**manifest, "baseline_jit": "OFF"}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected baseline_jit=ON"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                # Negative 3: missing/false baseline_jit in BUILD.json must be rejected.
+                (sdk / "share/doc/quickjs/BUILD.json").write_text(
+                    json.dumps({**build_json, "baseline_jit": False}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected BUILD.json baseline_jit=true"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+
+            # Non-x86-Linux non-macOS SDKs: linux-aarch64*, windows-x86_64-*, android-ndk
+            for platform, slug, bin_rel, lib_rel in (
+                ("linux-aarch64", "linux_aarch64", "bin/qjs", "lib/libqjs.a"),
+                ("linux-aarch64-musl", "linux_aarch64", "bin/qjs", "lib/libqjs.a"),
+                ("windows-x86_64-msvc-md", "win_x86_64", "bin/qjs.exe", "lib/qjs.lib"),
+                ("windows-x86_64-mingw", "win_x86_64", "bin/qjs.exe", "lib/libqjs.a"),
+            ):
+                sdk = root / platform
+                (sdk / bin_rel).parent.mkdir(parents=True, exist_ok=True)
+                (sdk / lib_rel).parent.mkdir(parents=True, exist_ok=True)
+                (sdk / bin_rel).write_bytes(b"bin-" + platform.encode("ascii"))
+                (sdk / lib_rel).write_bytes(b"lib-" + platform.encode("ascii"))
+                pregen_dir = sdk / "share/quickjs-turbo/pregen" / slug
+                pregen_dir.mkdir(parents=True, exist_ok=True)
+                inc_bytes = b"/* pregen */\n"
+                (pregen_dir / "vm.S").write_bytes(inc_bytes)
+                (sdk / "quickjs-turbo-version.json").write_text(
+                    json.dumps({"platform": platform, "git_sha": commit}), encoding="utf-8"
+                )
+                manifest = {
+                    "schema": 1,
+                    "slug": slug,
+                    "baseline_jit": "ON",
+                    "file_count": 1,
+                    "files": {"vm.S": hashlib.sha256(inc_bytes).hexdigest()},
+                }
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+                verify_sdk_receipt.verify(sdk, platform, commit)
+                (pregen_dir / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps({**manifest, "baseline_jit": "OFF"}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(ValueError, "expected baseline_jit=ON"):
+                    verify_sdk_receipt.verify(sdk, platform, commit)
+
+            android_sdk = root / "android-ndk"
+            (android_sdk / "android-ndk-manifest.json").parent.mkdir(parents=True, exist_ok=True)
+            (android_sdk / "android-ndk-manifest.json").write_text("{}", encoding="utf-8")
+            (android_sdk / "quickjs-turbo-version.json").write_text(
+                json.dumps({"platform": "android-ndk", "git_sha": commit}), encoding="utf-8"
+            )
+            for abi in ("arm64-v8a", "x86_64", "armeabi-v7a", "x86"):
+                p = android_sdk / abi / "lib/libqjs.a"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"android-" + abi.encode("ascii"))
+            for slug in ("android_arm64", "android_x86_64"):
+                pd = android_sdk / "pregen" / slug
+                pd.mkdir(parents=True, exist_ok=True)
+                b = b"/* android pregen */\n"
+                (pd / "vm.S").write_bytes(b)
+                (pd / "PREGEN-MANIFEST.json").write_text(
+                    json.dumps(
+                        {
+                            "schema": 1,
+                            "slug": slug,
+                            "baseline_jit": "ON",
+                            "debugger": "OFF",
+                            "file_count": 1,
+                            "files": {"vm.S": hashlib.sha256(b).hexdigest()},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            verify_sdk_receipt.verify(android_sdk, "android-ndk", commit)
+            (android_sdk / "pregen/android_arm64/PREGEN-MANIFEST.json").write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "slug": "android_arm64",
+                        "baseline_jit": "ON",
+                        "debugger": "ON",
+                        "file_count": 1,
+                        "files": {"vm.S": hashlib.sha256(b"/* android pregen */\n").hexdigest()},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "expected debugger=OFF"):
+                verify_sdk_receipt.verify(android_sdk, "android-ndk", commit)
 
 
 class TurboHistoryTests(unittest.TestCase):

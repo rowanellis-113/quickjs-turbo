@@ -15,7 +15,7 @@ QuickJS-Turbo retains QuickJS's deterministic immediate reference counting while
    `js_hybrid_free_object_root` releases acyclic trees iteratively via an intrusive LIFO stack over `JSGCObjectHeader.link.next`, checking inline properties (`!qjs_inline_property_current(obj)`) and FramePool header sizes.
 
 4. **Native VM borrowed-copy & fast string/rope leaf drop**:
-   - **Linux & macOS x86-64** (`LINUX_X86_64`, `MACOS_X86_64`): `JS_LinuxHybridDropString1` and borrowed dense-array indexed loads (`drc_ok == 1`) keep mod-64 opcode phase alignment.
+   - **Linux, macOS & Android x86-64** (`LINUX_X86_64`, `MACOS_X86_64`, `ANDROID_X86_64`): `JS_LinuxHybridDropString1` and borrowed dense-array indexed loads (`drc_ok == 1`) keep mod-64 opcode phase alignment.
    - **Linux, macOS & Android ARM64** (`LINUX_AARCH64`, `MACOS_ARM64`, `ANDROID_ARM64`): direct `js_hybrid_drop_string1` leaf drop in the native AArch64 VM.
    - **Windows x86-64** (`WIN_X86_64`): enabled natively via `win64-native-supplements.inc`.
 

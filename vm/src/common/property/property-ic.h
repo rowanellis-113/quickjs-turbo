@@ -130,8 +130,14 @@ typedef struct JSPropertyICMeta {
     struct JSPropertyIC *bind_prev;
     uint32_t bind_cap;   /* capacity of trailing bind_pos[] array */
     uint32_t bind_used;  /* populated (& 1) slots in bind_pos[], or UINT32_MAX on overflow */
+    uint32_t slab_id;    /* index in JSPropertyICProtoIndex.slabs[], or UINT32_MAX if untracked */
+    uint32_t _slab_pad;  /* preserve 8-byte alignment of trailing bind_pos[] */
     uint32_t bind_pos[]; /* exact ic->map[] indices holding (& 1) global binding cells */
 } JSPropertyICMeta;
+
+#define JS_IC_SLAB_ID_NONE UINT32_MAX
+#define JS_IC_PROTO_MAP_INLINE 4u
+#define JS_IC_PROTO_MAP_OVERFLOW 5u
 
 static inline JSPropertyICMeta *js_ic_meta(JSPropertyIC *ic)
 {
@@ -220,6 +226,10 @@ static inline void js_property_ic_bump_mega_epoch(JSRuntime *rt)
     rt->property_ic_mega_epoch = (cur & 0xffffffff00000000ull) | (uint64_t)lo;
 }
 void js_property_ic_free_mega(JSRuntime *);
+void js_property_ic_slab_register(JSRuntime *, JSPropertyIC *);
+void js_property_ic_slab_unregister(JSRuntime *, JSPropertyIC *);
+void js_property_ic_proto_index_add(JSRuntime *, JSObject *, JSPropertyIC *);
+size_t js_property_ic_free_proto_index(JSRuntime *);
 static inline void js_property_ic_invalidate_proto(JSContext *ctx, JSObject *p)
 {
     if (unlikely(p->is_prototype)) {

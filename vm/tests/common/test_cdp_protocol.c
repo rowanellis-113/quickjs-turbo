@@ -2444,6 +2444,14 @@ static void test_loopback_http_and_ws_server(void)
  * Test 7: M2 Audit Server Regressions (P2-02 WS UTF-8 & P1-01 Runtime Fallback)
  * ============================================================================ */
 
+static void t7_host_interrupt_cb(JSContext *ctx, void *opaque)
+{
+    int *hits = (int *)opaque;
+    (void)ctx;
+    if (hits)
+        (*hits)++;
+}
+
 static void test_audit_m2_server_regressions(void)
 {
     CHECK(test_net_init() == 0, "T7 test_net_init");
@@ -2835,6 +2843,39 @@ static void test_audit_m2_server_regressions(void)
         free(msg);
         test_close(ws);
         QJS_CdpStopServer(s);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* 7g. QJT-1221-01: QJS_CdpStopServer must use owner-checked interrupt callback clearing
+     * so stopping the server never clobbers a host-replaced runtime interrupt callback. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        JSContext *ctx = JS_NewContext(rt);
+        QJSCdpServerOptions opts;
+        QJSCdpSession *s;
+        int host_hits = 0;
+        JSValue r;
+
+        QJS_CdpServerOptionsInit(&opts);
+        opts.port = 0;
+        opts.silent_banner = 1;
+        s = QJS_CdpStartServer(ctx, &opts);
+        CHECK(s != NULL, "T7-1221-01 start server");
+
+        CHECK(QJS_DebugSetInterruptCallback(rt, t7_host_interrupt_cb, &host_hits) == 0,
+              "T7-1221-01 host replaces runtime interrupt callback");
+        QJS_CdpStopServer(s);
+
+        QJS_DebugSignalInterrupt(rt);
+        r = eval_ok(ctx, "let acc = 0; for (let i = 0; i < 50000; i++) acc += i; acc;",
+                    "t7_1221_01_host_irq.js");
+        JS_FreeValue(ctx, r);
+        CHECK(host_hits > 0,
+              "T7-1221-01 host interrupt callback survived QJS_CdpStopServer intact");
+        CHECK(QJS_DebugClearInterruptCallbackIfOwner(rt, t7_host_interrupt_cb, &host_hits) == 1,
+              "T7-1221-01 host owns and clears its own interrupt callback");
+
         JS_FreeContext(ctx);
         JS_FreeRuntime(rt);
     }

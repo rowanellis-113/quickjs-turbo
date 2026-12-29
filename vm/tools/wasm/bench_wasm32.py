@@ -92,7 +92,15 @@ const wasi = new WASI({
   preopens,
 });
 const mod = await WebAssembly.compile(fs.readFileSync(wasmPath));
-const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());
+const importObj = typeof wasi.getImportObject === "function"
+  ? wasi.getImportObject()
+  : { wasi_snapshot_preview1: wasi.wasiImport };
+const inst = await WebAssembly.instantiate(mod, importObj);
+if (process.env.QJS_WASM_JIT !== "0" && process.env.QJS_WASM_JIT_LAYER !== "1" &&
+    typeof inst.exports.QJS_WasmJitBindHost === "function" && process.env.QJS_WJIT_HOST_MJS) {
+  const { bindQuickJSWasmJit } = await import(process.env.QJS_WJIT_HOST_MJS);
+  bindQuickJSWasmJit(inst);
+}
 const mem = inst.exports.memory;
 if (trackMem && mem && mem.buffer.byteLength > peakBytes) {
   peakBytes = mem.buffer.byteLength;
@@ -279,12 +287,15 @@ def run_guest(
         if measure_rss:
             cmd = ["/usr/bin/time", "-v", *cmd]
     elif runtime == "node":
+        import os
+
+        env = dict(os.environ)
+        env.setdefault(
+            "QJS_WJIT_HOST_MJS", str((REPO_ROOT / "vm/src/wasm/wasi-jit-host.mjs").resolve())
+        )
         pre_spec = ",".join(f"{g}={h}" for g, h in preopens.items())
         cmd = [node_bin, str(node_runner), str(wasm_path), pre_spec, *guest_args]
         if track_mem:
-            import os
-
-            env = dict(os.environ)
             env["QJS_WASM_TRACK_MEM"] = "1"
     else:
         raise ValueError(f"Unsupported runtime: {runtime}")
@@ -333,20 +344,20 @@ def build_jetstream_host_script(
             preload=preload,
             randomScript=random_script,
         )
-        host_js.write_text(
-            "globalThis.self = globalThis;\n"
-            "globalThis.performance = { now: () => os.now() / 1000 };\n"
-            "const __loadStart = os.now() / 1000;\n"
-            f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
-            "globalThis.__jetstream10 = { config: __cfg, now: () => os.now() / 1000, "
-            "loadStart: __loadStart, std };\n"
-            "globalThis.JetStream = { preload: __cfg.preload, "
-            "getString: async p => std.loadFile(p) };\n"
-            "if (__cfg.randomScript) std.loadScript(__cfg.randomScript);\n"
-            "for (const f of __cfg.files) std.loadScript(f);\n"
-            "std.loadScript('/bench/jetstream10-runner.js');\n",
-            encoding="utf-8",
-            newline="\n",
+        host_js.write_bytes(
+            (
+                "globalThis.self = globalThis;\n"
+                "globalThis.performance = { now: () => os.now() / 1000 };\n"
+                "const __loadStart = os.now() / 1000;\n"
+                f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
+                "globalThis.__jetstream10 = { config: __cfg, now: () => os.now() / 1000, "
+                "loadStart: __loadStart, std };\n"
+                "globalThis.JetStream = { preload: __cfg.preload, "
+                "getString: async p => std.loadFile(p) };\n"
+                "if (__cfg.randomScript) std.loadScript(__cfg.randomScript);\n"
+                "for (const f of __cfg.files) std.loadScript(f);\n"
+                "std.loadScript('/bench/jetstream10-runner.js');\n"
+            ).encode("utf-8")
         )
     else:
         cfg = dict(
@@ -358,16 +369,16 @@ def build_jetstream_host_script(
             randomScript=random_script,
             binaryPreloads={},
         )
-        host_js.write_text(
-            "let __step = 0;\n"
-            f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
-            "globalThis.__jetExtra = { config: __cfg, now: () => os.now() / 1000, "
-            "read: p => std.loadFile(p), load: p => std.loadScript(p), "
-            "flush: () => std.out.flush(), readline: () => (__step++ === 0 ? 'GO' : 'CHECK'), "
-            "exit: n => std.exit(n) };\n"
-            "std.loadScript('/bench/jetstream-extra-runner.js');\n",
-            encoding="utf-8",
-            newline="\n",
+        host_js.write_bytes(
+            (
+                "let __step = 0;\n"
+                f"const __cfg = {json.dumps(cfg, separators=(',', ':'))};\n"
+                "globalThis.__jetExtra = { config: __cfg, now: () => os.now() / 1000, "
+                "read: p => std.loadFile(p), load: p => std.loadScript(p), "
+                "flush: () => std.out.flush(), readline: () => (__step++ === 0 ? 'GO' : 'CHECK'), "
+                "exit: n => std.exit(n) };\n"
+                "std.loadScript('/bench/jetstream-extra-runner.js');\n"
+            ).encode("utf-8")
         )
     preopens = {"/jet": prep_dir, "/bench": bench_dir, "/run": scratch_dir}
     return ["--std", f"/run/{host_js.name}"], preopens
@@ -475,7 +486,7 @@ def bench_micro56(
         'std.open = (_, m) => (m === "w" ? { puts() {}, close() {} } : null);\n'
     )
     body = "\n".join(line for line in src_lines if not line.startswith("import * as "))
-    shared_script.write_text(f"{header}{body}\n", encoding="utf-8", newline="\n")
+    shared_script.write_bytes(f"{header}{body}\n".encode("utf-8"))
     geomeans = []
     totals = []
     for _ in range(runs):
@@ -622,10 +633,16 @@ def main() -> int:
         "--node", default=shutil.which("node"), help="Path to Node.js binary (node:wasi)"
     )
     ap.add_argument("--build-dir", type=Path, help="Build root when compiling turbo/portable")
-    ap.add_argument("--turbo", type=Path, help="Prebuilt WASM32_TURBO qjs.wasm")
-    ap.add_argument("--portable", type=Path, help="Prebuilt PORTABLE qjs.wasm")
-    ap.add_argument("--ng", type=Path, help="Optional stock QuickJS-NG qjs.wasm")
-    ap.add_argument("--bellard", type=Path, help="Optional Bellard QuickJS qjs.wasm")
+    ap.add_argument(
+        "--turbo-tjit",
+        "--turbo",
+        dest="turbo_tjit",
+        type=Path,
+        help="Prebuilt WASM32_TURBO (TVM+WJIT) qjs.wasm",
+    )
+    ap.add_argument("--portable", type=Path, help="Prebuilt PORTABLE+WJIT qjs.wasm")
+    ap.add_argument("--ng", type=Path, help="Optional QuickJS-NG latest qjs.wasm")
+    ap.add_argument("--bellard", type=Path, help="Optional Bellard QuickJS latest qjs.wasm")
     ap.add_argument("--v8-dir", type=Path, help="Path to V8-v7 benchmark directory")
     ap.add_argument("--jetstream-dir", type=Path, help="Path to prepared JetStream directory")
     ap.add_argument("--only", default="perf,size,memory", help="Comma subset of: perf,size,memory")
@@ -648,10 +665,12 @@ def main() -> int:
     mem_workloads = [w.strip() for w in args.memory_workloads.split(",") if w.strip()]
 
     engines: dict[str, Path] = {}
-    if args.turbo:
-        engines["turbo"] = args.turbo.resolve()
+    if args.turbo_tjit:
+        engines["turbo-tjit"] = args.turbo_tjit.resolve()
     elif args.wasi_sdk and args.build_dir:
-        engines["turbo"] = build_wasi_cli(args.wasi_sdk, args.build_dir / "turbo", portable=False)
+        engines["turbo-tjit"] = build_wasi_cli(
+            args.wasi_sdk, args.build_dir / "turbo-tjit", portable=False
+        )
     if args.portable:
         engines["portable"] = args.portable.resolve()
     elif args.wasi_sdk and args.build_dir:
@@ -663,14 +682,14 @@ def main() -> int:
     if args.bellard:
         engines["bellard"] = args.bellard.resolve()
     if not engines:
-        ap.error("Provide --turbo/--portable or (--wasi-sdk + --build-dir)")
+        ap.error("Provide --turbo-tjit/--portable or (--wasi-sdk + --build-dir)")
 
     result: dict = {"schema": 1, "engines": {k: str(v) for k, v in engines.items()}}
 
     with tempfile.TemporaryDirectory(prefix="qjs-wasm-bench-") as tmp:
         scratch_dir = Path(tmp)
         node_runner = scratch_dir / "wasi_runner.mjs"
-        node_runner.write_text(NODE_WASI_RUNNER_MJS, encoding="utf-8", newline="\n")
+        node_runner.write_bytes(NODE_WASI_RUNNER_MJS.encode("utf-8"))
 
         if "size" in modes:
             result["binary_size"] = {}
@@ -679,7 +698,7 @@ def main() -> int:
                     path,
                     wasi_sdk=args.wasi_sdk,
                     binaryen_bin=args.binaryen,
-                    inspect_hot_loop=(eng == "turbo"),
+                    inspect_hot_loop=(eng == "turbo-tjit"),
                 )
                 result["binary_size"][eng] = sz
                 if hot is not None:
@@ -751,7 +770,7 @@ def main() -> int:
     text = json.dumps(result, indent=2) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding="utf-8", newline="\n")
+        args.out.write_bytes(text.encode("utf-8"))
         print(f"WROTE {args.out}")
     else:
         print(text)

@@ -10,15 +10,16 @@ Configure from the repository root with `-S vm` and `-DQJS_FRAME_BACKEND=AUTO`. 
 
 | Target | Backend | Toolchain and ABI |
 | --- | --- | --- |
-| Linux `x86-64` | `LINUX_X86_64` | GCC 13+, `glibc` or `musl`, CET-IBT `endbr64` on coroutine dispatch targets |
-| Linux `ARM64` | `LINUX_AARCH64` | GCC 13+, `glibc` or `musl`, `161` native opcodes, AArch64 coroutine executor |
-| Windows `x86-64` | `WIN_X86_64` | MSVC or `clang-cl` with `ml64`, or MinGW GCC 13+ with PE TLS |
-| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling |
-| Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, Mach-O XCFrameworks for iOS, tvOS and visionOS |
-| Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment |
-| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena |
+| Linux `x86-64` | `LINUX_X86_64` | GCC 13+, `glibc` or `musl`, CET-IBT `endbr64` on coroutine dispatch targets, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
+| Linux `ARM64` | `LINUX_AARCH64` | GCC 13+, `glibc` or `musl`, `161` native opcodes, AArch64 coroutine executor, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
+| Windows `x86-64` | `WIN_X86_64` | MSVC or `clang-cl` with `ml64`, or MinGW GCC 13+ with PE TLS, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
+| macOS `x86-64` | `MACOS_X86_64` | Apple Clang 15+, Mach-O, DWARF CFI, `indirectbr` spill handling, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT` on macOS) |
+| Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, default-ON `QJS_BASELINE_JIT=AUTO` on macOS (`TARGET_OS_OSX`); Mach-O XCFrameworks for iOS, iPadOS, tvOS, watchOS, visionOS, and Mac Catalyst (`0` JIT / `0 RWX`) |
+| Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
+| Android `x86_64` | `ANDROID_X86_64` | NDK Clang, Bionic, native register-frame ASM VM + CVM, PIC TLS, 16 KiB ELF alignment, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
+| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena, default-ON dual-layer `QJS_WASM_JIT=AUTO` (`WJIT`) |
 
-`AUTO` selects `PORTABLE` for shared libraries, single-pass universal builds, Debug builds without `-DNDEBUG`, Android `armeabi-v7a`/`x86_64`/`x86`, TSan/MSan and `FORCE_GC_AT_MALLOC`.
+`AUTO` selects `PORTABLE` for shared libraries, single-pass universal builds, Debug builds without `-DNDEBUG`, 32-bit Android `armeabi-v7a`/`x86`, TSan/MSan and `FORCE_GC_AT_MALLOC`.
 
 Native ASan/UBSan builds require `-DQJS_SANITIZE_NATIVE_VM=ON` and support `QJS_ASAN_POISON_ARENA=ON`. Otherwise they use `PORTABLE`. WASM32 UBSan-trap builds retain `WASM32_TURBO` under `AUTO`. See [STABILITY-TESTING.md](docs/architecture/common/STABILITY-TESTING.md).
 
@@ -137,13 +138,14 @@ bash vm/tools/arm64/build/product-linux-aarch64-portable.sh build/arm64-c out/sd
 
 See [LINUX-AARCH64-RELEASE.md](docs/architecture/arm64/LINUX-AARCH64-RELEASE.md) and [LINUX-AARCH64-HARDWARE.md](docs/architecture/arm64/LINUX-AARCH64-HARDWARE.md).
 
-### Android NDK (`ANDROID_ARM64` + Multi-ABI)
+### Android NDK (`ANDROID_ARM64`, `ANDROID_X86_64` + Multi-ABI)
 
 ```sh
-# Single-ABI arm64-v8a native ASM VM SDK:
+# Single-ABI arm64-v8a or x86_64 native ASM VM SDK:
 ANDROID_NDK_HOME=/path/to/android-ndk bash vm/tools/arm64/build/product-android-arm64.sh build/android-arm64 out/sdk-android-arm64
+python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/android-x86_64 --out out/sdk-android-x86_64 --abis x86_64 --api 24
 
-# Multi-ABI SDK (arm64-v8a ANDROID_ARM64 + armeabi-v7a/x86_64 PORTABLE) + pregen & ELF/JNI verification:
+# Multi-ABI SDK (arm64-v8a ANDROID_ARM64 + x86_64 ANDROID_X86_64 + armeabi-v7a PORTABLE) + pregen & ELF/JNI verification:
 python3 -B vm/ci/build_android_ndk.py --ndk "$ANDROID_NDK_HOME" --build build/android-ndk --out out/sdk-android-ndk --abis arm64-v8a,armeabi-v7a,x86_64 --api 24 --export-pregen --verify-pregen --verify-consumer --verify-elf
 ```
 

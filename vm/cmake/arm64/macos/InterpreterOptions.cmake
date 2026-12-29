@@ -2,13 +2,13 @@
 # AUTO falls back safely to PORTABLE on unsupported toolchains or sanitizers;
 # explicit MACOS_ARM64 fails fast.
 set(frame_unavailable "")
-if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$"
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|watchOS|visionOS)$"
    OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
    OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang"
    OR (NOT QJS_USE_PREGEN_ASM AND NOT CMAKE_GENERATOR STREQUAL "Ninja")
    OR CMAKE_VERSION VERSION_LESS 3.20)
     set(frame_unavailable
-        "MACOS_ARM64 requires Apple Darwin/iOS/tvOS/visionOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja"
+        "MACOS_ARM64 requires Apple Darwin/iOS/tvOS/watchOS/visionOS LP64, AppleClang/Clang, CMake 3.20+ and Ninja"
     )
 elseif(NOT QJS_PROPERTY_IC)
     set(frame_unavailable "MACOS_ARM64 requires QJS_PROPERTY_IC=ON")
@@ -207,17 +207,17 @@ function(_qjs_macos_arm64_check_abi)
                 "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
         # Check the same C options the probe received, including active generator expressions.
         separate_arguments(_flags UNIX_COMMAND "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_upper}}")
-        if(EXISTS "${_probe_dir}/compile-options.txt")
-            file(READ "${_probe_dir}/compile-options.txt" _evaluated_options)
-        else()
-            set(_evaluated_options "")
-        endif()
-        foreach(_option IN LISTS _evaluated_options)
-            if(_option MATCHES "^SHELL:(.*)$")
-                separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
-                list(APPEND _flags ${_group})
-            else()
-                list(APPEND _flags "${_option}")
+        foreach(_opt_file "compile-options.txt" "compile-options-static.txt")
+            if(EXISTS "${_probe_dir}/${_opt_file}")
+                file(READ "${_probe_dir}/${_opt_file}" _evaluated_options)
+                foreach(_option IN LISTS _evaluated_options)
+                    if(_option MATCHES "^SHELL:(.*)$")
+                        separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
+                        list(APPEND _flags ${_group})
+                    else()
+                        list(APPEND _flags "${_option}")
+                    endif()
+                endforeach()
             endif()
         endforeach()
         if(_upper STREQUAL "DEBUG"
@@ -232,12 +232,23 @@ function(_qjs_macos_arm64_check_abi)
                            "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_upper}}")
         list(APPEND _flags ${_link_flags})
         foreach(_flag IN LISTS _flags)
-            if(_flag MATCHES
-               "^(-mabi=|-fpack-struct|-fshort-enums|-fsanitize|-mbranch-protection=)")
+            if(_flag MATCHES "^(-mabi=|-fpack-struct|-fshort-enums|-mbranch-protection=)")
                 set(frame_unavailable
                     "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
                     PARENT_SCOPE)
                 return()
+            elseif(_flag MATCHES "^-fsanitize")
+                if(NOT QJS_SANITIZE_NATIVE_VM
+                   OR NOT
+                      _flag
+                      MATCHES
+                      "^(-fsanitize=(address|undefined|address,undefined|undefined,address)|-fsanitize-trap=undefined)$"
+                )
+                    set(frame_unavailable
+                        "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+                        PARENT_SCOPE)
+                    return()
+                endif()
             elseif(_flag STREQUAL "arm64e" OR _flag MATCHES "^(--target=|-target=)?arm64e($|-)")
                 set(frame_unavailable
                     "MACOS_ARM64 does not qualify arm64e (pointer authentication)"
@@ -246,7 +257,7 @@ function(_qjs_macos_arm64_check_abi)
             elseif(
                 _flag
                 MATCHES
-                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities)$"
+                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities|-ffp-model=(fast|aggressive).*|-fapprox-func|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
             )
                 set(frame_unavailable
                     "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics"
@@ -289,6 +300,33 @@ if(NOT frame_unavailable)
             )
         else()
             _qjs_macos_arm64_check_abi()
+            if(NOT frame_unavailable)
+                if(NOT _qjs_macos_arm64_is_multi AND NOT CMAKE_BUILD_TYPE)
+                    set(_qjs_arm64_ndebug_configs "__QJS_DEFAULT__")
+                else()
+                    set(_qjs_arm64_ndebug_configs "${_qjs_macos_arm64_configs}")
+                endif()
+                include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
+                qjs_probe_effective_ndebug(
+                    _qjs_arm64_ndebug_ok
+                    _qjs_arm64_failed_cfg
+                    _qjs_arm64_opaque_dep
+                    "qjs-macos-arm64-ndebug"
+                    0
+                    "${_qjs_arm64_ndebug_configs}"
+                    "${_qjs_macos_arm64_is_multi}")
+                if(_qjs_arm64_opaque_dep)
+                    if(NOT frame_requested STREQUAL "MACOS_ARM64")
+                        set(frame_unavailable
+                            "MACOS_ARM64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_arm64_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=MACOS_ARM64 to defer ABI verification to target compilation"
+                        )
+                    endif()
+                elseif(NOT _qjs_arm64_ndebug_ok)
+                    set(frame_unavailable
+                        "MACOS_ARM64 requires NDEBUG (24-byte JSString ABI); configuration '${_qjs_arm64_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+                    )
+                endif()
+            endif()
         endif()
     endif()
     if(NOT frame_unavailable AND NOT QJS_USE_PREGEN_ASM)
@@ -316,6 +354,44 @@ if(NOT frame_unavailable)
         set(frame_unavailable
             "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/macos_arm64/PREGEN-MANIFEST.json")
     elseif(NOT frame_unavailable)
+        if(DEFINED _qjs_apple_expected_pregen_jit)
+            file(READ "${QJS_PREGEN_DIR}/macos_arm64/PREGEN-MANIFEST.json" _qjs_arm64_pg_manifest)
+            string(
+                JSON
+                _qjs_arm64_pg_jit
+                ERROR_VARIABLE
+                _qjs_arm64_pg_jit_err
+                GET
+                "${_qjs_arm64_pg_manifest}"
+                baseline_jit)
+            if(_qjs_arm64_pg_jit_err)
+                set(_qjs_arm64_pg_jit "OFF")
+                set(_qjs_arm64_pg_bp
+                    "${QJS_PREGEN_DIR}/macos_arm64/generated/backports/BACKPORTS.json")
+                if(EXISTS "${_qjs_arm64_pg_bp}")
+                    file(READ "${_qjs_arm64_pg_bp}" _qjs_arm64_pg_bp_txt)
+                    string(
+                        JSON
+                        _qjs_arm64_bp_jit
+                        ERROR_VARIABLE
+                        _qjs_arm64_bp_jit_err
+                        GET
+                        "${_qjs_arm64_pg_bp_txt}"
+                        baseline_jit)
+                    if(NOT _qjs_arm64_bp_jit_err AND _qjs_arm64_bp_jit)
+                        set(_qjs_arm64_pg_jit "ON")
+                    endif()
+                endif()
+            endif()
+            unset(_qjs_arm64_pg_manifest)
+            if(NOT _qjs_arm64_pg_jit STREQUAL "${_qjs_apple_expected_pregen_jit}")
+                set(frame_unavailable
+                    "MACOS_ARM64 pregen bundle has baseline_jit=${_qjs_arm64_pg_jit}, while target requires QJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} (re-export pregen with -DQJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} for iOS/tvOS/watchOS/visionOS/Mac Catalyst or zero-JIT builds)"
+                )
+            endif()
+        endif()
+    endif()
+    if(NOT frame_unavailable AND QJS_USE_PREGEN_ASM)
         # Previously exported bundles may carry different native feature settings.
         set(_vm_receipt "${QJS_PREGEN_DIR}/macos_arm64/generated/aarch64-vm/VM.json")
         if(EXISTS "${_vm_receipt}")

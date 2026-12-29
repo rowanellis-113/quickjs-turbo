@@ -2150,6 +2150,7 @@ def _specialize_call_leaves(text):
     mov x26, x7
     mov x27, #0
     ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]
+#if ARM_HAS_PROPERTY_IC
     ldr x3, [x7, #ARM_OFF_JSFunctionBytecode_property_ic]
     cmp x3, #4095
     b.ls .Lrel_fcr_ic_done
@@ -2158,6 +2159,7 @@ def _specialize_call_leaves(text):
     lsr x9, x4, #2
     sub x27, x3, x9, lsl #3
 .Lrel_fcr_ic_done:
+#endif
     ARM_DISPATCH_NEXT 1
 
 #ifdef QJS_AARCH64_CALL_LEAVES
@@ -4068,10 +4070,14 @@ def _specialize_call_leaves(text):
     and w10, w10, #3
     cmp w10, #3
     b.ne .Lrel_fast_leaf_decline
+#if ARM_HAS_PROPERTY_IC
     ldr x10, [x15, #ARM_OFF_JSContext_rt]
     ldr w10, [x10, #ARM_OFF_JSRuntime_property_ic_mode]
     cmp w10, #1
     b.ne .Lrel_fast_leaf_decline
+#else
+    b .Lrel_fast_leaf_decline
+#endif
     ldr x9, [x15, #ARM_OFF_JSContext_class_proto]
     ldp x9, x10, [x9, #(ARM_CONST_JS_CLASS_STRING * 16)]
     cmn x10, #1

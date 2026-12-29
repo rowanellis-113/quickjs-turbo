@@ -145,9 +145,7 @@ def verify_sdk(
             too_new = [v for v in versions if v > max_glibc_tuple]
             if too_new:
                 shown = [format_version_tuple(v) for v in too_new]
-                errors.append(
-                    f"{label}: requires GLIBC {shown}, exceeding --max-glibc {max_glibc}"
-                )
+                errors.append(f"{label}: requires GLIBC {shown}, exceeding --max-glibc {max_glibc}")
         max_seen = format_version_tuple(versions[-1]) if versions else "none"
         print(f"ELF_VER {label}: libc={libc} max_glibc={max_seen}")
 

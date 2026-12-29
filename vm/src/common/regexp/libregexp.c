@@ -27,6 +27,17 @@
 #include <inttypes.h>
 #include <string.h>
 #include <assert.h>
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#define LRE_HAVE_NEON 1
+#define LRE_HAVE_SIMD 1
+#elif defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#define LRE_HAVE_WASM_SIMD128 1
+#define LRE_HAVE_SIMD 1
+#elif defined(QJS_LRE_SIMD_HEADER)
+#include QJS_LRE_SIMD_HEADER
+#endif
 #if !defined(__TINYC__) && !defined(__EMSCRIPTEN__) && !defined(__wasi__) &&                       \
     !__STDC_NO_ATOMICS__ && !defined(__DJGPP)
 #include <stdatomic.h>
@@ -2847,7 +2858,7 @@ static int compute_register_count(uint8_t *bc_buf, int bc_buf_len)
 static void *lre_bytecode_realloc(void *opaque, void *ptr, size_t size)
 {
     if (size > (INT32_MAX / 2)) {
-        /* the bytecode cannot be larger than 2G. Leave some slack to 
+        /* the bytecode cannot be larger than 2G. Leave some slack to
            avoid some overflows. */
         return NULL;
     } else {
@@ -3474,6 +3485,124 @@ static inline void lre_build_byte_bitmap8(const uint8_t *atom_pc, uint64_t bm[4]
     }
 }
 
+#ifdef LRE_HAVE_NEON
+static inline void lre_neon_build_bm_tables(const uint64_t bm[4], uint8x16_t *out_lo_ascii,
+                                            uint8x16_t *out_lo_hi, int *out_non_ascii)
+{
+    uint8_t lo_ascii[16] = {0};
+    uint8_t lo_hi[16] = {0};
+    for (unsigned b = 0; b < 128u; b++) {
+        if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+            lo_ascii[b & 15u] |= (uint8_t)(1u << (b >> 4));
+    }
+    int non_ascii = ((bm[2] | bm[3]) != 0);
+    if (non_ascii) {
+        for (unsigned b = 128u; b < 256u; b++) {
+            if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+                lo_hi[b & 15u] |= (uint8_t)(1u << ((b >> 4) & 7u));
+        }
+    }
+    *out_lo_ascii = vld1q_u8(lo_ascii);
+    *out_lo_hi = vld1q_u8(lo_hi);
+    *out_non_ascii = non_ascii;
+}
+
+static inline const uint8_t *lre_neon_find_bm8(const uint8_t *p, const uint8_t *end,
+                                               uint8x16_t lo_ascii, uint8x16_t lo_hi, int non_ascii,
+                                               const uint64_t bm[4])
+{
+    static const uint8_t hi_bits_ascii[16] = {1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0};
+    static const uint8_t hi_bits_full[16] = {1, 2, 4, 8, 16, 32, 64, 128,
+                                             1, 2, 4, 8, 16, 32, 64, 128};
+    const uint8x16_t mask_0f = vdupq_n_u8(0x0fu);
+    if (!non_ascii) {
+        const uint8x16_t hi_tbl = vld1q_u8(hi_bits_ascii);
+        while (p + 16 <= end) {
+            uint8x16_t v = vld1q_u8(p);
+            uint8x16_t row = vqtbl1q_u8(lo_ascii, vandq_u8(v, mask_0f));
+            uint8x16_t bit = vqtbl1q_u8(hi_tbl, vshrq_n_u8(v, 4));
+            if (vmaxvq_u8(vandq_u8(row, bit)) != 0) {
+                for (unsigned i = 0; i < 16u; i++) {
+                    uint8_t ch = p[i];
+                    if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+                        return p + i;
+                }
+            }
+            p += 16;
+        }
+    } else {
+        const uint8x16_t hi_tbl = vld1q_u8(hi_bits_full);
+        const uint8x16_t msb_80 = vdupq_n_u8(0x80u);
+        while (p + 16 <= end) {
+            uint8x16_t v = vld1q_u8(p);
+            uint8x16_t lo_idx = vandq_u8(v, mask_0f);
+            uint8x16_t row = vbslq_u8(vcltq_u8(v, msb_80), vqtbl1q_u8(lo_ascii, lo_idx),
+                                      vqtbl1q_u8(lo_hi, lo_idx));
+            uint8x16_t bit = vqtbl1q_u8(hi_tbl, vshrq_n_u8(v, 4));
+            if (vmaxvq_u8(vandq_u8(row, bit)) != 0) {
+                for (unsigned i = 0; i < 16u; i++) {
+                    uint8_t ch = p[i];
+                    if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+                        return p + i;
+                }
+            }
+            p += 16;
+        }
+    }
+    while (p < end) {
+        uint8_t ch = *p;
+        if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+            return p;
+        p++;
+    }
+    return NULL;
+}
+#elif defined(LRE_HAVE_WASM_SIMD128)
+static inline void lre_wasm_build_bm_tables(const uint64_t bm[4], v128_t *out_lo, v128_t *out_hi,
+                                            int *out_non_ascii)
+{
+    uint8_t lo[16] = {0};
+    for (unsigned b = 0; b < 128u; b++) {
+        if ((bm[b >> 6] >> (b & 63)) & 1ULL)
+            lo[b & 15u] |= (uint8_t)(1u << (b >> 4));
+    }
+    static const uint8_t hi_bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0};
+    *out_lo = wasm_v128_load(lo);
+    *out_hi = wasm_v128_load(hi_bits);
+    *out_non_ascii = ((bm[2] | bm[3]) != 0);
+}
+
+static inline const uint8_t *lre_wasm_find_bm8(const uint8_t *p, const uint8_t *end, v128_t lo_tbl,
+                                               v128_t hi_tbl, int non_ascii, const uint64_t bm[4])
+{
+    const v128_t mask_0f = wasm_i8x16_splat(0x0f);
+    const v128_t msb_80 = wasm_i8x16_splat((int8_t)0x80u);
+    while (p + 16 <= end) {
+        v128_t v = wasm_v128_load(p);
+        v128_t row = wasm_i8x16_swizzle(lo_tbl, wasm_v128_and(v, mask_0f));
+        v128_t bit = wasm_i8x16_swizzle(hi_tbl, wasm_u8x16_shr(v, 4));
+        v128_t hit = wasm_v128_and(row, bit);
+        if (non_ascii)
+            hit = wasm_v128_or(hit, wasm_u8x16_ge(v, msb_80));
+        if (wasm_v128_any_true(hit)) {
+            for (unsigned i = 0; i < 16u; i++) {
+                uint8_t ch = p[i];
+                if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+                    return p + i;
+            }
+        }
+        p += 16;
+    }
+    while (p < end) {
+        uint8_t ch = *p;
+        if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
+            return p;
+        p++;
+    }
+    return NULL;
+}
+#endif
+
 /* W5A: Fast 8-bit greedy single-atom scanner for long runs (.*, .+, [\s\S]*, large classes).
  * Kept out-of-line so lre_exec_backtrack8 stays compact with minimal register pressure.
  * Returns NULL on interrupt/timeout; never mutates captures or VM stack. */
@@ -3499,11 +3628,37 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
         return cptr;
     }
     if (op == REOP_dot) {
+#ifdef LRE_HAVE_NEON
+        const uint8x16_t v_nl = vdupq_n_u8('\n');
+        const uint8x16_t v_cr = vdupq_n_u8('\r');
+#elif defined(LRE_HAVE_WASM_SIMD128)
+        const v128_t v_nl = wasm_i8x16_splat('\n');
+        const v128_t v_cr = wasm_i8x16_splat('\r');
+#endif
         while (cptr < cbuf_end) {
             const uint8_t *seg_end = cbuf_end;
             const uint8_t *start_p = cptr;
             if ((size_t)(seg_end - cptr) > (size_t)s->interrupt_counter)
                 seg_end = cptr + s->interrupt_counter;
+#ifdef LRE_HAVE_NEON
+            while (cptr + 16 <= seg_end) {
+                uint8x16_t v = vld1q_u8(cptr);
+                uint8x16_t stop = vorrq_u8(vceqq_u8(v, v_nl), vceqq_u8(v, v_cr));
+                if (vmaxvq_u8(stop) != 0)
+                    break;
+                cptr += 16;
+            }
+#elif defined(LRE_HAVE_WASM_SIMD128)
+            while (cptr + 16 <= seg_end) {
+                v128_t v = wasm_v128_load(cptr);
+                v128_t stop = wasm_v128_or(wasm_i8x16_eq(v, v_nl), wasm_i8x16_eq(v, v_cr));
+                if (wasm_v128_any_true(stop))
+                    break;
+                cptr += 16;
+            }
+#elif defined(LRE_HAVE_X86_SIMD)
+            cptr = lre_x86_scan_dot8(cptr, seg_end);
+#endif
             while (cptr < seg_end && *cptr != '\n' && *cptr != '\r')
                 cptr++;
             if (cptr < seg_end) {
@@ -3528,11 +3683,72 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
         uint32_t hi0 = stride == 4 ? get_u16(ranges + 2) : get_u32(ranges + 4);
         uint32_t lo1 = n == 2 ? (stride == 4 ? get_u16(ranges + 4) : get_u32(ranges + 8)) : 256u;
         uint32_t hi1 = n == 2 ? (stride == 4 ? get_u16(ranges + 6) : get_u32(ranges + 12)) : 0u;
+#ifdef LRE_HAVE_NEON
+        bool neon_r1 = (n == 1 && lo0 <= 255u && hi0 <= 255u);
+        bool neon_r2 = (n == 2 && lo0 <= 255u && hi0 <= 255u && lo1 <= 255u && hi1 <= 255u);
+        uint8x16_t vlo0 = vdupq_n_u8((uint8_t)lo0), vhi0 = vdupq_n_u8((uint8_t)hi0);
+        uint8x16_t vlo1 = vdupq_n_u8((uint8_t)lo1), vhi1 = vdupq_n_u8((uint8_t)hi1);
+#elif defined(LRE_HAVE_WASM_SIMD128)
+        bool simd_r1 = (n == 1 && lo0 <= 255u && hi0 <= 255u);
+        bool simd_r2 = (n == 2 && lo0 <= 255u && hi0 <= 255u && lo1 <= 255u && hi1 <= 255u);
+        v128_t vlo0 = wasm_i8x16_splat((int8_t)(uint8_t)lo0);
+        v128_t vhi0 = wasm_i8x16_splat((int8_t)(uint8_t)hi0);
+        v128_t vlo1 = wasm_i8x16_splat((int8_t)(uint8_t)lo1);
+        v128_t vhi1 = wasm_i8x16_splat((int8_t)(uint8_t)hi1);
+#elif defined(LRE_HAVE_X86_SIMD)
+        bool simd_r1 = (n == 1 && lo0 <= 255u && hi0 <= 255u);
+        bool simd_r2 = (n == 2 && lo0 <= 255u && hi0 <= 255u && lo1 <= 255u && hi1 <= 255u);
+#endif
         while (cptr < cbuf_end) {
             const uint8_t *seg_end = cbuf_end;
             const uint8_t *start_p = cptr;
             if ((size_t)(seg_end - cptr) > (size_t)s->interrupt_counter)
                 seg_end = cptr + s->interrupt_counter;
+#ifdef LRE_HAVE_NEON
+            if (neon_r1) {
+                while (cptr + 16 <= seg_end) {
+                    uint8x16_t v = vld1q_u8(cptr);
+                    uint8x16_t ok = vandq_u8(vcgeq_u8(v, vlo0), vcleq_u8(v, vhi0));
+                    if (vminvq_u8(ok) == 0)
+                        break;
+                    cptr += 16;
+                }
+            } else if (neon_r2) {
+                while (cptr + 16 <= seg_end) {
+                    uint8x16_t v = vld1q_u8(cptr);
+                    uint8x16_t ok0 = vandq_u8(vcgeq_u8(v, vlo0), vcleq_u8(v, vhi0));
+                    uint8x16_t ok1 = vandq_u8(vcgeq_u8(v, vlo1), vcleq_u8(v, vhi1));
+                    if (vminvq_u8(vorrq_u8(ok0, ok1)) == 0)
+                        break;
+                    cptr += 16;
+                }
+            }
+#elif defined(LRE_HAVE_WASM_SIMD128)
+            if (simd_r1) {
+                while (cptr + 16 <= seg_end) {
+                    v128_t v = wasm_v128_load(cptr);
+                    v128_t ok = wasm_v128_and(wasm_u8x16_ge(v, vlo0), wasm_u8x16_le(v, vhi0));
+                    if (!wasm_i8x16_all_true(ok))
+                        break;
+                    cptr += 16;
+                }
+            } else if (simd_r2) {
+                while (cptr + 16 <= seg_end) {
+                    v128_t v = wasm_v128_load(cptr);
+                    v128_t ok0 = wasm_v128_and(wasm_u8x16_ge(v, vlo0), wasm_u8x16_le(v, vhi0));
+                    v128_t ok1 = wasm_v128_and(wasm_u8x16_ge(v, vlo1), wasm_u8x16_le(v, vhi1));
+                    if (!wasm_i8x16_all_true(wasm_v128_or(ok0, ok1)))
+                        break;
+                    cptr += 16;
+                }
+            }
+#elif defined(LRE_HAVE_X86_SIMD)
+            if (simd_r1)
+                cptr = lre_x86_scan_range1_8(cptr, seg_end, (uint8_t)lo0, (uint8_t)hi0);
+            else if (simd_r2)
+                cptr = lre_x86_scan_range2_8(cptr, seg_end, (uint8_t)lo0, (uint8_t)hi0,
+                                             (uint8_t)lo1, (uint8_t)hi1);
+#endif
             while (cptr < seg_end) {
                 uint32_t ch = *cptr;
                 if ((ch >= lo0 && ch <= hi0) || (ch >= lo1 && ch <= hi1))
@@ -3553,11 +3769,52 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
     }
     uint64_t bm[4];
     lre_build_byte_bitmap8(atom_pc, bm);
+#ifdef LRE_HAVE_NEON
+    uint64_t inv_bm[4] = {~bm[0], ~bm[1], ~bm[2], ~bm[3]};
+    uint8x16_t inv_lo, inv_hi;
+    int inv_non_ascii = 0;
+    lre_neon_build_bm_tables(inv_bm, &inv_lo, &inv_hi, &inv_non_ascii);
+#elif defined(LRE_HAVE_WASM_SIMD128)
+    uint64_t inv_bm[4] = {~bm[0], ~bm[1], ~bm[2], ~bm[3]};
+    v128_t inv_lo, inv_hi;
+    int inv_non_ascii = 0;
+    lre_wasm_build_bm_tables(inv_bm, &inv_lo, &inv_hi, &inv_non_ascii);
+#elif defined(LRE_HAVE_X86_SIMD)
+    uint64_t inv_bm[4] = {~bm[0], ~bm[1], ~bm[2], ~bm[3]};
+    uint8_t inv_lo[16], inv_hi[16];
+    int inv_non_ascii = 0;
+    lre_x86_build_bm_tables(inv_bm, inv_lo, inv_hi, &inv_non_ascii);
+#endif
     while (cptr < cbuf_end) {
         const uint8_t *seg_end = cbuf_end;
         const uint8_t *start_p = cptr;
         if ((size_t)(seg_end - cptr) > (size_t)s->interrupt_counter)
             seg_end = cptr + s->interrupt_counter;
+#ifdef LRE_HAVE_NEON
+        const uint8_t *stop =
+            lre_neon_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
+        if (stop) {
+            s->interrupt_counter -= (int)(stop - start_p);
+            return stop;
+        }
+        cptr = seg_end;
+#elif defined(LRE_HAVE_WASM_SIMD128)
+        const uint8_t *stop =
+            lre_wasm_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
+        if (stop) {
+            s->interrupt_counter -= (int)(stop - start_p);
+            return stop;
+        }
+        cptr = seg_end;
+#elif defined(LRE_HAVE_X86_SIMD)
+        const uint8_t *stop =
+            lre_x86_find_bm8(cptr, seg_end, inv_lo, inv_hi, inv_non_ascii, inv_bm);
+        if (stop) {
+            s->interrupt_counter -= (int)(stop - start_p);
+            return stop;
+        }
+        cptr = seg_end;
+#else
         while (cptr < seg_end) {
             uint8_t ch = *cptr;
             if ((bm[ch >> 6] >> (ch & 63)) & 1ULL)
@@ -3567,6 +3824,7 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
                 return cptr;
             }
         }
+#endif
         s->interrupt_counter -= (int)(cptr - start_p);
         if (s->interrupt_counter <= 0) {
             s->interrupt_counter = INTERRUPT_COUNTER_INIT;
@@ -3594,6 +3852,201 @@ static no_inline const uint8_t *lre_scan_atom_run8(REExecContext *s, const uint8
 #define FRAME_RE_EXEC_NAME lre_exec_backtrack
 #include "regexp-vm.inc"
 #undef FRAME_RE_EXEC_NAME
+
+#ifdef QJS_BASELINE_JIT
+#include "src/common/jit/tjit_arena.h"
+#endif
+#if defined(QJS_RJIT_ARCH_OK)
+#include "src/common/jit/rjit.inc"
+#elif defined(QJS_TJIT_ARCH_OK)
+void lre_rjit_invalidate_ex(const uint8_t *bc_buf, int cross_thread)
+{
+    (void)bc_buf;
+    (void)cross_thread;
+}
+void lre_rjit_invalidate(const uint8_t *bc_buf)
+{
+    (void)bc_buf;
+}
+int lre_rjit_sticky_reject8(const uint8_t *bc_buf, const uint8_t *cbuf, int cindex, int clen)
+{
+    (void)bc_buf;
+    (void)cbuf;
+    (void)cindex;
+    (void)clen;
+    return 0;
+}
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_compiled_count(int cbuf_type)
+{
+    (void)cbuf_type;
+    return 0;
+}
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zero_bt_count(int cbuf_type)
+{
+    (void)cbuf_type;
+    return 0;
+}
+#endif
+typedef struct LREZeroBtSession {
+    const void *entry_obj;
+    const uint8_t *bc_buf;
+    const uint8_t *cbuf;
+    int clen;
+    int shift;
+    uint8_t cap_count;
+    uint8_t zbt_flags;
+    uint8_t is_unicode;
+    uint8_t cbuf_type;
+} LREZeroBtSession;
+int lre_rjit_open_zero_bt_session(LREZeroBtSession *sess, const uint8_t *bc_buf,
+                                  const uint8_t *cbuf, int clen, int shift)
+{
+    (void)sess;
+    (void)bc_buf;
+    (void)cbuf;
+    (void)clen;
+    (void)shift;
+    return 0;
+}
+void lre_rjit_extract_sess_sticky_bm(const LREZeroBtSession *sess, uint8_t *out_mode,
+                                     uint64_t out_bm[4])
+{
+    (void)sess;
+    *out_mode = 0u;
+    (void)out_bm;
+}
+int lre_rjit_bind_bt_session(const uint8_t *bc_buf, int shift, const void **out_entry,
+                             uint8_t *out_sticky_mode, uint64_t out_start_bm[4],
+                             uint8_t *out_zbt_flags)
+{
+    (void)bc_buf;
+    (void)shift;
+    *out_entry = NULL;
+    *out_sticky_mode = 0u;
+    (void)out_start_bm;
+    *out_zbt_flags = 0u;
+    return 0;
+}
+int lre_rjit_exec_bt_cached(const void *entry_obj, uint8_t **capture, const uint8_t *cbuf,
+                            int cindex, int clen, int shift, void *opaque)
+{
+    (void)entry_obj;
+    (void)capture;
+    (void)cbuf;
+    (void)cindex;
+    (void)clen;
+    (void)shift;
+    (void)opaque;
+    return 0;
+}
+int lre_rjit_step_zero_bt_session(const LREZeroBtSession *sess, uint8_t **capture, int cindex,
+                                  void *opaque)
+{
+    (void)sess;
+    (void)capture;
+    (void)cindex;
+    (void)opaque;
+    return 0;
+}
+uint64_t lre_rjit_bc_free_gen(void)
+{
+    return 0ULL;
+}
+uint64_t lre_rjit_tls_id(void)
+{
+    return 0ULL;
+}
+uint64_t lre_rjit_bc_addr_gen(const uint8_t *bc_buf)
+{
+    (void)bc_buf;
+    return 0ULL;
+}
+int lre_rjit_entry_still_valid(const void *entry_obj, const uint8_t *bc_buf)
+{
+    (void)entry_obj;
+    (void)bc_buf;
+    return 0;
+}
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_exec_shape_count(int kind)
+{
+    (void)kind;
+    return 0;
+}
+#endif
+void lre_rjit_note_zbt_exec_shape_hit(int shift, uint32_t caps_filled, int kind_mask)
+{
+    (void)shift;
+    (void)caps_filled;
+    (void)kind_mask;
+}
+int lre_rjit_exec_zero_bt_once(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
+                               uint8_t **capture, int cindex, void *opaque)
+{
+    (void)sess;
+    (void)cbuf;
+    (void)clen;
+    (void)capture;
+    (void)cindex;
+    (void)opaque;
+    return 0;
+}
+#ifdef QJS_TEST_CTOR_CACHE_PROBES
+__attribute__((visibility("default"))) uint32_t lre_rjit_debug_zbt_test_search_count(int kind)
+{
+    (void)kind;
+    return 0;
+}
+#endif
+void lre_rjit_note_zbt_test_search_hit(int shift, int kind)
+{
+    (void)shift;
+    (void)kind;
+}
+int lre_rjit_exec_zero_bt_scalar(const LREZeroBtSession *sess, const uint8_t *cbuf, int clen,
+                                 int cindex, int *out_start, int *out_end, void *opaque)
+{
+    (void)sess;
+    (void)cbuf;
+    (void)clen;
+    (void)cindex;
+    (void)out_start;
+    (void)out_end;
+    (void)opaque;
+    return 0;
+}
+typedef struct LREGeneralRjitSession {
+    const void *a;
+    const uint8_t *bc;
+    void *b;
+    const uint8_t *c;
+    int d;
+    uint8_t e, f, g, h;
+} LREGeneralRjitSession;
+int lre_rjit_open_general_session(LREGeneralRjitSession *gs, const uint8_t *b, const uint8_t *c,
+                                  int l, int s, void *o)
+{
+    (void)gs;
+    (void)b;
+    (void)c;
+    (void)l;
+    (void)s;
+    (void)o;
+    return 0;
+}
+int lre_rjit_step_general_session(LREGeneralRjitSession *gs, uint8_t **cap, int i)
+{
+    (void)gs;
+    (void)cap;
+    (void)i;
+    return 0;
+}
+void lre_rjit_close_general_session(LREGeneralRjitSession *gs)
+{
+    (void)gs;
+}
+#endif
 
 /* Return 1 if match, 0 if not match or < 0 if error (see LRE_RET_x). cindex is the
    starting position of the match and must be such as 0 <= cindex <=
@@ -3671,9 +4124,37 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
     /* A first-set miss never enters the backtracking VM or its capture undo
        log. Retain one VM call site for the compiler's normal single-use
        inlining, including expressions which decline the optimization. */
+#if defined(QJS_RJIT_ARCH_OK)
+    RJitEntryFn rjit_fn = NULL;
+    if (s->cbuf_type == 0) {
+        if (prefix != 0) {
+            const uint8_t *body_entry =
+                (filter != NULL || lookahead != NULL) ? entry : (entry + prefix);
+            rjit_fn = rjit_lookup8(s, bc_buf, body_entry, 1, filter, lookahead);
+            if (rjit_fn) {
+                ret = rjit_invoke_entry(rjit_fn, s, capture, cptr, body_entry, lookahead);
+                if (s->stack_buf != s->static_stack_buf)
+                    lre_realloc(s->opaque, s->stack_buf, 0);
+                return ret;
+            }
+        } else {
+            rjit_fn = rjit_lookup8(s, bc_buf, entry, 0, NULL, NULL);
+        }
+    }
+#endif
 #ifdef FRAME_RE_WIDTH8_ENABLED
     int filter_byte = -1;
     uint64_t filter_bm[4];
+#ifdef LRE_HAVE_NEON
+    uint8x16_t filter_lo_tbl = vdupq_n_u8(0), filter_hi_tbl = vdupq_n_u8(0);
+    int filter_non_ascii = 0;
+#elif defined(LRE_HAVE_WASM_SIMD128)
+    v128_t filter_lo_tbl = wasm_i8x16_splat(0), filter_hi_tbl = wasm_i8x16_splat(0);
+    int filter_non_ascii = 0;
+#elif defined(LRE_HAVE_X86_SIMD)
+    uint8_t filter_lo_arr[16] = {0}, filter_hi_arr[16] = {0};
+    int filter_non_ascii = 0;
+#endif
     bool use_filter_scan8 = false;
     bool filter_bm_ready = false;
     unsigned filter_misses = 0;
@@ -3731,6 +4212,37 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
                     const uint8_t *start_p = cptr;
                     if ((size_t)(seg_end - cptr) > (size_t)s->interrupt_counter)
                         seg_end = cptr + s->interrupt_counter;
+#ifdef LRE_HAVE_NEON
+                    const uint8_t *hit = lre_neon_find_bm8(
+                        cptr, seg_end, filter_lo_tbl, filter_hi_tbl, filter_non_ascii, filter_bm);
+                    if (hit) {
+                        s->interrupt_counter -= (int)(hit - start_p);
+                        cptr = hit;
+                        possible = true;
+                        goto filter8_ready;
+                    }
+                    cptr = seg_end;
+#elif defined(LRE_HAVE_WASM_SIMD128)
+                    const uint8_t *hit = lre_wasm_find_bm8(
+                        cptr, seg_end, filter_lo_tbl, filter_hi_tbl, filter_non_ascii, filter_bm);
+                    if (hit) {
+                        s->interrupt_counter -= (int)(hit - start_p);
+                        cptr = hit;
+                        possible = true;
+                        goto filter8_ready;
+                    }
+                    cptr = seg_end;
+#elif defined(LRE_HAVE_X86_SIMD)
+                    const uint8_t *hit = lre_x86_find_bm8(
+                        cptr, seg_end, filter_lo_arr, filter_hi_arr, filter_non_ascii, filter_bm);
+                    if (hit) {
+                        s->interrupt_counter -= (int)(hit - start_p);
+                        cptr = hit;
+                        possible = true;
+                        goto filter8_ready;
+                    }
+                    cptr = seg_end;
+#else
                     while (cptr < seg_end) {
                         uint8_t ch = *cptr;
                         if ((filter_bm[ch >> 6] >> (ch & 63)) & 1ULL) {
@@ -3740,6 +4252,7 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
                         }
                         cptr++;
                     }
+#endif
                     s->interrupt_counter -= (int)(cptr - start_p);
                     if (s->interrupt_counter <= 0) {
                         s->interrupt_counter = INTERRUPT_COUNTER_INIT;
@@ -3758,8 +4271,18 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
             possible = re_start_filter_contains(filter, c);
 #ifdef FRAME_RE_WIDTH8_ENABLED
             if (!possible && s->cbuf_type == 0 && prefix != 0 && !lookahead && !filter_bm_ready) {
-                if (++filter_misses >= 16 && (size_t)(s->cbuf_end - cptr) >= 64) {
+                if (++filter_misses >= 4 && (size_t)(s->cbuf_end - cptr) >= 16) {
                     lre_build_byte_bitmap8(filter, filter_bm);
+#ifdef LRE_HAVE_NEON
+                    lre_neon_build_bm_tables(filter_bm, &filter_lo_tbl, &filter_hi_tbl,
+                                             &filter_non_ascii);
+#elif defined(LRE_HAVE_WASM_SIMD128)
+                    lre_wasm_build_bm_tables(filter_bm, &filter_lo_tbl, &filter_hi_tbl,
+                                             &filter_non_ascii);
+#elif defined(LRE_HAVE_X86_SIMD)
+                    lre_x86_build_bm_tables(filter_bm, filter_lo_arr, filter_hi_arr,
+                                            &filter_non_ascii);
+#endif
                     filter_bm_ready = true;
                     use_filter_scan8 = true;
                 }
@@ -3767,9 +4290,20 @@ static int lre_exec_registers(uint8_t **capture, const uint8_t *bc_buf, const ui
 #endif
         }
 #ifdef FRAME_RE_WIDTH8_ENABLED
-        ret = possible ? (s->cbuf_type == 0 ? lre_exec_backtrack8(s, capture, entry, cptr)
-                                            : lre_exec_backtrack(s, capture, entry, cptr))
-                       : 0;
+        if (possible) {
+            if (s->cbuf_type == 0) {
+#if defined(QJS_RJIT_ARCH_OK)
+                ret = rjit_fn ? rjit_invoke_entry(rjit_fn, s, capture, cptr, entry, NULL)
+                              : lre_exec_backtrack8(s, capture, entry, cptr);
+#else
+                ret = lre_exec_backtrack8(s, capture, entry, cptr);
+#endif
+            } else {
+                ret = lre_exec_backtrack(s, capture, entry, cptr);
+            }
+        } else {
+            ret = 0;
+        }
 #else
         ret = possible ? lre_exec_backtrack(s, capture, entry, cptr) : 0;
 #endif
@@ -3995,6 +4529,15 @@ int lre_exec(uint8_t **capture, const uint8_t *bc_buf, const uint8_t *cbuf, int 
         return re_exec_literal_hint(capture, bc_buf, cbuf, cindex, clen, cbuf_type, opaque);
     if (cbuf_type == 0 && re_exec_trailing_ascii_reject(bc_buf, size, cbuf, cindex, clen))
         return 0;
+#endif
+#if defined(QJS_RJIT_ARCH_OK)
+    if (likely(cbuf_type == 0)) {
+        int rjit_top_ok = 0;
+        int rjit_ret =
+            rjit_try_exec_top8(capture, bc_buf, cbuf, cindex, clen, opaque, &rjit_top_ok);
+        if (likely(rjit_top_ok))
+            return rjit_ret;
+    }
 #endif
     return lre_exec_registers(capture, bc_buf, cbuf, cindex, clen, cbuf_type, opaque);
 }

@@ -3,9 +3,9 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo v0.18.0-turbo.4
+# QuickJS-Turbo (`main` · `v0.18.0-turbo.5` upcoming; latest release `v0.18.0-turbo.4`)
 
-QuickJS-Turbo runs QuickJS-NG `0.18.0` (`d7215b0ad3`) bytecode. Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`), Windows (`x64`) and macOS (`x86-64`, `ARM64`) have assembly backends. WebAssembly uses `WASM32_TURBO`. Other configurations use the `PORTABLE` C interpreter. The default build uses no JIT or writable executable memory (`0 RWX`).
+QuickJS-Turbo runs QuickJS-NG `0.18.0` (`d7215b0ad3`) bytecode. On `main` (`v0.18.0-turbo.5` upcoming), Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`, `x86_64`), Windows (`x64`) and macOS (`x86-64`, `ARM64`) have native assembly TVM backends with default-on strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`). WebAssembly uses `WASM32_TURBO` (and Wasm32 `PORTABLE`) with default-on adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`). Other configurations use the `PORTABLE` C interpreter. (The published `v0.18.0-turbo.4` Release SDKs below are Tier-0 interpreter builds.)
 
 [Release SDKs (`v0.18.0-turbo.4`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.4.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 

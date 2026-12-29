@@ -2484,6 +2484,8 @@ static void cdp_server_cleanup_partial(QJSCdpServer *srv)
     free(srv);
 }
 
+static void cdp_server_interrupt_cb(JSContext *ctx, void *opaque);
+
 static void cdp_server_stop_internal(QJSCdpSession *session)
 {
     QJSCdpServer *srv;
@@ -2512,7 +2514,7 @@ static void cdp_server_stop_internal(QJSCdpSession *session)
         srv->thread_started = 0;
     }
 
-    (void)QJS_DebugSetInterruptCallback(session->rt, NULL, NULL);
+    (void)QJS_DebugClearInterruptCallbackIfOwner(session->rt, cdp_server_interrupt_cb, srv);
     QJS_CdpSetEmbedderHooks(session, NULL, NULL);
     session->server = NULL;
     QJS_CdpDestroy(session);
@@ -2732,7 +2734,7 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
 #if defined(_WIN32)
     srv->io_thread = CreateThread(NULL, 0, cdp_io_thread_main, srv, 0, NULL);
     if (!srv->io_thread) {
-        (void)QJS_DebugSetInterruptCallback(srv->rt, NULL, NULL);
+        (void)QJS_DebugClearInterruptCallbackIfOwner(srv->rt, cdp_server_interrupt_cb, srv);
         (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);
@@ -2741,7 +2743,7 @@ QJS_CDP_EXTERN QJSCdpSession *QJS_CdpStartServer(JSContext *ctx, const QJSCdpSer
     }
 #else
     if (pthread_create(&srv->io_thread, NULL, cdp_io_thread_main, srv) != 0) {
-        (void)QJS_DebugSetInterruptCallback(srv->rt, NULL, NULL);
+        (void)QJS_DebugClearInterruptCallbackIfOwner(srv->rt, cdp_server_interrupt_cb, srv);
         (void)QJS_DebugSetRuntimeCleanup(srv->rt, NULL, NULL, NULL);
         sess->server = NULL;
         QJS_CdpDestroy(sess);

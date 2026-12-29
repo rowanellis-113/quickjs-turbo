@@ -2,10 +2,89 @@
 # at build time from Apple Clang / Clang; Windows compiler clones and COFF
 # profiles are never admitted here. Host LTO/IPO is isolated locally via -fno-lto.
 set(frame_unavailable "")
-set(_qjs_macos_all_flags
-    "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_DEBUG} ${CMAKE_C_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELWITHDEBINFO} ${CMAKE_C_FLAGS_MINSIZEREL} ${CMAKE_EXE_LINKER_FLAGS}"
-)
-if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|visionOS)$" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+get_property(_qjs_macos_x86_is_multi_early GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_qjs_macos_x86_is_multi_early)
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(_qjs_macos_x86_active_cfgs ${CMAKE_CONFIGURATION_TYPES})
+    else()
+        set(_qjs_macos_x86_active_cfgs "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
+    endif()
+elseif(CMAKE_BUILD_TYPE)
+    set(_qjs_macos_x86_active_cfgs "${CMAKE_BUILD_TYPE}")
+else()
+    set(_qjs_macos_x86_active_cfgs "")
+endif()
+set(_qjs_macos_flag_tokens "")
+separate_arguments(_qjs_macos_base_c_toks UNIX_COMMAND "${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
+list(APPEND _qjs_macos_flag_tokens ${_qjs_macos_base_c_toks})
+foreach(_qjs_mc IN LISTS _qjs_macos_x86_active_cfgs)
+    string(TOUPPER "${_qjs_mc}" _qjs_muc)
+    if(_qjs_muc)
+        separate_arguments(_qjs_macos_cfg_toks UNIX_COMMAND
+                           "${CMAKE_C_FLAGS_${_qjs_muc}} ${CMAKE_EXE_LINKER_FLAGS_${_qjs_muc}}")
+        list(APPEND _qjs_macos_flag_tokens ${_qjs_macos_cfg_toks})
+    endif()
+endforeach()
+get_directory_property(_qjs_macos_dir_opts COMPILE_OPTIONS)
+foreach(_qjs_dopt IN LISTS _qjs_macos_dir_opts)
+    if(_qjs_dopt MATCHES "\\$<")
+        continue()
+    elseif(_qjs_dopt MATCHES "^SHELL:(.*)$")
+        separate_arguments(_qjs_shell_toks UNIX_COMMAND "${CMAKE_MATCH_1}")
+        list(APPEND _qjs_macos_flag_tokens ${_qjs_shell_toks})
+    else()
+        list(APPEND _qjs_macos_flag_tokens "${_qjs_dopt}")
+    endif()
+endforeach()
+function(_qjs_macos_x86_scan_flags out_bad_abi out_bad_fp tokens_var)
+    set(_bad_abi "")
+    set(_bad_fp "")
+    foreach(_qjs_tok IN LISTS ${tokens_var})
+        if(_qjs_tok MATCHES "^SHELL:(.*)$")
+            separate_arguments(_qjs_shell_sub UNIX_COMMAND "${CMAKE_MATCH_1}")
+            _qjs_macos_x86_scan_flags(_sub_abi _sub_fp _qjs_shell_sub)
+            if(_sub_abi)
+                set(_bad_abi "${_sub_abi}")
+                break()
+            elseif(_sub_fp)
+                set(_bad_fp "${_sub_fp}")
+                break()
+            endif()
+            continue()
+        endif()
+        if(_qjs_tok MATCHES "^(-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums)")
+            set(_bad_abi "${_qjs_tok}")
+            break()
+        elseif(_qjs_tok MATCHES "^-fsanitize")
+            if(NOT QJS_SANITIZE_NATIVE_VM
+               OR NOT
+                  _qjs_tok
+                  MATCHES
+                  "^(-fsanitize=(address|undefined|address,undefined|undefined,address)|-fsanitize-trap=undefined)$"
+            )
+                set(_bad_abi "${_qjs_tok}")
+                break()
+            endif()
+        elseif(
+            _qjs_tok
+            MATCHES
+            "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-ffp-model=fast.*|-ffp-model=aggressive.*|-fapprox-func|-fno-honor-nans|-fno-honor-infinities|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
+        )
+            set(_bad_fp "${_qjs_tok}")
+            break()
+        endif()
+    endforeach()
+    set(${out_bad_abi}
+        "${_bad_abi}"
+        PARENT_SCOPE)
+    set(${out_bad_fp}
+        "${_bad_fp}"
+        PARENT_SCOPE)
+endfunction()
+
+_qjs_macos_x86_scan_flags(_qjs_macos_bad_abi_flag _qjs_macos_bad_fp_flag _qjs_macos_flag_tokens)
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS|tvOS|watchOS|visionOS)$" OR NOT CMAKE_SIZEOF_VOID_P
+                                                                           EQUAL 8)
     set(frame_unavailable "macOS x86-64 native backend requires an Apple LP64 x86-64 target")
 elseif(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
     set(frame_unavailable "macOS x86-64 native backend requires AppleClang or Clang")
@@ -25,9 +104,12 @@ elseif(QJS_INTERP_FRAME_DIAGNOSTICS)
     set(frame_unavailable "macOS native diagnostic record profile is not implemented yet")
 elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable "macOS native backend requires the source-bound core overlay")
-elseif(_qjs_macos_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|-fsanitize")
+elseif(_qjs_macos_bad_abi_flag)
     set(frame_unavailable
         "macOS native backend does not admit ABI-altering or sanitizer/fuzz flags")
+elseif(_qjs_macos_bad_fp_flag)
+    set(frame_unavailable
+        "MACOS_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics")
 endif()
 foreach(required REGISTER_ABI INTERNAL_ENTRY)
     if(DEFINED QJS_INTERP_FRAME_${required} AND NOT QJS_INTERP_FRAME_${required})
@@ -87,7 +169,8 @@ if(NOT frame_unavailable)
             "qjs-macos-x86-abi"
             0
             "${_qjs_macos_x86_configs}"
-            "${_qjs_macos_x86_is_multi}")
+            "${_qjs_macos_x86_is_multi}"
+            _qjs_x86_eval_options)
         if(_qjs_x86_opaque_dep)
             if(NOT frame_requested STREQUAL "MACOS_X86_64")
                 set(frame_unavailable
@@ -99,17 +182,62 @@ if(NOT frame_unavailable)
                 "MACOS_X86_64 requires NDEBUG (24-byte JSString layout); configuration '${_qjs_x86_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
             )
         endif()
+        if(NOT frame_unavailable AND _qjs_x86_eval_options)
+            _qjs_macos_x86_scan_flags(_qjs_eval_bad_abi _qjs_eval_bad_fp _qjs_x86_eval_options)
+            if(_qjs_eval_bad_abi)
+                set(frame_unavailable
+                    "macOS native backend does not admit ABI-altering or sanitizer/fuzz flags")
+            elseif(_qjs_eval_bad_fp)
+                set(frame_unavailable
+                    "MACOS_X86_64 requires IEEE double arithmetic, signed zero and NaN semantics")
+            endif()
+        endif()
     endif()
     if(NOT frame_unavailable AND QJS_USE_PREGEN_ASM)
         if(NOT EXISTS "${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json")
             set(frame_unavailable
                 "QJS_USE_PREGEN_ASM=ON requires ${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json"
             )
+        elseif(DEFINED _qjs_apple_expected_pregen_jit)
+            file(READ "${QJS_PREGEN_DIR}/macos_x86_64/PREGEN-MANIFEST.json" _qjs_x86_pg_manifest)
+            string(
+                JSON
+                _qjs_x86_pg_jit
+                ERROR_VARIABLE
+                _qjs_x86_pg_jit_err
+                GET
+                "${_qjs_x86_pg_manifest}"
+                baseline_jit)
+            if(_qjs_x86_pg_jit_err)
+                set(_qjs_x86_pg_jit "OFF")
+                set(_qjs_x86_pg_bp
+                    "${QJS_PREGEN_DIR}/macos_x86_64/generated/backports/BACKPORTS.json")
+                if(EXISTS "${_qjs_x86_pg_bp}")
+                    file(READ "${_qjs_x86_pg_bp}" _qjs_x86_pg_bp_txt)
+                    string(
+                        JSON
+                        _qjs_x86_bp_jit
+                        ERROR_VARIABLE
+                        _qjs_x86_bp_jit_err
+                        GET
+                        "${_qjs_x86_pg_bp_txt}"
+                        baseline_jit)
+                    if(NOT _qjs_x86_bp_jit_err AND _qjs_x86_bp_jit)
+                        set(_qjs_x86_pg_jit "ON")
+                    endif()
+                endif()
+            endif()
+            unset(_qjs_x86_pg_manifest)
+            if(NOT _qjs_x86_pg_jit STREQUAL "${_qjs_apple_expected_pregen_jit}")
+                set(frame_unavailable
+                    "MACOS_X86_64 pregen bundle has baseline_jit=${_qjs_x86_pg_jit}, while target requires QJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} (re-export pregen with -DQJS_BASELINE_JIT=${_qjs_apple_expected_pregen_jit} for iOS/tvOS/watchOS/visionOS/Mac Catalyst or zero-JIT builds)"
+                )
+            endif()
         endif()
     elseif(NOT frame_unavailable)
-        find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+        find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
         if(NOT Python3_Interpreter_FOUND)
-            set(frame_unavailable "macOS native generation requires Python 3.10 or newer")
+            set(frame_unavailable "macOS native generation requires Python 3.9 or newer")
         endif()
         find_program(QJS_MACOS_OTOOL NAMES otool)
         find_program(QJS_MACOS_DWARFDUMP NAMES dwarfdump)

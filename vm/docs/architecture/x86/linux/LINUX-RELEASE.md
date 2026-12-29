@@ -19,8 +19,8 @@ The native SDK, Linux ASan+UBSan, and Linux x86-64 Test262 jobs passed. The buil
 
 #### Build & Toolchain Scope
 
-- Qualified toolchain: GCC 13.3 (`glibc` & `musl` target triple support), GNU binutils 2.42 (`readelf`, `objdump`, `as`), CMake 3.20+, Ninja, Python 3.10+.
-- Backend selection: `QJS_FRAME_BACKEND=LINUX_X86_64` or `AUTO`; automatically falls back to `PORTABLE` on shared libraries, Sanitizers (`ASan`/`UBSan`), or `FORCE_GC_AT_MALLOC`.
+- Qualified toolchain: GCC 13.3 (`glibc` & `musl` target triple support), GNU binutils 2.42 (`readelf`, `objdump`, `as`), CMake 3.20+, Ninja, Python 3.9+ (`3.10+` for native ELF codegen).
+- Backend selection: `QJS_FRAME_BACKEND=LINUX_X86_64` or `AUTO` (with default-ON `QJS_BASELINE_JIT=AUTO` three-tier `TJIT+RJIT`; pass `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT); automatically falls back to `PORTABLE` on shared libraries, Debug builds without `-DNDEBUG`, unqualified Sanitizers (`ASan`/`UBSan`), or `FORCE_GC_AT_MALLOC`.
 - Build & install wrapper:
 
 ```sh
@@ -41,5 +41,5 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 ## Related Documents
 
 - Historical `turbo.4` performance scores and hotspot tables: [LINUX-FINAL-REVIEW.md](LINUX-FINAL-REVIEW.md)
-- ABI contracts & proposed Baseline JIT design: [ABI-AND-BASELINE-JIT.md](../../common/ABI-AND-BASELINE-JIT.md)
+- ABI contracts & strict-W^X Baseline JIT architecture: [ABI-AND-BASELINE-JIT.md](../../common/ABI-AND-BASELINE-JIT.md)
 - Per-worker bring-up notes: `workers/LINUX-*.md`

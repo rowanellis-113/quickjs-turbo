@@ -2,7 +2,7 @@
 # Android NDK arm64-v8a (ANDROID_ARM64 native ASM VM) SDK builder. MIT.
 #
 # Usage:
-#   bash vm/tools/arm64/build/product-android-arm64.sh [build_root] [out_dir] [--api 24] [--debugger] [--portable]
+#   bash vm/tools/arm64/build/product-android-arm64.sh [build_root] [out_dir] [--api 24] [--debugger] [--baseline-jit|--no-baseline-jit] [--portable]
 #
 # For multi-ABI Android NDK SDK builds and full ELF/JNI/QEMU verification, run:
 #   python3 -B vm/ci/build_android_ndk.py --build build/android --out out/sdk-android
@@ -14,6 +14,7 @@ build_root="$task_repo/build/android-arm64"
 out_dir="$task_repo/out/sdk-android-arm64"
 api="${ANDROID_API:-24}"
 debugger="OFF"
+baseline_jit="AUTO"
 backend="ANDROID_ARM64"
 
 pos=0
@@ -25,6 +26,14 @@ while [ "$#" -gt 0 ]; do
             ;;
         --debugger)
             debugger="ON"
+            shift
+            ;;
+        --baseline-jit)
+            baseline_jit="ON"
+            shift
+            ;;
+        --no-baseline-jit)
+            baseline_jit="OFF"
             shift
             ;;
         --portable)
@@ -52,6 +61,9 @@ if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
     exit 2
 fi
 
+if [ "$baseline_jit" = "ON" ] && [ "$backend" != "ANDROID_ARM64" ]; then
+    printf 'warning: --baseline-jit requested without ANDROID_ARM64 native TVM; JIT will be disabled\n' >&2
+fi
 jobs="${QJS_BUILD_JOBS:-4}"
 cmake -S "$task_root" -B "$build_root" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
@@ -61,6 +73,7 @@ cmake -S "$task_root" -B "$build_root" -G Ninja \
     -DQJS_FRAME_BACKEND="$backend" \
     -DQJS_PROPERTY_IC=ON \
     -DQJS_DEBUGGER="$debugger" \
+    -DQJS_BASELINE_JIT="$baseline_jit" \
     -DQJS_BUILD_CLI=OFF \
     -DQJS_ENABLE_INSTALL=ON \
     -DCMAKE_INSTALL_PREFIX="$out_dir"
@@ -74,5 +87,5 @@ if [ "$backend" = "ANDROID_ARM64" ]; then
         --build "$build_root" \
         --output "$out_dir/share/quickjs-turbo/pregen"
 fi
-printf 'Android arm64-v8a (%s, API %s, debugger=%s) SDK installed: %s\n' \
-    "$backend" "$api" "$debugger" "$out_dir"
+printf 'Android arm64-v8a (%s, API %s, debugger=%s, baseline_jit=%s) SDK installed: %s\n' \
+    "$backend" "$api" "$debugger" "$baseline_jit" "$out_dir"

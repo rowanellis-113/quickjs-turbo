@@ -1,7 +1,8 @@
 /* WASI wrapper for pinned upstream run-test262.c (zero modifications to upstream files).
  * Upstream cutils.h sets JS_HAVE_THREADS=0 under __wasi__, omitting js_thread_t/js_mutex_t/
  * js_cond_t and USE_WORKER SAB allocator hooks. Provide single-threaded stubs for wasi-sdk-p1
- * (-t 1) (or forward to WASI pthreads if _REENTRANT is enabled) plus WASI SAB allocator hooks. MIT. */
+ * (-t 1) (or forward to WASI pthreads if _REENTRANT is enabled) plus WASI SAB allocator hooks,
+ * extra exclude list support, and optional WASM-JIT Layer-1/Layer-2 telemetry. MIT. */
 #if defined(__wasi__)
 /* Pre-include standard & QuickJS headers BEFORE setting __TINYC__ so only run-test262.c's
  * CC_IS_TCC check (line 54) sees __TINYC__=1, cleanly skipping Atomics=!tcc & Atomics.pause=!tcc
@@ -12,6 +13,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,19 @@
 #include "quickjs-c-atomics.h"
 #include "quickjs-libc.h"
 #include "quickjs.h"
+#include "src/wasm/wasi-jit-bridge.h"
+
+/* Clamp QuickJS C-stack limit below Wasmtime/V8's 512 KB host Wasm call stack
+ * so deep recursion tests throw clean JS RangeError instead of trapping Wasm. */
+static inline JSRuntime *qjs_wasi_t262_new_runtime(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    if (rt)
+        JS_SetMaxStackSize(rt, 192u * 1024u);
+    return rt;
+}
+#define JS_NewRuntime() qjs_wasi_t262_new_runtime()
+
 #if defined(_REENTRANT)
 #include <pthread.h>
 
@@ -129,9 +144,18 @@ static inline int js_thread_join(js_thread_t thrd)
     return pthread_join(thrd, NULL) == 0 ? 0 : -1;
 }
 #else
+#ifdef sysconf
+#undef sysconf
+#endif
+#define sysconf(name_) (1L)
+
 typedef int js_mutex_t;
 typedef int js_cond_t;
 typedef int js_thread_t;
+
+enum {
+    JS_THREAD_CREATE_DETACHED = 1,
+};
 
 static inline void js_mutex_init(js_mutex_t *m)
 {
@@ -194,9 +218,11 @@ static inline int js_thread_create(js_thread_t *thrd, void (*start)(void *), voi
         *thrd = 0;
     /* In single-threaded WASI (-t 1), run_test_dir_list passes small integer worker index
      * (uintptr_t)i (< 32); execute it synchronously while skipping async agent pointers. */
-    if (start && (uintptr_t)arg < 32u)
+    if (start && (uintptr_t)arg < 32u) {
         start(arg);
-    return 0;
+        return 0;
+    }
+    return -1;
 }
 
 static inline int js_thread_join(js_thread_t thrd)
@@ -269,4 +295,42 @@ static inline void wasi_std_init_handlers(JSRuntime *rt)
 #endif
 #endif
 
+#define main qjs_upstream_test262_main
 #include "run-test262.c"
+#undef main
+
+int main(int argc, char **argv)
+{
+    const char *extra_excl = getenv("QJS_WASI_EXTRA_EXCLUDE");
+    if (extra_excl && *extra_excl) {
+        FILE *f = fopen(extra_excl, "r");
+        if (!f) {
+            perror_exit(1, extra_excl);
+        }
+        char buf[1024];
+        while (fgets(buf, sizeof(buf), f) != NULL) {
+            char *p = str_strip(buf);
+            if (*p == '#' || *p == ';' || *p == '[' || *p == '\0')
+                continue;
+            namelist_add(&exclude_list, NULL, p);
+        }
+        fclose(f);
+    }
+
+    int rc = qjs_upstream_test262_main(argc, argv);
+
+#if defined(__wasm32__) && defined(QJS_WASM_JIT) && QJS_WASM_JIT
+    if (getenv("QJS_WASI_PRINT_JIT_STATS")) {
+        uint32_t st[QJS_WJIT_STAT_COUNT] = {0};
+        QJS_WasmJitGetStats(st);
+        fprintf(stderr,
+                "WJIT_STATS: layer=%u l1_comp=%u l2_comp=%u declined=%u "
+                "l1_ent=%u l2_ent=%u osr=%u deopts=%u\n",
+                st[QJS_WJIT_STAT_ACTIVE_LAYER], st[QJS_WJIT_STAT_L1_COMPILED],
+                st[QJS_WJIT_STAT_L2_COMPILED], st[QJS_WJIT_STAT_DECLINED],
+                st[QJS_WJIT_STAT_L1_ENTRIES], st[QJS_WJIT_STAT_L2_ENTRIES],
+                st[QJS_WJIT_STAT_OSR_ENTRIES], st[QJS_WJIT_STAT_DEOPTS]);
+    }
+#endif
+    return rc;
+}

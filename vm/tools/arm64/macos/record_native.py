@@ -424,11 +424,19 @@ def main():
         "_JS_CVMResumeEntry" in defined_symbols and "_JS_CVMResumeInternal" in defined_symbols
     )
     debugger_enabled = "_QJS_DebugAttach" in defined_symbols
+    backports_path = build / "generated/backports/BACKPORTS.json"
+    if backports_path.is_file():
+        baseline_jit_enabled = bool(
+            json.loads(backports_path.read_text(encoding="utf-8")).get("baseline_jit")
+        )
+    else:
+        baseline_jit_enabled = is_cmake_option_on(build, "QJS_BASELINE_JIT")
     record = dict(
         status="built-normal-CMake-macos-arm64-native-backend",
         register_vm=True,
         cvm_asm_linked=True,
         cvm_fast_segments=cvm_c_enabled,
+        baseline_jit=baseline_jit_enabled,
         debugger=debugger_enabled,
         native_opcodes=len(vm["native_opcodes"]),
         vm_aligned_64=True,

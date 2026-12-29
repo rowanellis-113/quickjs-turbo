@@ -272,12 +272,14 @@ def _specialize_compare_branch_and_loops(text):
 
     rel_islands = []
     for p in ("", "pub_"):
-        pub_sync = ""
-        if p == "pub_":
-            pub_sync = """    adrp x10, qjs_aarch64_publish_clean
+        pub_sync = """    adrp x10, qjs_aarch64_publish_clean
     add x10, x10, :lo12:qjs_aarch64_publish_clean
     cmp x25, x10
     b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
     mov x25, x10
     ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
     str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]
@@ -1431,12 +1433,14 @@ def _specialize_float_bitwise_and_neg(text):
 #endif"""
         text = _replace_exact(text, old_mod, new_mod, 1, f"{p}scalar_mod")
 
-        pub_sync = ""
-        if p == "pub_":
-            pub_sync = """    adrp x10, qjs_aarch64_publish_clean
+        pub_sync = """    adrp x10, qjs_aarch64_publish_clean
     add x10, x10, :lo12:qjs_aarch64_publish_clean
     cmp x25, x10
     b.eq 1f
+    adrp x11, qjs_aarch64_publish_dirty
+    add x11, x11, :lo12:qjs_aarch64_publish_dirty
+    cmp x25, x11
+    b.ne 1f
     mov x25, x10
     ldr x9, [x19, #ARM_OFF_JSFrameRegisterState_rt]
     str x22, [x9, #ARM_OFF_JSRuntime_current_stack_frame]

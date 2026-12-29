@@ -2,8 +2,8 @@
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
-  echo "Usage: $0 <image> <arch>" >&2
-  exit 2
+    echo "Usage: $0 <image> <arch>" >&2
+    exit 2
 fi
 
 IMAGE="$1"
@@ -11,17 +11,17 @@ ARCH="$2"
 WORK="${RUNNER_TEMP:-/tmp}/qjs-docker-smoke-${ARCH}"
 rm -rf "$WORK" && mkdir -p "$WORK"
 
-cat > "$WORK/hello.js" <<'EOF'
+cat > "$WORK/hello.js" << 'EOF'
 print("HELLO_DISK=" + (6 * 7));
 EOF
-cat > "$WORK/dep.mjs" <<'EOF'
+cat > "$WORK/dep.mjs" << 'EOF'
 export const answer = 42;
 EOF
-cat > "$WORK/app.mjs" <<'EOF'
+cat > "$WORK/app.mjs" << 'EOF'
 import { answer } from "./dep.mjs";
 print("ESM_DISK=" + answer);
 EOF
-cat > "$WORK/debug_smoke.js" <<'EOF'
+cat > "$WORK/debug_smoke.js" << 'EOF'
 function compute(a, b) {
   debugger;
   return a * b;
@@ -43,7 +43,7 @@ test "$OUT_TZ" = "8"
 
 # 4. qjsc bytecode compiler available via --entrypoint
 docker run --rm --network=none --entrypoint /usr/local/bin/qjsc \
-  -v "${WORK}:/work" "$IMAGE" -o /work/hello.c /work/hello.js
+    -v "${WORK}:/work" "$IMAGE" -o /work/hello.c /work/hello.js
 test -s "$WORK/hello.c"
 
 # 5. Built-in Chrome DevTools / CDP inspector bound strictly to host loopback
@@ -53,10 +53,10 @@ trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
 PORT_BINDINGS="$(docker inspect --format '{{json (index .NetworkSettings.Ports "9229/tcp")}}' "$CID")"
 VER_JSON=""
 for _ in $(seq 1 40); do
-  if VER_JSON="$(curl -fsS http://127.0.0.1:19229/json/version 2>/dev/null)"; then
-    break
-  fi
-  sleep 0.25
+    if VER_JSON="$(curl -fsS http://127.0.0.1:19229/json/version 2> /dev/null)"; then
+        break
+    fi
+    sleep 0.25
 done
 test -n "$VER_JSON"
 LIST_JSON="$(curl -fsS http://127.0.0.1:19229/json/list)"
@@ -112,6 +112,6 @@ test "$EXIT_CODE" = "0"
 CDP_LOGS="$(docker logs "$CID")"
 grep -q "CDP_DISK=42" <<< "$CDP_LOGS"
 
-docker rm -f "$CID" >/dev/null 2>&1 || true
+docker rm -f "$CID" > /dev/null 2>&1 || true
 trap - EXIT
 echo "DOCKER_RUNTIME_SMOKE_OK arch=${ARCH}"

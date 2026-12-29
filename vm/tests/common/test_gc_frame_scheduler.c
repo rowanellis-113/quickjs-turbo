@@ -867,6 +867,91 @@ static void test_qjt_1217_01_no_core_overlay_allow_dynamic_code(void)
 #endif
 }
 
+static void test_idle_gc_old_gen_full_cap_escalation(void)
+{
+    /* Verify that VSync idle Minor GCs escalate hybrid_gc_full_pending once
+     * retained Old-Gen cyclic garbage exceeds js_hybrid_full_cap(base), and that
+     * an unbounded QJS_RunGCIdle(rt, 0) runs Full GC and reclaims it cleanly. */
+#ifndef FORCE_GC_AT_MALLOC
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    if (!info.hybrid_gc_compiled || !fast_rc_active(rt)) {
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return;
+    }
+
+    /* Establish a > 2 MiB resident heap so small_old_gen == false and cold-start
+     * Full GC estimate exceeds a tight 200 us VSync idle budget. */
+    assert(eval_int32(ctx,
+                      "globalThis.__idleRes = [];"
+                      "for (let i = 0; i < " G15_RESIDENT_NODES "; i++) {"
+                      "  globalThis.__idleRes.push({ a: i, b: i + 1, c: i + 2, d: i + 3 });"
+                      "}"
+                      "globalThis.__idleRes.length;",
+                      "idle_oldgen_res.js") == atoi(G15_RESIDENT_NODES));
+    JS_RunGC(rt);
+    JSMemoryUsage base_mu;
+    JS_ComputeMemoryUsage(rt, &base_mu);
+
+    QJSGCSchedulerConfig cfg;
+    QJS_GCSchedulerConfigInit(&cfg);
+    cfg.sync_free_budget = 128;
+    assert(QJS_SetGCScheduler(rt, &cfg) == 0);
+
+    /* Promote dead cyclic waves into Old Gen across simulated GUI frames until
+     * retained Old-Gen cycles exceed js_hybrid_full_cap(base) and QJS_RunGCIdle
+     * escalates to QJS_GC_IDLE_FULL_PENDING under a tight 200 us budget. */
+    bool saw_full_pending = false;
+    for (int wave = 0; wave < 24 && !saw_full_pending; wave++) {
+        QJS_SetGCFrameMode(rt, 1);
+        assert(eval_int32(ctx,
+                          "(function(){"
+                          "  var hold = [];"
+                          "  for (var i = 0; i < 1500; i++) {"
+                          "    var a = { id: i, pad: [i, i + 1, i + 2, i + 3] };"
+                          "    var b = { back: a, tag: 'cyc_' + i };"
+                          "    a.peer = b;"
+                          "    hold.push(a);"
+                          "  }"
+                          "  globalThis.__waveKeep = hold;"
+                          "  return hold.length;"
+                          "})();",
+                          "idle_oldgen_wave.js") == 1500);
+        QJS_SetGCFrameMode(rt, 0);
+        /* Run idle Minor GC while rooted -> promotes cyclic pairs into Old Gen. */
+        QJSGCIdleStatus st = QJS_RunGCIdle(rt, 200);
+        while (st == QJS_GC_IDLE_MORE_WORK)
+            st = QJS_RunGCIdle(rt, 200);
+        if (st == QJS_GC_IDLE_FULL_PENDING)
+            saw_full_pending = true;
+        QJS_SetGCFrameMode(rt, 1);
+        assert(eval_int32(ctx, "globalThis.__waveKeep = null; 1;", "idle_oldgen_drop.js") == 1);
+        QJS_SetGCFrameMode(rt, 0);
+        st = QJS_RunGCIdle(rt, 200);
+        while (st == QJS_GC_IDLE_MORE_WORK)
+            st = QJS_RunGCIdle(rt, 200);
+        if (st == QJS_GC_IDLE_FULL_PENDING)
+            saw_full_pending = true;
+    }
+    assert(saw_full_pending);
+
+    /* Unbounded quiescent slice must complete Full GC + flush empty arenas cleanly. */
+    assert(QJS_RunGCIdle(rt, 0) == QJS_GC_IDLE_DONE);
+    JSMemoryUsage after_mu;
+    JS_ComputeMemoryUsage(rt, &after_mu);
+    assert(after_mu.malloc_size < base_mu.malloc_size + (512u * 1024u));
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+#endif
+}
+
 int main(void)
 {
     test_api_validation_and_null_safety();
@@ -880,6 +965,7 @@ int main(void)
     test_qjt_1216_01_lower_max_deferred_objs_and_idle_cap();
     test_qjt_1216_02_disabled_hybrid_gc_and_symmetric_toggle();
     test_qjt_1217_01_no_core_overlay_allow_dynamic_code();
+    test_idle_gc_old_gen_full_cap_escalation();
     printf("GC_FRAME_SCHEDULER_PASS\n");
     return 0;
 }

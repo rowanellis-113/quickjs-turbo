@@ -71,11 +71,16 @@ def _specialize_c_owners(source, output):
         "        memset(e, 0, sizeof(*e));\n"
         "        e->ctx = ctx;\n"
         "        e->b = b;",
-        "    if (unlikely(e->epoch != state->rt->property_ic_epoch || e->b != b || e->ctx != ctx ||\n"
+        "#ifdef QJS_PROPERTY_IC\n"
+        "    uint64_t pic_epoch = state->rt->property_ic_epoch;\n"
+        "#else\n"
+        "    uint64_t pic_epoch = 0ULL;\n"
+        "#endif\n"
+        "    if (unlikely(e->epoch != pic_epoch || e->b != b || e->ctx != ctx ||\n"
         "                 e->bc_len != len || e->bc_head != head || e->bc_tail != tail)) {\n"
         "        memset(e, 0, sizeof(*e));\n"
         "        e->ctx = ctx;\n"
-        "        e->epoch = state->rt->property_ic_epoch;\n"
+        "        e->epoch = pic_epoch;\n"
         "        e->b = b;",
         1,
         "compound-leaf epoch check and store",
@@ -296,22 +301,23 @@ def _specialize_c_owners(source, output):
         1,
         "core closure-properties include",
     )
-    core = _replace_exact(
-        core,
-        "rt->property_ic_epoch = 1;",
-        "\n#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    rt->property_ic_epoch = 1;\n"
-        "#else\n"
-        "    {\n"
-        "        static uint64_t qjs_arm_ic_epoch_seq;\n"
-        "        rt->property_ic_epoch =\n"
-        "            (__atomic_add_fetch(&qjs_arm_ic_epoch_seq, UINT64_C(1) << 32, __ATOMIC_RELAXED)) |\n"
-        "            1u;\n"
-        "    }\n"
-        "#endif\n",
-        1,
-        "core unique per-runtime property_ic_epoch",
-    )
+    if "rt->property_ic_epoch = 1;" in core:
+        core = _replace_exact(
+            core,
+            "rt->property_ic_epoch = 1;",
+            "\n#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
+            "    rt->property_ic_epoch = 1;\n"
+            "#else\n"
+            "    {\n"
+            "        static uint64_t qjs_arm_ic_epoch_seq;\n"
+            "        rt->property_ic_epoch =\n"
+            "            (__atomic_add_fetch(&qjs_arm_ic_epoch_seq, UINT64_C(1) << 32, __ATOMIC_RELAXED)) |\n"
+            "            1u;\n"
+            "    }\n"
+            "#endif\n",
+            1,
+            "core unique per-runtime property_ic_epoch",
+        )
     for pat, expected in (
         (r"js_realloc\(ctx,\s*p->prop,\s*(sizeof\(new_prop\[0\]\)\s*\*\s*new_size)\)", 2),
         (r"js_realloc\(ctx,\s*p->prop,\s*(sizeof\(p->prop\[0\]\)\s*\*\s*new_sh->prop_size)\)", 1),
