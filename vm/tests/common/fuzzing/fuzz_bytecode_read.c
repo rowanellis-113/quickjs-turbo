@@ -183,7 +183,7 @@ typedef struct {
     size_t len;
 } FuzzSeed;
 
-static void build_corpus_seeds(FuzzSeed out[5])
+static void build_corpus_seeds(FuzzSeed out[6])
 {
     JSRuntime *rt = JS_NewRuntime();
     STAB_CHECK(rt != NULL);
