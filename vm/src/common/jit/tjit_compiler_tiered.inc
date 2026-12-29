@@ -859,7 +859,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     TJitRuntime *jrt = cu->jrt;
     JSFunctionBytecode *b = cu->b;
     TJitBuf *c = &cu->tc.code;
-    if (cu->is_coro || cu->has_bailout || cu->has_special_obj || cu->elide_args_loc >= 0 || !jrt)
+    if (cu->is_coro || cu->has_bailout || cu->has_special_obj || !jrt)
         return;
     if (cu->has_fclosure && (cu->has_define_class || b->var_ref_count > 8))
         return;
@@ -2012,6 +2012,8 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         if (!has_complex_close)
             cu->jc->flags |= TJIT_FLAG_CORO_SIMPLE_CLOSE;
     }
+    if (cu->elide_args_is_mapped)
+        cu->jc->flags |= TJIT_FLAG_ELIDED_MAPPED_ARGS;
     cu->jc->dcs_lane_idx = 5;
     cu->jc->pcs_lane_idx = 3;
     if (!cu->is_coro && !cu->has_bailout && b->var_count <= 256 && b->stack_size <= 128 &&
@@ -2021,12 +2023,13 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
             cu->jc->flags |= TJIT_FLAG_NO_REF_LOCALS;
         if (cu->has_special_obj) {
             cu->jc->flags |= TJIT_FLAG_NEEDS_FULL_STATE;
-        } else if (cu->elide_args_loc < 0) {
+        } else {
             const int eff_max_stk = pre_eff_stk;
             int tiny_stk_ok = (eff_max_stk <= 8);
             int compact_stk_ok = (eff_max_stk <= 20 && !(b->stack_size <= 12 && eff_max_stk > 12));
-            if (!cu->has_js_call && !cu->has_fclosure && !b->need_home_object && !cu->has_catch &&
-                b->var_count <= 8 && b->arg_count <= 8 && b->stack_size <= 20) {
+            if (cu->elide_args_loc < 0 && !cu->has_js_call && !cu->has_fclosure &&
+                !b->need_home_object && !cu->has_catch && b->var_count <= 8 && b->arg_count <= 8 &&
+                b->stack_size <= 20) {
                 cu->jc->flags |= TJIT_FLAG_LEAF_SIMPLE | TJIT_FLAG_LEAF_PURE;
                 if (!cu->uses_this && cu->inl_plan_cnt == 0 && b->stack_size <= 8 &&
                     b->var_count <= 4)

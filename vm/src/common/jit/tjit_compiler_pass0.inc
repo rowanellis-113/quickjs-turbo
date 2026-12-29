@@ -79,6 +79,7 @@ typedef struct TJitCompileCtx {
     int32_t elide_args_loc;
     uint32_t elide_args_start;
     uint32_t elide_args_end;
+    uint8_t elide_args_is_mapped;
     TJitLbbvBlk lbbv_blks[TJIT_LBBV_MAX_BLKS];
     TJitLbbvVer lbbv_vers[TJIT_LBBV_MAX_VERS];
     uint32_t lbbv_blk_cnt;
@@ -261,10 +262,9 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
                 cu->tc.has_mapped_args = 1;
                 cu->has_aliased_slots = 1;
             }
-            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS)
+            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS || sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS)
                 cu->args_special_cnt++;
-            else if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS ||
-                     sarg == OP_SPECIAL_OBJECT_IMPORT_META ||
+            else if (sarg == OP_SPECIAL_OBJECT_IMPORT_META ||
                      (sarg == OP_SPECIAL_OBJECT_NEW_TARGET && cu->is_coro))
                 cu->has_special_obj = 1;
         } else if (op == OP_init_ctor || op == OP_check_ctor || op == OP_check_ctor_return) {
@@ -674,7 +674,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         }
     }
 #endif
-    if (b->vardefs) {
+    if (b->vardefs && (cu->has_fclosure || cu->tc.has_fclosure_op)) {
         for (int ai = 0; ai < b->arg_count; ai++) {
             if (b->vardefs[ai].is_captured) {
                 cu->has_arg_mut = 1;
@@ -700,9 +700,12 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
         }
         ap0 += (uint32_t)asz;
     }
-    if (!cu->has_arg_mut && (cu->tc.has_mapped_args || tjit_callee_child_mutates_captured_arg(b)))
+    if (!cu->has_arg_mut && tjit_callee_child_mutates_captured_arg(b))
         cu->has_arg_mut = 1;
     if (!cu->has_arg_mut && !b->vardefs && cu->tc.has_fclosure_op)
+        cu->has_arg_mut = 1;
+    int raw_arg_mut = cu->has_arg_mut;
+    if (!cu->has_arg_mut && cu->tc.has_mapped_args)
         cu->has_arg_mut = 1;
 
     /* Scan past stack-neutral local prologue (OP_set_loc_uninitialized, OP_push_this + OP_put_loc*) */
@@ -960,11 +963,12 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
 
     /* P1-2: Zero-allocation scalar replacement of non-escaping `arguments` (`arguments.length` + `arguments[i]`). */
     if (cu->elide_rest_loc < 0 && !cu->is_coro && !cu->has_fclosure && !cu->has_catch &&
-        !cu->has_op_rest && !cu->has_arg_mut && rstart + 3 <= bc_len &&
+        !cu->has_op_rest && !raw_arg_mut && rstart + 3 <= bc_len &&
         bc[rstart] == OP_special_object && !tc_is_boundary(cu->tc.boundaries, rstart) &&
         !tc_is_boundary(cu->tc.boundaries, rstart + 2)) {
         uint8_t sarg = bc[rstart + 1];
-        if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS) {
+        if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS ||
+            (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS && cu->args_special_cnt == 1u)) {
             uint8_t pop0 = bc[rstart + 2];
             int32_t aloc = -1;
             uint32_t put_end = 0;
@@ -1077,6 +1081,16 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                     cu->elide_args_loc = aloc;
                     cu->elide_args_start = rstart;
                     cu->elide_args_end = put_end;
+                    if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
+                        cu->elide_args_is_mapped = 1;
+                        cu->tc.has_mapped_args = 0;
+                        cu->has_arg_mut = 0;
+                        if (cu->tc.aliased_loc_mask == 0 && !cu->tc.has_high_loc_alias &&
+                            cu->tc.aliased_arg_mask == 0 && !cu->tc.has_high_arg_alias) {
+                            cu->has_aliased_slots = 0;
+                            cu->tc.can_borrow_base = (!cu->is_coro || !cu->has_catch);
+                        }
+                    }
                 }
             }
         }

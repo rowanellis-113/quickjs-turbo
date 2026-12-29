@@ -1771,7 +1771,9 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int aloc)
         aobj = st->var_buf[aloc];
         cached = 1;
     } else {
-        aobj = js_build_arguments(ctx, st->argc, st->argv);
+        aobj = (st->b->tjit_code && (st->b->tjit_code->flags & TJIT_FLAG_ELIDED_MAPPED_ARGS))
+                   ? js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf, 0)
+                   : js_build_arguments(ctx, st->argc, st->argv);
         if (unlikely(JS_IsException(aobj)))
             return 1;
         if (aloc >= 0 && aloc < st->b->var_count && st->var_buf) {
@@ -1882,7 +1884,9 @@ static __maybe_unused int tjit_materialize_elided_args(TJitState *st, int32_t al
         return 1;
     if (JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)
         return 0;
-    JSValue aobj = js_build_arguments(ctx, st->argc, st->argv);
+    JSValue aobj = (st->b->tjit_code && (st->b->tjit_code->flags & TJIT_FLAG_ELIDED_MAPPED_ARGS))
+                       ? js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf, 0)
+                       : js_build_arguments(ctx, st->argc, st->argv);
     if (unlikely(JS_IsException(aobj)))
         return 1;
     JS_FreeValue(ctx, st->var_buf[aloc]);

@@ -2866,6 +2866,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
     int32_t cf_h_charcodeat = tb_new_label(c);
     int32_t cf_h_fromcharcode = tb_new_label(c);
     int32_t cf_h_charat = tb_new_label(c);
+    int32_t cf_h_fncall = tb_new_label(c);
 
     a64_bti_c(c);
     a64_uxtw(c, A64_X9, A64_X1);
@@ -4910,6 +4911,133 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_ret(c);
         }
 
+        /* Pure-ASM Zero-Frame Function.prototype.call(thisArg, ...args) Peeling Lane (AArch64) */
+        tb_bind_label(c, cf_h_fncall);
+        a64_bti_c(c);
+        {
+            int32_t fnc_fb = tb_new_label(c), fnc_this_ok = tb_new_label(c);
+            int32_t fnc_rc_ok = tb_new_label(c), fnc_under = tb_new_label(c);
+            int32_t fnc_ge_bor = tb_new_label(c), fnc_un_fast = tb_new_label(c);
+            int32_t fnc_un_bmat = tb_new_label(c), fnc_do_call = tb_new_label(c);
+            int32_t fnc_post = tb_new_label(c), fnc_exc = tb_new_label(c);
+
+#ifdef QJS_DEBUGGER
+            a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+            a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, debugger));
+            a64_cbnz_lbl(c, 1, A64_X12, fnc_fb);
+#endif
+            a64_ldrb(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.cfunc.cproto));
+            a64_cmp_ri(c, 0, A64_X12, JS_CFUNC_generic);
+            a64_b_cond_lbl(c, A64_CC_NE, fnc_fb);
+            a64_tbz_lbl(c, A64_X2, 0, fnc_fb);
+            a64_cbz_lbl(c, 0, A64_X1, fnc_fb);
+            a64_ldp_jsval(c, A64_X6, A64_X12, A64_X9, -32);
+            a64_cmn_ri(c, 0, A64_X12, 1); /* JS_TAG_OBJECT == -1 */
+            a64_b_cond_lbl(c, A64_CC_NE, fnc_fb);
+            a64_ldrh(c, A64_X12, A64_X6, (int64_t)offsetof(JSObject, class_id));
+            a64_cmp_ri(c, 0, A64_X12, JS_CLASS_BYTECODE_FUNCTION);
+            a64_b_cond_lbl(c, A64_CC_NE, fnc_fb);
+            a64_ldr64(c, A64_X11, A64_X6, (int64_t)offsetof(JSObject, u.func.function_bytecode));
+            a64_cbz_lbl(c, 1, A64_X11, fnc_fb);
+            a64_ldr64(c, A64_X12, A64_X11, (int64_t)offsetof(JSFunctionBytecode, realm));
+            a64_cmp_rr(c, 1, A64_X12, A64_TJIT_CTX);
+            a64_b_cond_lbl(c, A64_CC_NE, fnc_fb);
+            a64_ldr64(c, A64_X8, A64_X11, (int64_t)offsetof(JSFunctionBytecode, tjit_code));
+            a64_cbz_lbl(c, 1, A64_X8, fnc_fb);
+            a64_ldrb(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, disabled));
+            a64_cbnz_lbl(c, 0, A64_X12, fnc_fb);
+            a64_ldr32(c, A64_X12, A64_X8, (int64_t)offsetof(TJitCode, flags));
+            a64_mov_ri32(c, A64_X13, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
+            a64_and_rr(c, 0, A64_X14, A64_X12, A64_X13);
+            a64_cmp_ri(c, 0, A64_X14, TJIT_FLAG_FAST_CALL);
+            a64_b_cond_lbl(c, A64_CC_NE, fnc_fb);
+
+            a64_ldr32(c, A64_X13, A64_X9, 8);
+            a64_cmn_ri(c, 0, A64_X13, 1); /* JS_TAG_OBJECT == -1 */
+            a64_b_cond_lbl(c, A64_CC_EQ, fnc_this_ok);
+            a64_tbz_lbl(c, A64_X12, 6, fnc_this_ok); /* TJIT_FLAG_USES_THIS == 64 */
+            a64_ldrb(c, A64_X13, A64_X11, (int64_t)bfl->fb_strict_off);
+            a64_mov_ri32(c, A64_X14, (int32_t)bfl->fb_strict_mask);
+            a64_tst_rr(c, 0, A64_X13, A64_X14);
+            a64_b_cond_lbl(c, A64_CC_EQ, fnc_fb);
+            tb_bind_label(c, fnc_this_ok);
+
+            a64_tbnz_lbl(c, A64_X2, 2, fnc_rc_ok);
+            a64_ldr32(c, A64_X13, A64_X10, A64_QJS_REF_COUNT_OFF);
+            a64_cmp_ri(c, 0, A64_X13, 1);
+            a64_b_cond_lbl(c, A64_CC_LE, fnc_fb);
+            a64_sub_ri(c, 0, A64_X13, A64_X13, 1);
+            a64_str32(c, A64_X13, A64_X10, A64_QJS_REF_COUNT_OFF);
+            tb_bind_label(c, fnc_rc_ok);
+
+            a64_mov_rr(c, 1, A64_X10, A64_X6);
+            a64_ldp_jsval(c, A64_X3, A64_X4, A64_X9, 0);
+            a64_mov_ri64(c, A64_X13, JS_TAG_UNDEFINED);
+            a64_stp_jsval(c, A64_XZR, A64_X13, A64_X9, -32);
+            a64_stp_jsval(c, A64_X3, A64_X4, A64_X9, -16);
+            a64_mov_ri64(c, A64_X13, JS_TAG_OBJECT);
+            a64_stp_jsval(c, A64_X10, A64_X13, A64_X9, 0);
+            a64_add_ri(c, 1, A64_X9, A64_X9, 16);
+            a64_sub_ri(c, 0, A64_X1, A64_X1, 1);
+
+            a64_mov_ri32(c, A64_X13, 2);
+            a64_and_rr(c, 0, A64_X13, A64_X2, A64_X13);
+            a64_lsl_ri(c, 0, A64_X14, A64_X13, 2);
+            a64_orr_rr(c, 0, A64_X13, A64_X13, A64_X14);
+            a64_mov_ri32(c, A64_X14, 8);
+            a64_and_rr(c, 0, A64_X14, A64_X2, A64_X14);
+            a64_lsr_ri(c, 0, A64_X14, A64_X14, 1);
+            a64_orr_rr(c, 0, A64_X2, A64_X13, A64_X14);
+            a64_mov_ri32(c, A64_X13, 1);
+            a64_orr_rr(c, 0, A64_X2, A64_X2, A64_X13);
+
+            a64_stp64_pre(c, A64_FP, A64_LR, A64_SP, -32);
+            a64_mov_sp(c, A64_FP, A64_SP);
+            a64_str64(c, A64_TJIT_SP, A64_SP, 16);
+
+            a64_ldrh(c, A64_X13, A64_X11, (int64_t)offsetof(JSFunctionBytecode, arg_count));
+            a64_cmp_rr(c, 0, A64_X1, A64_X13);
+            a64_b_cond_lbl(c, A64_CC_LO, fnc_under);
+            a64_cmp_ri(c, 0, A64_X2, 1);
+            a64_b_cond_lbl(c, A64_CC_HI, fnc_ge_bor);
+            a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(TJitCode, direct_entry));
+            a64_b_lbl(c, fnc_do_call);
+            tb_bind_label(c, fnc_ge_bor);
+            a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(TJitCode, direct_borrow_entry));
+            a64_b_lbl(c, fnc_do_call);
+
+            tb_bind_label(c, fnc_under);
+            a64_cmp_ri(c, 0, A64_X2, 1);
+            a64_b_cond_lbl(c, A64_CC_LS, fnc_un_fast);
+            a64_tbz_lbl(c, A64_X12, 20, fnc_un_bmat); /* TJIT_FLAG_BORROW_DCS == 1<<20 */
+            tb_bind_label(c, fnc_un_fast);
+            a64_ldr64(c, A64_X15, A64_X8, (int64_t)offsetof(TJitCode, fast_call_entry));
+            a64_b_lbl(c, fnc_do_call);
+
+            tb_bind_label(c, fnc_un_bmat);
+            a64_bl_lbl(c, dcs_bmat_lbl);
+            a64_b_lbl(c, fnc_post);
+
+            tb_bind_label(c, fnc_do_call);
+            a64_blr(c, A64_X15);
+
+            tb_bind_label(c, fnc_post);
+            a64_cbnz_lbl(c, 0, A64_X0, fnc_exc);
+            a64_ldp_jsval(c, A64_X3, A64_X4, A64_TJIT_SP, -16);
+            a64_stp_jsval(c, A64_X3, A64_X4, A64_TJIT_SP, -32);
+            a64_sub_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+            a64_ldp64_post(c, A64_FP, A64_LR, A64_SP, 32);
+            a64_ret(c);
+
+            tb_bind_label(c, fnc_exc);
+            a64_ldr64(c, A64_TJIT_SP, A64_SP, 16);
+            a64_ldp64_post(c, A64_FP, A64_LR, A64_SP, 32);
+            a64_ret(c);
+
+            tb_bind_label(c, fnc_fb);
+            a64_mov_ri64(c, A64_X15, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
+        }
+
         tb_bind_label(c, cf_h_reentrant_c);
         a64_bti_c(c);
         a64_mov_rr(c, 1, A64_X8, A64_X15);
@@ -5119,7 +5247,7 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs],
             rx + buf.labels[cf_h_math_sqrt], rx + buf.labels[cf_h_charcodeat],
             rx + buf.labels[cf_h_fromcharcode], rx + buf.labels[cf_h_num_pred],
-            rx + buf.labels[cf_h_charat]);
+            rx + buf.labels[cf_h_charat], rx + buf.labels[cf_h_fncall]);
         for (TJitCode *it = jrt->code_list; it; it = it->next_code)
             tjit_sync_code_call_entries(jrt, it);
     }

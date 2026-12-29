@@ -10634,6 +10634,177 @@ static int test_u91_audit_80ea32a9_gate_ab_parity(void)
     return 0;
 }
 
+static int test_u92_elide_mapped_args_and_fncall_peeling(void)
+{
+    static const char *src =
+        "var out = [];\n"
+        /* 1) Strict & sloppy EventEmitter-style emit with >3 args + OOB + dynamic key */
+        "function sloppyEmit(type, a1, a2, a3) {\n"
+        "  var h = this.map[type];\n"
+        "  if (!h) return 0;\n"
+        "  var len = arguments.length;\n"
+        "  if (typeof h === 'function') {\n"
+        "    if (len === 1) return h.call(this);\n"
+        "    if (len === 2) return h.call(this, a1);\n"
+        "    if (len === 3) return h.call(this, a1, a2);\n"
+        "    if (len === 4) return h.call(this, a1, a2, a3);\n"
+        "    var rest = new Array(len - 1);\n"
+        "    for (var i = 1; i < len; i++) rest[i - 1] = arguments[i];\n"
+        "    return h.apply(this, rest);\n"
+        "  }\n"
+        "  var acc = 0;\n"
+        "  for (var j = 0; j < h.length; j++) {\n"
+        "    if (len === 2) acc += h[j].call(this, a1);\n"
+        "    else acc += h[j].call(this, a1, a2, a3);\n"
+        "  }\n"
+        "  return acc;\n"
+        "}\n"
+        "function strictEmit(type, a1, a2, a3) {\n"
+        "  'use strict';\n"
+        "  var h = this.map[type];\n"
+        "  if (!h) return 0;\n"
+        "  var len = arguments.length;\n"
+        "  if (typeof h === 'function') {\n"
+        "    if (len === 2) return h.call(this, a1);\n"
+        "    if (len === 3) return h.call(this, a1, a2);\n"
+        "    var rest = new Array(len - 1);\n"
+        "    for (var i = 1; i < len; i++) rest[i - 1] = arguments[i];\n"
+        "    return h.apply(this, rest);\n"
+        "  }\n"
+        "  var acc = 0;\n"
+        "  for (var j = 0; j < h.length; j++) acc += h[j].call(this, a1);\n"
+        "  return acc;\n"
+        "}\n"
+        "function underFn(x, y, z) { return (x || 0) + (y === undefined ? 10 : y) + (z === undefined ? 100 : z) + this.base; }\n"
+        "function mutArgFn(x, y) { x = x + 3; return x + (y || 0) + this.base; }\n"
+        "function sum5(a, b, c, d, e) { return a + b + c + d + e + this.base; }\n"
+        "var ee = { base: 7, map: { one: underFn, mut: mutArgFn, five: sum5, multi: [underFn, mutArgFn, function(v){ return v * 2 + this.base; }] } };\n"
+        "var s1 = 0, s2 = 0;\n"
+        "for (var i = 0; i < 400; i++) {\n"
+        "  s1 += sloppyEmit.call(ee, 'one', i);\n"
+        "  s1 += sloppyEmit.call(ee, 'mut', i);\n"
+        "  s1 += sloppyEmit.call(ee, 'multi', i);\n"
+        "  s2 += strictEmit.call(ee, 'one', i);\n"
+        "  s2 += strictEmit.call(ee, 'multi', i);\n"
+        "}\n"
+        "out.push(s1 + ':' + s2 + ':' + sloppyEmit.call(ee, 'five', 1, 2, 3, 4, 5));\n"
+        /* 2) Non-strict 0-param, named-param, default-param, and mutated-param arguments.callee/OOB */
+        "function sloppy0() { var k = arguments.length > 0 ? arguments[0] : 0; return arguments[k]; }\n"
+        "function sloppyNamed(a, b) { return arguments[a]; }\n"
+        "function sloppyDefault(a = 1) { return arguments[a]; }\n"
+        "function sloppyMut(a) { a = 99; return arguments[0]; }\n"
+        "var ok0 = 0, okNamed = 0, okDefThrow = 0, okMut = 0, okOob = 0;\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  if (sloppy0('callee') === sloppy0) ok0++;\n"
+        "  if (sloppyNamed('callee', 1) === sloppyNamed) okNamed++;\n"
+        "  if (sloppyNamed(99, 1) === undefined && sloppyNamed(-1, 1) === undefined) okOob++;\n"
+        "  try { sloppyDefault('callee'); } catch (e) { if (e instanceof TypeError) okDefThrow++; }\n"
+        "  if (sloppyMut(5) === 99) okMut++;\n"
+        "}\n"
+        "out.push([ok0, okNamed, okDefThrow, okMut, okOob].join(','));\n"
+        /* 3) Primitive this (strict vs sloppy), 0-arg .call(), nested .call.call, class ctor .call */
+        "function strictThis(x) { 'use strict'; return typeof this + ':' + String(this) + ':' + x; }\n"
+        "function sloppyThis(x) { return typeof this + ':' + (this === globalThis) + ':' + x; }\n"
+        "class CtorOnly { constructor(v) { this.v = v; } }\n"
+        "var fns = [strictThis, sloppyThis];\n"
+        "var pRes = '';\n"
+        "var ctorErrs = 0, zeroCallOk = 0, nestedOk = 0;\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  var rA = fns[0].call(42, i);\n"
+        "  var rB = fns[1].call(42, i);\n"
+        "  var rC = fns[0].call(null, i);\n"
+        "  var rD = fns[1].call(null, i);\n"
+        "  if (i === 299) pRes = rA + '|' + rB + '|' + rC + '|' + rD;\n"
+        "  if (strictThis.call() === 'undefined:undefined:undefined') zeroCallOk++;\n"
+        "  if (Function.prototype.call.call(underFn, ee, 5) === 122) nestedOk++;\n"
+        "  try { CtorOnly.call(ee, i); } catch (e) { if (e instanceof TypeError) ctorErrs++; }\n"
+        "}\n"
+        "out.push(pRes + ':' + zeroCallOk + ':' + nestedOk + ':' + ctorErrs);\n"
+        /* 4) Borrowed heap args + exception unwind stress through cf_h_fncall (incl. under-arity !BORROW_DCS) */
+        "function throwUnder(a, b, c) { a = a; if (this.boom) throw new Error('u92_' + a.v); return a.v; }\n"
+        "function throwBor(a) { if (this.boom) throw new Error('b92_' + a.v); return a.v; }\n"
+        "var tfns = [throwUnder, throwBor];\n"
+        "var excCnt = 0;\n"
+        "for (var i = 0; i < 600; i++) {\n"
+        "  var o = { boom: (i & 1) === 1 };\n"
+        "  var arg = { v: i };\n"
+        "  try {\n"
+        "    tfns[i & 1].call(o, arg);\n"
+        "  } catch (e) {\n"
+        "    if (e.message === ((i & 1) ? 'b92_' + i : 'u92_' + i)) excCnt++;\n"
+        "  }\n"
+        "  try {\n"
+        "    tfns[0].call({ boom: true }, { v: i });\n"
+        "  } catch (e) {\n"
+        "    if (e.message === 'u92_' + i) excCnt++;\n"
+        "  }\n"
+        "}\n"
+        "out.push('exc=' + excCnt);\n"
+        "out.join(' || ');\n";
+
+    char ref_buf[1024];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u92>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            JSValue exc = JS_GetException(ctx);
+            const char *es = JS_ToCString(ctx, exc);
+            fprintf(stderr, "U92 exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            if (es)
+                JS_FreeCString(ctx, es);
+            JS_FreeValue(ctx, exc);
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+                if (!strstr(ref_buf, "300,300,300,300,300") || !strstr(ref_buf, "exc=900")) {
+                    fprintf(stderr, "U92 unexpected tier0 baseline: '%s'\n", ref_buf);
+                    bad = 1;
+                }
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U92 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U92 folded elide_args + mapped_args + cf_h_fncall peeling parity: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -10816,6 +10987,8 @@ int main(void)
     if (test_u90_template_cfunc_forin_concat_parity() != 0)
         return 1;
     if (test_u91_audit_80ea32a9_gate_ab_parity() != 0)
+        return 1;
+    if (test_u92_elide_mapped_args_and_fncall_peeling() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

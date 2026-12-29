@@ -401,7 +401,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
 
     uint64_t tdz_loc_mask = 0;
     int has_high_tdz = 0;
-    int has_special_args_obj = 0;
+    uint32_t args_special_cnt = 0;
 
     for (uint32_t pos = 0; pos < bc_len;) {
         int op = bc[pos];
@@ -480,8 +480,8 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             uint8_t sarg = bc[pos + 1];
             if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS)
                 cu->has_mapped_args = 1;
-            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS)
-                has_special_args_obj = 1;
+            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS || sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS)
+                args_special_cnt++;
             else if (sarg == OP_SPECIAL_OBJECT_NEW_TARGET)
                 cu->has_special_obj = 1;
             else if (sarg != OP_SPECIAL_OBJECT_THIS_FUNC && sarg != OP_SPECIAL_OBJECT_NULL_PROTO)
@@ -499,7 +499,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
         pos += (uint32_t)sz;
     }
 
-    if (!cu->has_arg_mut && b->vardefs) {
+    if (!cu->has_arg_mut && b->vardefs && cu->has_fclosure) {
         for (int ai = 0; ai < b->arg_count; ai++) {
             if (b->vardefs[ai].is_captured) {
                 cu->has_arg_mut = 1;
@@ -507,14 +507,17 @@ static int a64_t2_analyze(A64T2Ctx *cu)
             }
         }
     }
-    if (!cu->has_arg_mut && (cu->has_mapped_args || tjit_callee_child_mutates_captured_arg(b)))
+    if (!cu->has_arg_mut && tjit_callee_child_mutates_captured_arg(b))
         cu->has_arg_mut = 1;
     if (!cu->has_arg_mut && (!b->vardefs && cu->has_fclosure))
         cu->has_arg_mut = 1;
+    int raw_arg_mut = cu->has_arg_mut;
+    if (!cu->has_arg_mut && cu->has_mapped_args)
+        cu->has_arg_mut = 1;
     a64_detect_elide_rest_and_args(b, bc, bc_len, cu->boundaries, 0, 0, cu->has_loop_backedge,
-                                   cu->has_fclosure, 0, cu->has_op_rest, cu->has_mapped_args,
-                                   &cu->has_arg_mut, &cu->elide);
-    if (has_special_args_obj && cu->elide.elide_args_loc < 0)
+                                   cu->has_fclosure, 0, cu->has_op_rest, args_special_cnt,
+                                   raw_arg_mut, &cu->has_mapped_args, &cu->has_arg_mut, &cu->elide);
+    if (args_special_cnt > (uint32_t)(cu->elide.elide_args_loc >= 0 ? 1u : 0u))
         return 0;
     (void)has_high_tdz;
     cu->slot_ok = 0;
@@ -538,7 +541,7 @@ static int a64_t2_analyze(A64T2Ctx *cu)
                 continue;
             if (cu->elide.elide_rest_loc == (int32_t)j && cu->elide.elide_rest_kind == 1)
                 continue;
-            if (b->vardefs && b->vardefs[j].is_captured)
+            if (cu->has_fclosure && b->vardefs && b->vardefs[j].is_captured)
                 continue;
             cu->slot_ok |= (uint16_t)(1u << (8u + j));
         }
@@ -11755,7 +11758,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         (cu->elide.elide_args_loc < 0 && cu->elide.elide_rest_loc < 0)
             ? a64_prove_no_ref_locals(b, cu->aliased_loc_mask, cu->has_high_loc_alias)
             : 0;
-    if (cu->elide.elide_args_loc < 0 && cu->elide.elide_rest_loc < 0 &&
+    if (cu->elide.elide_rest_loc < 0 &&
         (!cu->has_fclosure || (!cu->has_define_class && b->var_ref_count <= 8))) {
         int sv_kind = (cu->loop_cnt > 0) ? 2 : 0;
         cu->has_folded_entry = a64_emit_folded_direct_frame_common(
@@ -12548,6 +12551,8 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         }
     }
 
+    if (cu->elide.elide_args_is_mapped)
+        jc->flags |= TJIT_FLAG_ELIDED_MAPPED_ARGS;
     if (b->var_count <= 256 && b->stack_size <= 128 && b->arg_count <= 16 &&
         b->var_ref_count <= 32) {
         const int no_ref_locs = pre_nr;
@@ -12580,8 +12585,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
             jc->dcs_lane_idx = 4;
         }
         if (!cu->has_arg_mut && !cu->has_op_rest && cu->elide.elide_rest_loc < 0 &&
-            cu->elide.elide_args_loc < 0 && !cu->has_mapped_args && cu->aliased_arg_mask == 0 &&
-            !cu->has_high_arg_alias) {
+            !cu->has_mapped_args && cu->aliased_arg_mask == 0 && !cu->has_high_arg_alias) {
             jc->flags |= TJIT_FLAG_BORROW_ARGS;
             if (jc->dcs_lane_idx != 5 || jc->folded_entry_off > 0u || jc->folded_bkt > 0u)
                 jc->flags |= TJIT_FLAG_BORROW_DCS;
