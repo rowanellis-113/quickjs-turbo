@@ -40,6 +40,7 @@ from x86.win64.win64_workers import (
     _prepare_win64_slow_host,
     _prepare_win64_small_char,
     _prepare_win64_sort,
+    _write_lf,
 )
 
 
@@ -526,7 +527,7 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
 #include "quickjs-win64-small-char.h"
 """
     out_c = output_dir / "quickjs-win64-foundation.c"
-    out_c.write_text(text, encoding="utf-8", newline="\n")
+    _write_lf(out_c, text)
     return out_c
 
 
@@ -1094,7 +1095,7 @@ def main():
         ),
     ):
         ops_text = replace_once(ops_text, old_call, new_call, f"Win64 coherent slow op {old_call}")
-    (native_dir / "quickjs-win64-ops.inc").write_text(ops_text, encoding="utf-8", newline="\n")
+    _write_lf(native_dir / "quickjs-win64-ops.inc", ops_text)
 
     dispatch_text = (source / "src/common/call/quickjs-interpreter-dispatch.inc").read_text(
         encoding="utf-8"
@@ -1143,9 +1144,7 @@ def main():
             f"FRAME_TARGET({op}, OP_{op})",
             f"Win64 dispatch {op}",
         )
-    (native_dir / "quickjs-win64-dispatch.inc").write_text(
-        dispatch_text, encoding="utf-8", newline="\n"
-    )
+    _write_lf(native_dir / "quickjs-win64-dispatch.inc", dispatch_text)
 
     slow_text = slow_path.read_text(encoding="utf-8")
     if "JSRuntime.tjit_rt" in layout["offsets"]:
@@ -1262,7 +1261,7 @@ def main():
         ),
     ):
         slow_text = replace_once(slow_text, old_rep, new_rep, lbl_rep)
-    slow_path.write_text(slow_text, encoding="utf-8", newline="\n")
+    _write_lf(slow_path, slow_text)
 
     # 3. Generate Win64 register VM assembly (MASM + GAS/Clang Intel syntax)
     reg_mod = _load_module(
@@ -1458,8 +1457,8 @@ def main():
 
     masm_out = native_dir / "quickjs-win64-vm.asm"
     gas_out = native_dir / "quickjs-win64-vm.S"
-    masm_out.write_text(masm_text, encoding="utf-8", newline="\n")
-    gas_out.write_text(gas_text, encoding="utf-8", newline="\n")
+    _write_lf(masm_out, masm_text)
+    _write_lf(gas_out, gas_text)
 
     # 5. Generate quickjs-win64-foundation.c
     core_path = Path(layout["compiler_input"])
@@ -1475,9 +1474,7 @@ def main():
         foundation_c_sha256=_sha(foundation_c),
         layout_sha256=_sha(abi_dir / "layout.json"),
     )
-    (native_dir / "PREPARE.json").write_text(
-        json.dumps(receipt, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
+    _write_lf(native_dir / "PREPARE.json", json.dumps(receipt, indent=2) + "\n")
     print(
         f"WIN_X86_64 NATIVE PREPARED: property_ic={receipt['property_ic']}, "
         f"masm={masm_out.name}, gas={gas_out.name}"

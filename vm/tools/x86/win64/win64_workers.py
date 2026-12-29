@@ -23,6 +23,11 @@ def _load_module(name, path):
     return mod
 
 
+def _write_lf(path, text):
+    with Path(path).open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+
+
 def _prepare_win64_admission(source, output_dir, layout):
     c_match = _load_module("qjs_win64_c_match", source / "tools/common/backports/c_source_match.py")
     loop = (source / "src/common/call/quickjs-interpreter-loop.inc").read_text(encoding="utf-8")
@@ -85,7 +90,7 @@ def _prepare_win64_admission(source, output_dir, layout):
             "        } else {",
             "Win64 TJIT direct call in loop",
         )
-    (output_dir / "quickjs-win64-loop.h").write_text(loop, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-loop.h", loop)
 
     extra_cases = """        case OP_regexp:
         case OP_set_name:
@@ -244,9 +249,7 @@ def _prepare_win64_admission(source, output_dir, layout):
         "    return js_frame_large_select(b);\n"
         "}\n"
     )
-    (output_dir / "quickjs-win64-admission.h").write_text(
-        admission_h, encoding="utf-8", newline="\n"
-    )
+    _write_lf(output_dir / "quickjs-win64-admission.h", admission_h)
 
 
 def _prepare_win64_json(source, output_dir):
@@ -311,7 +314,7 @@ def _prepare_win64_json(source, output_dir):
     )
     text = patch_json_stringify_fast_and_decline(text, label="Win64", split_dual_branch=True)
     text = patch_split_json_tjit_dispatch(text, label="Win64")
-    (output_dir / "quickjs-win64-json.h").write_text(text, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-json.h", text)
 
 
 def _prepare_win64_locale(source, output_dir):
@@ -363,7 +366,7 @@ def _prepare_win64_locale(source, output_dir):
         "    }",
         "Win64 locale control atomics",
     )
-    (output_dir / "quickjs-win64-locale.h").write_text(locale, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-locale.h", locale)
 
 
 def _prepare_win64_sort(source, output_dir):
@@ -419,7 +422,7 @@ def _prepare_win64_sort(source, output_dir):
         "        rqsort(base, count, size, compare, opaque);\n"
         "}\n"
     )
-    (output_dir / "quickjs-win64-sort.h").write_text(sort_src, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-sort.h", sort_src)
 
 
 def _prepare_win64_array_copy(source, output_dir):
@@ -467,7 +470,7 @@ def _prepare_win64_array_copy(source, output_dir):
         "    }",
         "Win64 array-copy control atomics",
     )
-    (output_dir / "quickjs-win64-array-copy.h").write_text(copy_src, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-array-copy.h", copy_src)
 
 
 def _prepare_win64_regexp(source, output_dir, backports_dir):
@@ -504,7 +507,7 @@ def _prepare_win64_regexp(source, output_dir, backports_dir):
             "Win64 cached regexp split disable check",
         )
     )
-    (output_dir / "quickjs-win64-split.h").write_text(split_h, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-split.h", split_h)
 
     # 2. Owned RegExp flags + owned callback-argv @@replace (preserving replace-empty.inc fallback)
     flags_inc = (source / "src/common/kernel/regexp-flags.inc").read_text(encoding="utf-8")
@@ -618,7 +621,7 @@ def _prepare_win64_regexp(source, output_dir, backports_dir):
         "#define QJS_INTERP_FRAME_INTERNAL_ENTRY 1\n"
         "#endif\n" + flags_inc + "\n" + flags_fn + "\n" + replace_inc + "\n"
     )
-    (output_dir / "quickjs-win64-regexp.h").write_text(re_header, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-regexp.h", re_header)
 
 
 def _prepare_win64_small_char(source, output_dir):
@@ -652,7 +655,7 @@ def _prepare_win64_small_char(source, output_dir):
         "#define WIN64_SC_INLINE inline __attribute__((always_inline))\n"
         "#endif\n" + small + "\n#undef WIN64_SC_INLINE\n"
     )
-    (output_dir / "quickjs-win64-small-char.h").write_text(header, encoding="utf-8", newline="\n")
+    _write_lf(output_dir / "quickjs-win64-small-char.h", header)
 
 
 def _prepare_win64_slow_host(source, output_dir):
@@ -796,9 +799,5 @@ static QJS_FRAME_SLOW_HOST_CODE int js_win64_op_put_super_value(JSContext *ctx, 
         )
         decls.append(decl_sig + ";")
         defs.append(sig + "\n" + code)
-    (output_dir / "quickjs-win64-slow-host-declare.h").write_text(
-        "\n".join(decls) + "\n", encoding="utf-8", newline="\n"
-    )
-    (output_dir / "quickjs-win64-slow-host.h").write_text(
-        "\n\n".join(defs) + "\n", encoding="utf-8", newline="\n"
-    )
+    _write_lf(output_dir / "quickjs-win64-slow-host-declare.h", "\n".join(decls) + "\n")
+    _write_lf(output_dir / "quickjs-win64-slow-host.h", "\n\n".join(defs) + "\n")

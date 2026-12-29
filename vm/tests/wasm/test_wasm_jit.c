@@ -305,6 +305,7 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
     assert(cstr != NULL);
     char *copy = strdup(cstr);
     assert(copy != NULL);
+    size_t base_len = strlen(copy);
     JS_FreeCString(ctx, cstr);
     JS_FreeValue(ctx, val);
 
@@ -358,7 +359,7 @@ static char *run_suite_in_mode(const char *env_jit, const char *env_layer, Track
                              JS_EVAL_TYPE_GLOBAL);
         assert(!JS_IsException(v2));
         const char *s2 = JS_ToCString(ctx, v2);
-        assert(s2 != NULL && strncmp(copy, s2, strlen(s2)) == 0);
+        assert(s2 != NULL && strlen(s2) == base_len && memcmp(copy, s2, base_len) == 0);
         JS_FreeCString(ctx, s2);
         JS_FreeValue(ctx, v2);
 
