@@ -38,7 +38,7 @@ elseif(
     )
 elseif(QJS_INTERP_FRAME_DIAGNOSTICS)
     set(frame_unavailable "Linux native diagnostic record profile is not implemented yet")
-elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
+elseif(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     set(frame_unavailable "Linux native backend requires the source-bound core overlay")
 elseif(
     _qjs_linux_all_flags MATCHES "-mabi=|-mx32|-m32|-fpack-struct|-fshort-enums|FORCE_GC_AT_MALLOC"

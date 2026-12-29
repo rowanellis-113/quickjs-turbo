@@ -463,6 +463,16 @@ function(qjs_load_pregen_bundle bundle_slug)
             FALSE
             PARENT_SCOPE)
     endif()
+    if("generated/cli/qjsc.c" IN_LIST manifest_files)
+        set(QJS_PREGEN_HAS_QJSC
+            TRUE
+            PARENT_SCOPE)
+    else()
+        file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjsc.c")
+        set(QJS_PREGEN_HAS_QJSC
+            FALSE
+            PARENT_SCOPE)
+    endif()
     if(NOT CMAKE_SCRIPT_MODE_FILE)
         if(_qjs_expect_ptr_size STREQUAL "4")
             if(bundle_debug_build STREQUAL "ON")

@@ -9,7 +9,7 @@ task_build=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$t
 task_prefix=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$task_prefix")
 cmake -S "$task_root" -B "$task_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=MACOS_X86_64 \
-    -DQJS_FRAME_BUILD_TESTS=ON -DQJS_BACKPORT_CONTEXT_OOM=ON \
+    -DQJS_FRAME_BUILD_TESTS=ON -DQJS_ENABLE_TURBO_CORE_OVERLAY=ON \
     -DQJS_FRAME_EXPERIMENTAL_COMPARE=ON \
     -DQJS_BACKPORT_COMPUTED_ASSIGN=ON -DQJS_BACKPORT_VALUE64_INIT=ON \
     -DQJS_BACKPORT_MIXED_NUMBERS=ON -DQJS_BACKPORT_MAP_POINTER_HASH=ON \

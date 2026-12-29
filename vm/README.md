@@ -29,24 +29,26 @@ Link `quickjs-turbo::qjs` with `add_subdirectory()` or the SDK. Host LTO setting
 
 [OPTIMIZATIONS.md](docs/architecture/common/OPTIMIZATIONS.md) · [HYBRID-GC.md](docs/architecture/common/HYBRID-GC.md) · [ABI-AND-BASELINE-JIT.md](docs/architecture/common/ABI-AND-BASELINE-JIT.md)
 
-### Loading precompiled modules
+### Loading precompiled scripts and modules (Unified QBC v2)
 
-Use bytecode only with trusted caches from a compatible build. The default module
-writer still emits standard QuickJS-NG bytecode. To store an unevaluated ES
-module with lazy function bodies, compile it with `JS_EVAL_TYPE_MODULE |
-JS_EVAL_FLAG_COMPILE_ONLY` and pass `QJS_WRITE_OBJ_LAZY_MODULE` to
-`QJS_WriteLazyBytecode`. The result uses QBC v3. Earlier readers reject it.
-Scripts and bundles of non-capturing functions keep their QBC v2 format.
+Use bytecode only with trusted caches from a compatible build. `QJS_WriteLazyBytecode`
+and `JS_WriteObject(..., JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY)` emit unified
+**QBC v2** (`QBC\0`, version `2`) for classic scripts, non-capturing closures, and
+unevaluated ES modules (`JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY`, automatically
+detected via `JS_TAG_MODULE`; `QJS_WRITE_OBJ_LAZY_MODULE` is retained as a `0` no-op
+macro for source compatibility). `qjsc` emits unified QBC v2 by default; pass
+`--legacy-bytecode` to emit stock QuickJS-NG v29 eager bytecode.
 
-Install the module loader before reading. The image contains one module's
-linkage records and functions. Dependencies are resolved by name. Import
-attributes require a different loading path. Use `JS_ResolveModule` on the
-returned module before passing it to `JS_EvalFunction`. Drain pending jobs
-and check the evaluation promise, including for top-level `await`.
+Install the module loader before reading. A module QBC v2 image contains one module's
+linkage records and functions. Dependencies are resolved by name. Import attributes are
+rejected by `QJS_WriteLazyBytecode` and fall back to standard `.qbc` in `JS_WriteObject`.
+Use `JS_ResolveModule` on the returned module before passing it to `JS_EvalFunction`.
+Drain pending jobs and check the evaluation promise, including for top-level `await`.
 
 | Reader | Image lifetime |
 |---|---|
 | `JS_ReadObject` with `JS_READ_OBJ_BYTECODE` | The runtime copies the QBC image. The caller can release its input immediately. |
+| `JS_ReadObject` with `JS_READ_OBJ_BYTECODE \| QJS_READ_OBJ_STATIC_BUF` | Zero-copy read of immutable static storage (such as `qjsc -e` `.rodata` arrays) that outlives the `JSRuntime`. |
 | `QJS_ReadLazyBytecode` | The runtime borrows the bytes until the release callback runs. Keep the image immutable until then. |
 
 Pass `QJS_READ_OBJ_LAZY_METHODS` to either reader when most class methods go

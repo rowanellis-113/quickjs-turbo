@@ -19,7 +19,7 @@ elseif(
     OR QJS_ENABLE_TSAN
     OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
-    OR NOT QJS_BACKPORT_CONTEXT_OOM)
+    OR NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     set(frame_unavailable
         "MACOS_ARM64 currently requires static qjs, source overlays, no unqualified sanitizers or old VM diagnostics"
     )

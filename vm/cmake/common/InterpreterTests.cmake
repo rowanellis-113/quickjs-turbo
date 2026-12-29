@@ -1,7 +1,7 @@
 # Keep the upstream test layout and run semantic checks for both C and native
 # backends. Native-only executables link against the actual qjs archive.
 enable_testing()
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_executable(interpreter-test-promise_oom tests/common/native_promise_oom.c)
     target_compile_features(interpreter-test-promise_oom PRIVATE c_std_11)
     target_link_libraries(interpreter-test-promise_oom PRIVATE qjs)
@@ -366,7 +366,7 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE")
                                                                     "QJS_DISABLE_ARRAY_COPY_GROW=1")
 endif()
 
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     foreach(concat_mode native c disabled)
         add_test(NAME interpreter-string-concat-${concat_mode}
                  COMMAND qjs_exe -m
@@ -943,7 +943,7 @@ foreach(async_kind generator ordinary)
 endforeach()
 
 # Common compiler semantics and public owners; meaningful on native and portable backends.
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_executable(interpreter-test-compiler-plan tests/common/native_compiler_plan.c)
     target_compile_features(interpreter-test-compiler-plan PRIVATE c_std_11)
     target_link_libraries(interpreter-test-compiler-plan PRIVATE qjs)
@@ -980,7 +980,7 @@ if(QJS_BACKPORT_CONTEXT_OOM)
 endif()
 
 # Public semantics and interrupt ownership for resolved Symbol conditions.
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_executable(interpreter-test-symbol-conditions tests/common/native_symbol_conditions.c)
     target_compile_features(interpreter-test-symbol-conditions PRIVATE c_std_11)
     target_link_libraries(interpreter-test-symbol-conditions PRIVATE qjs)
@@ -1019,7 +1019,7 @@ if(QJS_BACKPORT_CONTEXT_OOM)
 endif()
 
 if(QJS_HYBRID_GC
-   AND QJS_BACKPORT_CONTEXT_OOM
+   AND QJS_ENABLE_TURBO_CORE_OVERLAY
    AND NOT QJS_BACKPORT_NATIVE_MODULES)
     set(_qjs_hybrid_gc_specs
         "default::3" "off:QJS_DISABLE_HYBRID_GC=1:0" "no-partial:QJS_DISABLE_PARTIAL_CYCLE=1:2"
@@ -1194,7 +1194,7 @@ if(QJS_ENABLE_ASAN)
     endif()
 endif()
 
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_test(NAME interpreter-keyed-async-fastpaths
              COMMAND qjs_exe --std
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
@@ -1318,6 +1318,79 @@ if(Python3_EXECUTABLE
         interpreter-debugger-overlay-contract
         PROPERTIES PASS_REGULAR_EXPRESSION "DEBUGGER_OVERLAY_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
                    "Traceback|RuntimeError|ValueError")
+    if(QJS_BUILD_CLI
+       AND qjsc_cli_source STREQUAL qjsc_cli_gen
+       AND NOT CMAKE_CROSSCOMPILING
+       AND NOT QJS_DISABLE_PARSER)
+        if(QJS_ENABLE_TURBO_CORE_OVERLAY)
+            set(_qjs_expect_qbcv2 1)
+        else()
+            set(_qjs_expect_qbcv2 0)
+        endif()
+        add_test(
+            NAME interpreter-qjsc-qbc-v2-contract
+            COMMAND
+                "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_qjsc_qbc_v2.py" --qjsc
+                "$<TARGET_FILE:qjsc>" --expect-qbc-v2 "${_qjs_expect_qbcv2}")
+        set_tests_properties(
+            interpreter-qjsc-qbc-v2-contract
+            PROPERTIES PASS_REGULAR_EXPRESSION "QJSC_QBC_V2_CONTRACT_OK" FAIL_REGULAR_EXPRESSION
+                       "Traceback|RuntimeError|ValueError")
+    endif()
+endif()
+if(QJS_BUILD_CLI
+   AND qjsc_cli_source STREQUAL qjsc_cli_gen
+   AND NOT CMAKE_CROSSCOMPILING
+   AND NOT QJS_DISABLE_PARSER
+   AND NOT EMSCRIPTEN
+   AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+    set(_qjs_e_fixture_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/fixtures/qjsc_e")
+    set(_qjs_e_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/test-qjsc-e")
+    set(_qjs_e_app_c "${_qjs_e_gen_dir}/app.c")
+    set(_qjs_e_legacy_c "${_qjs_e_gen_dir}/app_legacy.c")
+
+    add_custom_command(
+        OUTPUT "${_qjs_e_app_c}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qjs_e_gen_dir}"
+        COMMAND "$<TARGET_FILE:qjsc>" -e -o "${_qjs_e_app_c}" main.mjs
+        WORKING_DIRECTORY "${_qjs_e_fixture_dir}"
+        DEPENDS qjsc "${_qjs_e_fixture_dir}/main.mjs" "${_qjs_e_fixture_dir}/dep.mjs"
+        COMMENT "Generate qjsc -e QBC v2 standalone C test (generated/test-qjsc-e/app.c)"
+        VERBATIM)
+    add_executable(interpreter-test-qjsc_e_qbcv2 "${_qjs_e_app_c}")
+    add_qjs_libc_if_needed(interpreter-test-qjsc_e_qbcv2)
+    target_include_directories(interpreter-test-qjsc_e_qbcv2 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+                                                                     "${QJS_UPSTREAM_DIR}")
+    target_compile_definitions(interpreter-test-qjsc_e_qbcv2 PRIVATE ${qjs_defines})
+    target_link_libraries(interpreter-test-qjsc_e_qbcv2 PRIVATE qjs)
+    add_test(
+        NAME interpreter-qjsc-e-qbc-v2
+        COMMAND interpreter-test-qjsc_e_qbcv2
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(interpreter-qjsc-e-qbc-v2 PROPERTIES PASS_REGULAR_EXPRESSION
+                                                              "QJSC_E_TWO_MODULE_OK 42")
+
+    add_custom_command(
+        OUTPUT "${_qjs_e_legacy_c}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_qjs_e_gen_dir}"
+        COMMAND "$<TARGET_FILE:qjsc>" --legacy-bytecode -e -o "${_qjs_e_legacy_c}" main.mjs
+        WORKING_DIRECTORY "${_qjs_e_fixture_dir}"
+        DEPENDS qjsc "${_qjs_e_fixture_dir}/main.mjs" "${_qjs_e_fixture_dir}/dep.mjs"
+        COMMENT "Generate qjsc --legacy-bytecode -e C test (generated/test-qjsc-e/app_legacy.c)"
+        VERBATIM)
+    add_executable(interpreter-test-qjsc_e_legacy "${_qjs_e_legacy_c}")
+    add_qjs_libc_if_needed(interpreter-test-qjsc_e_legacy)
+    target_include_directories(interpreter-test-qjsc_e_legacy PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+                                                                      "${QJS_UPSTREAM_DIR}")
+    target_compile_definitions(interpreter-test-qjsc_e_legacy PRIVATE ${qjs_defines})
+    target_link_libraries(interpreter-test-qjsc_e_legacy PRIVATE qjs)
+    add_test(
+        NAME interpreter-qjsc-e-legacy
+        COMMAND interpreter-test-qjsc_e_legacy
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(interpreter-qjsc-e-legacy PROPERTIES PASS_REGULAR_EXPRESSION
+                                                              "QJSC_E_TWO_MODULE_OK 42")
 endif()
 if(QJS_DEBUGGER)
     add_executable(interpreter-test-debugger_core tests/common/test_debugger_core.c)
@@ -1897,7 +1970,7 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                            180)
         endif()
         if(QJS_HYBRID_GC
-           AND QJS_BACKPORT_CONTEXT_OOM
+           AND QJS_ENABLE_TURBO_CORE_OVERLAY
            AND NOT QJS_BACKPORT_NATIVE_MODULES)
             add_test(NAME ${_tjit_pfx}-hybrid-gc
                      COMMAND qjs_exe --std
@@ -1913,7 +1986,7 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                            TIMEOUT
                            240)
         endif()
-        if(QJS_BACKPORT_CONTEXT_OOM)
+        if(QJS_ENABLE_TURBO_CORE_OVERLAY)
             add_test(
                 NAME ${_tjit_pfx}-keyed-async-fastpaths
                 COMMAND qjs_exe --std
@@ -2119,7 +2192,7 @@ if(QJS_ENABLE_ASAN
         stability-fuzz-regexp-json
         stability-fuzz-gc-graph)
     if(QJS_HYBRID_GC
-       AND QJS_BACKPORT_CONTEXT_OOM
+       AND QJS_ENABLE_TURBO_CORE_OVERLAY
        AND NOT QJS_BACKPORT_NATIVE_MODULES)
         list(
             APPEND

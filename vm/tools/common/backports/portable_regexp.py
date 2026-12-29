@@ -26,7 +26,7 @@ def apply_wire_source_offsets_and_inline_pc2line(body, preserve_lines=False):
     js_mallocz call count (3) for native own-bytecode verification.
     """
     edits = [
-        # QBC v3 reuses the standard module descriptor. Its entry lives in the
+        # QBC v2 modules reuse the standard module descriptor. Its entry lives in the
         # function directory, never in a second copy of the bytecode tree.
         (
             "static int JS_WriteModule(BCWriterState *s, JSValueConst obj)",
@@ -434,7 +434,7 @@ def portable_core(text, source, build):
     wo_new = (
         "    if (unlikely((flags & (JS_WRITE_OBJ_BYTECODE | (1 << 16))) ==\n"
         "                 (JS_WRITE_OBJ_BYTECODE | (1 << 16)) &&\n"
-        "                 JS_VALUE_GET_TAG(obj) == JS_TAG_FUNCTION_BYTECODE)) {\n"
+        "                 qjs_qbc_can_write_lazy_obj(obj))) {\n"
         "        if (psab_tab) {\n"
         "            psab_tab->tab = NULL;\n"
         "            psab_tab->len = 0;\n"

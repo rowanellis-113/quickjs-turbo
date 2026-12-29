@@ -102,7 +102,7 @@ elseif(
     )
 elseif(QJS_INTERP_FRAME_DIAGNOSTICS)
     set(frame_unavailable "macOS native diagnostic record profile is not implemented yet")
-elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
+elseif(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     set(frame_unavailable "macOS native backend requires the source-bound core overlay")
 elseif(_qjs_macos_bad_abi_flag)
     set(frame_unavailable

@@ -56,13 +56,19 @@ original:
 /* Native compound interpreter entry. This does not call the general
  * locale builtin:mode0/2fall back BEFORE eliding any frame,so its original
  * first-use/OFF normalization allocation and all observable work stay rooted. */
-#if defined(_WIN64) && (defined(__GNUC__) || defined(_MSC_VER)) && defined(QJS_PROPERTY_IC)
+#if (defined(QJS_ENABLE_LOCALE_COMPARE_COMPOUND) ||                                                \
+     (defined(_WIN64) && (defined(__GNUC__) || defined(_MSC_VER)))) &&                             \
+    defined(QJS_PROPERTY_IC)
 #ifdef _MSC_VER
 #define CALL_LINK_INLINE __forceinline
+#ifndef COMPOUND_NOINLINE
 #define COMPOUND_NOINLINE __declspec(noinline)
+#endif
 #else
 #define CALL_LINK_INLINE inline __attribute__((always_inline))
+#ifndef COMPOUND_NOINLINE
 #define COMPOUND_NOINLINE __attribute__((noipa))
+#endif
 #endif
 /* Complete immutable JS wrapper / borrowed ordinary-data / pure builtin proof.
  * No allocation, observable callback, RC/store, poll, or exception. The

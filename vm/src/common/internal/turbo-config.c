@@ -26,16 +26,7 @@
 #define QJS_TURBO_STORE_PTR(p, v)                                                                  \
     ((void)InterlockedExchangePointer((PVOID volatile *)(p), (PVOID)(v)))
 #else
-#if !defined(__GNUC__) && !defined(__clang__)
-#include <pthread.h>
-#endif
-#define QJS_TURBO_ATOMIC_I32 volatile int32_t
-#define QJS_TURBO_ATOMIC_U32 uint32_t
-#define QJS_TURBO_ATOMIC_PTR(T) T volatile
-#define QJS_TURBO_LOAD_I32(p) (*(p))
-#define QJS_TURBO_STORE_I32(p, v) (*(p) = (v))
-#define QJS_TURBO_LOAD_PTR(p) (*(p))
-#define QJS_TURBO_STORE_PTR(p, v) (*(p) = (v))
+#error "QuickJS-Turbo requires C11 <stdatomic.h> or Win32 Interlocked atomics"
 #endif
 
 static QJS_TURBO_ATOMIC_I32 g_own_bytecode_tail = QJS_TURBO_DEFAULT;
@@ -46,9 +37,6 @@ static QJS_TURBO_ATOMIC_I32 g_hybrid_gc = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_binding_cell = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_fast_value_pools = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_U32 g_runtime_mega_serial = 0;
-#if defined(__STDC_NO_ATOMICS__) && !defined(_WIN32) && !defined(__GNUC__) && !defined(__clang__)
-static pthread_mutex_t g_runtime_mega_serial_lock = PTHREAD_MUTEX_INITIALIZER;
-#endif
 
 static QJS_TURBO_ATOMIC_PTR(qjs_turbo_tail_apply_fn) g_tail_apply_hook;
 static QJS_TURBO_ATOMIC_PTR(qjs_turbo_tail_query_fn) g_tail_query_hook;
@@ -62,25 +50,6 @@ void qjs_turbo_register_own_bytecode_hooks(qjs_turbo_tail_apply_fn apply_fn,
     tail_pref = QJS_TURBO_LOAD_I32(&g_own_bytecode_tail);
     if (apply_fn && tail_pref != QJS_TURBO_DEFAULT)
         apply_fn(tail_pref != QJS_TURBO_OFF);
-}
-
-static int valid_tristate(int32_t v)
-{
-    return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
-}
-
-static int valid_options_flags(uint32_t flags)
-{
-    uint32_t fp_bits = flags & QJS_TURBO_OPT_VALID_MASK;
-    if ((flags & ~QJS_TURBO_OPT_VALID_MASK) != 0u)
-        return 0;
-#ifdef QJS_TURBO_NO_CORE_OVERLAY
-    if (fp_bits & QJS_TURBO_OPT_FAST_POOLS_ON)
-        return 0;
-#endif
-    if ((fp_bits & (fp_bits - 1u)) != 0u)
-        return 0;
-    return 1;
 }
 
 int qjs_turbo_own_bytecode_tail_disabled(void)
@@ -176,14 +145,7 @@ int qjs_turbo_default_fast_value_pools(void)
 
 JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
 {
-    if (!opts)
-        return -1;
-    if (opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
-        return -1;
-    if (!valid_tristate(opts->own_bytecode_tail) || !valid_tristate(opts->property_ic) ||
-        !valid_tristate(opts->frame_backend) || !valid_tristate(opts->hybrid_gc) ||
-        !valid_tristate(opts->binding_cell) || opts->property_ic_warmup < QJS_TURBO_DEFAULT ||
-        !valid_options_flags(opts->flags))
+    if (!qjs_turbo_valid_options(opts))
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT) {
@@ -265,22 +227,6 @@ static uint32_t turbo_alloc_runtime_mega_serial(void)
             cur)
             return next;
     }
-#elif defined(__GNUC__) || defined(__clang__)
-    uint32_t cur = __atomic_load_n(&g_runtime_mega_serial, __ATOMIC_RELAXED);
-    for (;;) {
-        if (cur == UINT32_MAX)
-            return 0u;
-        if (__atomic_compare_exchange_n(&g_runtime_mega_serial, &cur, cur + 1u, 1, __ATOMIC_RELAXED,
-                                        __ATOMIC_RELAXED))
-            return cur + 1u;
-    }
-#else
-    uint32_t res = 0u;
-    pthread_mutex_lock(&g_runtime_mega_serial_lock);
-    if (g_runtime_mega_serial < UINT32_MAX)
-        res = ++g_runtime_mega_serial;
-    pthread_mutex_unlock(&g_runtime_mega_serial_lock);
-    return res;
 #endif
 }
 
@@ -338,15 +284,6 @@ uint32_t qjs_test_runtime_mega_serial_swap(uint32_t new_val)
     return atomic_exchange_explicit(&g_runtime_mega_serial, new_val, memory_order_acq_rel);
 #elif defined(_WIN32)
     return (uint32_t)InterlockedExchange(&g_runtime_mega_serial, (LONG)new_val);
-#elif defined(__GNUC__) || defined(__clang__)
-    return __atomic_exchange_n(&g_runtime_mega_serial, new_val, __ATOMIC_ACQ_REL);
-#else
-    uint32_t prev;
-    pthread_mutex_lock(&g_runtime_mega_serial_lock);
-    prev = g_runtime_mega_serial;
-    g_runtime_mega_serial = new_val;
-    pthread_mutex_unlock(&g_runtime_mega_serial_lock);
-    return prev;
 #endif
 }
 #endif
@@ -355,14 +292,7 @@ uint32_t qjs_test_runtime_mega_serial_swap(uint32_t new_val)
 /* Fallback definitions when built without the declared core overlay. */
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts)
 {
-    if (!rt || !opts)
-        return -1;
-    if (opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
-        return -1;
-    if (!valid_tristate(opts->own_bytecode_tail) || !valid_tristate(opts->property_ic) ||
-        !valid_tristate(opts->frame_backend) || !valid_tristate(opts->hybrid_gc) ||
-        !valid_tristate(opts->binding_cell) || opts->property_ic_warmup < QJS_TURBO_DEFAULT ||
-        !valid_options_flags(opts->flags))
+    if (!rt || !qjs_turbo_valid_options(opts))
         return -1;
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1;
@@ -502,10 +432,6 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecode(JSContext *ctx, size_t *psize, JSValueC
         *psize = 0;
     if (!ctx)
         return NULL;
-    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
-        JS_ThrowTypeError(ctx, "QBC modules require the turbo core overlay");
-        return NULL;
-    }
     return JS_WriteObject(ctx, psize, obj,
                           JS_WRITE_OBJ_BYTECODE |
                               (flags & (JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG |

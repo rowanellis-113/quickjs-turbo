@@ -792,7 +792,7 @@ endif()
 list(APPEND qjs_defines QJS_TURBO_BACKEND_ID=${qjs_turbo_backend_id}
      "QJS_TURBO_BACKEND_NAME=\"${qjs_turbo_backend_name}\""
      QJS_TURBO_PREGEN_ASM=${qjs_turbo_pregen_asm})
-if(NOT QJS_BACKPORT_CONTEXT_OOM)
+if(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     list(APPEND qjs_defines QJS_TURBO_NO_CORE_OVERLAY=1)
 endif()
 
@@ -946,7 +946,7 @@ elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE
                                                 "${CMAKE_CURRENT_BINARY_DIR}")
     list(APPEND qjs_sources $<TARGET_OBJECTS:qjs-core>)
 endif()
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     list(APPEND qjs_sources src/common/bytecode/compiler-plan.c)
 endif()
 if(QJS_BUILD_LIBC
@@ -1174,7 +1174,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
             target_sources(qjs PRIVATE "${qjs_arm_atod}" asm/arm64/linux/bigint-release.S)
         endif()
     endif()
-    if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_BACKPORT_CONTEXT_OOM)
+    if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_ENABLE_TURBO_CORE_OVERLAY)
         set(qjs_arm_projection "${qjs_arm_vm_dir}/quickjs-linux-compiler-projection.c")
         if(NOT QJS_USE_PREGEN_ASM)
             set_source_files_properties("${qjs_arm_projection}" PROPERTIES GENERATED TRUE)
@@ -1423,7 +1423,29 @@ endif()
 #
 
 if(QJS_BUILD_CLI)
-    add_executable(qjsc "${QJS_UPSTREAM_DIR}/qjsc.c")
+    set(qjsc_cli_source "${QJS_UPSTREAM_DIR}/qjsc.c")
+    set(qjsc_cli_gen "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/qjsc.c")
+    if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
+        if(QJS_PREGEN_HAS_QJSC)
+            set(qjsc_cli_source "${qjsc_cli_gen}")
+        endif()
+    else()
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            add_custom_command(
+                OUTPUT "${qjsc_cli_gen}" "${CMAKE_CURRENT_BINARY_DIR}/generated/cli/QJSC-CLI.json"
+                COMMAND
+                    "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py" --source-root
+                    "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
+                DEPENDS "${QJS_UPSTREAM_DIR}/qjsc.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py"
+                COMMENT "Generate qjsc QBC v2 overlay (generated/cli/qjsc.c)"
+                VERBATIM)
+            set(qjsc_cli_source "${qjsc_cli_gen}")
+        endif()
+    endif()
+    add_executable(qjsc "${qjsc_cli_source}")
     add_qjs_libc_if_needed(qjsc)
     add_static_if_needed(qjsc)
     target_compile_definitions(qjsc PRIVATE ${qjs_defines})
@@ -1449,6 +1471,7 @@ if(QJS_BUILD_CLI)
                     "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
                 DEPENDS "${QJS_UPSTREAM_DIR}/qjs.c"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                 COMMENT "Generate CLI inspector overlay (generated/cli/qjs.c)"
                 VERBATIM)
@@ -1456,15 +1479,19 @@ if(QJS_BUILD_CLI)
         set(qjs_cli_source "${qjs_cli_gen}")
         set_source_files_properties(
             "${qjs_cli_gen}"
-            PROPERTIES OBJECT_DEPENDS
-                       "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+            PROPERTIES
+                OBJECT_DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+        )
     elseif(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
         if(QJS_PREGEN_HAS_CLI)
             set(qjs_cli_source "${qjs_cli_gen}")
             set_source_files_properties(
                 "${qjs_cli_gen}"
-                PROPERTIES OBJECT_DEPENDS
-                           "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+                PROPERTIES
+                    OBJECT_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+            )
         endif()
     else()
         find_package(Python3 QUIET COMPONENTS Interpreter)
@@ -1477,14 +1504,17 @@ if(QJS_BUILD_CLI)
                     "${CMAKE_CURRENT_SOURCE_DIR}" --build-root "${CMAKE_CURRENT_BINARY_DIR}"
                 DEPENDS "${QJS_UPSTREAM_DIR}/qjs.c"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                 COMMENT "Generate CLI inspector overlay (generated/cli/qjs.c)"
                 VERBATIM)
             set(qjs_cli_source "${qjs_cli_gen}")
             set_source_files_properties(
                 "${qjs_cli_gen}"
-                PROPERTIES OBJECT_DEPENDS
-                           "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc")
+                PROPERTIES
+                    OBJECT_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+            )
         endif()
     endif()
     add_executable(qjs_exe "${QJS_UPSTREAM_DIR}/gen/repl.c" "${QJS_UPSTREAM_DIR}/gen/standalone.c"

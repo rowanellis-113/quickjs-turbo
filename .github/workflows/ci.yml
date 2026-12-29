@@ -121,7 +121,7 @@ jobs:
             -DQJS_FRAME_BACKEND=LINUX_X86_64 \
             -DQJS_FRAME_BUILD_TESTS=OFF \
             -DQJS_BUILD_CLI=OFF \
-            -DQJS_BACKPORT_CONTEXT_OOM=ON \
+            -DQJS_ENABLE_TURBO_CORE_OVERLAY=ON \
             -DQJS_FRAME_EXPERIMENTAL_COMPARE=ON \
             -DQJS_BACKPORT_COMPUTED_ASSIGN=ON \
             -DQJS_BACKPORT_VALUE64_INIT=ON \
@@ -637,7 +637,7 @@ jobs:
             -DQJS_ENABLE_UBSAN=ON \
             -DQJS_HYBRID_GC=ON \
             -DQJS_ASAN_POISON_ARENA=ON \
-            -DQJS_BACKPORT_CONTEXT_OOM=ON \
+            -DQJS_ENABLE_TURBO_CORE_OVERLAY=ON \
             -DQJS_FRAME_EXPERIMENTAL_COMPARE=ON \
             -DQJS_BACKPORT_COMPUTED_ASSIGN=ON \
             -DQJS_BACKPORT_VALUE64_INIT=ON \
@@ -1414,8 +1414,21 @@ jobs:
           if command -v node >/dev/null 2>&1; then
             ctest --test-dir build/wasi-portable-wjit/vm --no-tests=error --output-on-failure \
               -R '^(wjit-l2-fuzz-diff|wjit-l2-jit-gcstress)$'
+            # 64-bit native qjsc -b (default unified QBC v2) -> 32-bit WASI Tier-0 / WJIT L1 / WJIT L2 gate
+            cmake -S . -B build/host-qjsc -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DQJS_FRAME_BACKEND=PORTABLE \
+              -DQJS_BUILD_CLI=ON \
+              -DQJS_FRAME_BUILD_TESTS=OFF
+            cmake --build build/host-qjsc --parallel 4 --target qjsc
+            QBC_CROSS_DIR="$RUNNER_TEMP/qbc-cross-64to32"
+            python3 -B vm/tests/common/test_qjsc_qbc_v2.py \
+              --qjsc ./build/host-qjsc/vm/qjsc \
+              --emit-cross-fixtures "$QBC_CROSS_DIR"
             node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
-              build/wasi-tests/vm/interpreter-test-wasm_jit build/wasi-tests/vm/qjs
+              build/wasi-tests/vm/interpreter-test-wasm_jit build/wasi-tests/vm/qjs \
+              --qbc-dir "$QBC_CROSS_DIR"
             node --no-warnings vm/tests/wasm/test_wasi_jit_host.mjs \
-              build/wasi-portable-wjit/vm/interpreter-test-wasm_jit build/wasi-portable-wjit/vm/qjs
+              build/wasi-portable-wjit/vm/interpreter-test-wasm_jit build/wasi-portable-wjit/vm/qjs \
+              --qbc-dir "$QBC_CROSS_DIR"
           fi

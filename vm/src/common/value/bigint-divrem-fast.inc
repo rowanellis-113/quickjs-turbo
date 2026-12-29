@@ -19,6 +19,81 @@ static JSBigInt *js_bigint_from_stack_limbs(JSContext *ctx, const js_limb_t *tab
     return r;
 }
 
+#if defined(__SIZEOF_INT128__) || (defined(_MSC_VER) && defined(_M_X64))
+/* 64-bit branchless pseudo-Mersenne fold for P = 2^255 - c (e.g. Ed25519 2^255 - 19). */
+static inline void js_bigint_pm255_fold64(const uint64_t w[9], uint32_t c, uint64_t out[4])
+{
+    uint64_t c2 = (uint64_t)c * 2u;
+    uint64_t w0, w1, w2, w3, carry;
+#if defined(__SIZEOF_INT128__)
+    __uint128_t t;
+    t = (__uint128_t)w[0] + (__uint128_t)w[4] * c2 + (__uint128_t)w[8] * (c2 * c2);
+    w0 = (uint64_t)t;
+    t = (__uint128_t)w[1] + (__uint128_t)w[5] * c2 + (uint64_t)(t >> 64);
+    w1 = (uint64_t)t;
+    t = (__uint128_t)w[2] + (__uint128_t)w[6] * c2 + (uint64_t)(t >> 64);
+    w2 = (uint64_t)t;
+    t = (__uint128_t)w[3] + (__uint128_t)w[7] * c2 + (uint64_t)(t >> 64);
+    w3 = (uint64_t)t;
+    carry = (uint64_t)(t >> 64);
+#else
+    uint64_t p_hi, p_lo, p4_hi, p4_lo, acc_hi;
+    unsigned char cf;
+    p_lo = _umul128(w[4], c2, &p_hi);
+    p4_lo = _umul128(w[8], c2 * c2, &p4_hi);
+    cf = _addcarry_u64(0, w[0], p_lo, &w0);
+    acc_hi = p_hi + cf;
+    cf = _addcarry_u64(0, w0, p4_lo, &w0);
+    carry = acc_hi + p4_hi + cf;
+
+    p_lo = _umul128(w[5], c2, &p_hi);
+    cf = _addcarry_u64(0, w[1], p_lo, &w1);
+    acc_hi = p_hi + cf;
+    cf = _addcarry_u64(0, w1, carry, &w1);
+    carry = acc_hi + cf;
+
+    p_lo = _umul128(w[6], c2, &p_hi);
+    cf = _addcarry_u64(0, w[2], p_lo, &w2);
+    acc_hi = p_hi + cf;
+    cf = _addcarry_u64(0, w2, carry, &w2);
+    carry = acc_hi + cf;
+
+    p_lo = _umul128(w[7], c2, &p_hi);
+    cf = _addcarry_u64(0, w[3], p_lo, &w3);
+    acc_hi = p_hi + cf;
+    cf = _addcarry_u64(0, w3, carry, &w3);
+    carry = acc_hi + cf;
+#endif
+    uint64_t fold = (carry << 1) | (w3 >> 63);
+    w3 &= UINT64_C(0x7fffffffffffffff);
+    uint64_t add0 = fold * (uint64_t)c;
+    uint64_t nw0 = w0 + add0;
+    if (unlikely(nw0 < w0)) {
+        w0 = nw0;
+        if (++w1 == 0u && ++w2 == 0u && (++w3 >> 63)) {
+            w3 &= UINT64_C(0x7fffffffffffffff);
+            uint64_t nw1 = w0 + (uint64_t)c;
+            if (nw1 < w0 && ++w1 == 0u && ++w2 == 0u)
+                w3++;
+            w0 = nw1;
+        }
+    } else {
+        w0 = nw0;
+    }
+    if (unlikely(w3 == UINT64_C(0x7fffffffffffffff) && w2 == UINT64_MAX && w1 == UINT64_MAX &&
+                 w0 >= (UINT64_C(0) - (uint64_t)c))) {
+        w0 += (uint64_t)c;
+        w1 = 0;
+        w2 = 0;
+        w3 = 0;
+    }
+    out[0] = w0;
+    out[1] = w1;
+    out[2] = w2;
+    out[3] = w3;
+}
+#endif
+
 static QJS_BIGINT_COLD_CODE int js_bigint_try_mod_pm(JSContext *ctx, js_limb_t *stk_r, int na,
                                                      const js_limb_t *stk_b, int nb, int a_sign,
                                                      JSBigInt **out)
@@ -42,101 +117,27 @@ static QJS_BIGINT_COLD_CODE int js_bigint_try_mod_pm(JSContext *ctx, js_limb_t *
 #if defined(__SIZEOF_INT128__) || (defined(_MSC_VER) && defined(_M_X64))
     /* 64-bit branchless pseudo-Mersenne fast path for P = 2^255 - c (e.g. Ed25519 2^255 - 19). */
     if (nb == 8 && top == UINT32_C(0x7fffffff) && na <= 17) {
+        uint64_t w[9], r[4];
         for (i = na; i < 18; i++)
             stk_r[i] = 0;
-        uint64_t lo0 = (uint64_t)stk_r[0] | ((uint64_t)stk_r[1] << 32);
-        uint64_t lo1 = (uint64_t)stk_r[2] | ((uint64_t)stk_r[3] << 32);
-        uint64_t lo2 = (uint64_t)stk_r[4] | ((uint64_t)stk_r[5] << 32);
-        uint64_t lo3 = (uint64_t)stk_r[6] | ((uint64_t)stk_r[7] << 32);
-        uint64_t hi0 = (uint64_t)stk_r[8] | ((uint64_t)stk_r[9] << 32);
-        uint64_t hi1 = (uint64_t)stk_r[10] | ((uint64_t)stk_r[11] << 32);
-        uint64_t hi2 = (uint64_t)stk_r[12] | ((uint64_t)stk_r[13] << 32);
-        uint64_t hi3 = (uint64_t)stk_r[14] | ((uint64_t)stk_r[15] << 32);
-        uint64_t hi4 = (uint64_t)stk_r[16];
-        uint64_t c2 = (uint64_t)c * 2u;
-        uint64_t w0, w1, w2, w3, carry;
-#if defined(__SIZEOF_INT128__)
-        __uint128_t t;
-        t = (__uint128_t)lo0 + (__uint128_t)hi0 * c2 + (__uint128_t)hi4 * (c2 * c2);
-        w0 = (uint64_t)t;
-        t = (__uint128_t)lo1 + (__uint128_t)hi1 * c2 + (uint64_t)(t >> 64);
-        w1 = (uint64_t)t;
-        t = (__uint128_t)lo2 + (__uint128_t)hi2 * c2 + (uint64_t)(t >> 64);
-        w2 = (uint64_t)t;
-        t = (__uint128_t)lo3 + (__uint128_t)hi3 * c2 + (uint64_t)(t >> 64);
-        w3 = (uint64_t)t;
-        carry = (uint64_t)(t >> 64);
-#else
-        uint64_t p_hi, p_lo, p4_hi, p4_lo, acc_hi;
-        unsigned char cf;
-        p_lo = _umul128(hi0, c2, &p_hi);
-        p4_lo = _umul128(hi4, c2 * c2, &p4_hi);
-        cf = _addcarry_u64(0, lo0, p_lo, &w0);
-        acc_hi = p_hi + cf;
-        cf = _addcarry_u64(0, w0, p4_lo, &w0);
-        carry = acc_hi + p4_hi + cf;
-
-        p_lo = _umul128(hi1, c2, &p_hi);
-        cf = _addcarry_u64(0, lo1, p_lo, &w1);
-        acc_hi = p_hi + cf;
-        cf = _addcarry_u64(0, w1, carry, &w1);
-        carry = acc_hi + cf;
-
-        p_lo = _umul128(hi2, c2, &p_hi);
-        cf = _addcarry_u64(0, lo2, p_lo, &w2);
-        acc_hi = p_hi + cf;
-        cf = _addcarry_u64(0, w2, carry, &w2);
-        carry = acc_hi + cf;
-
-        p_lo = _umul128(hi3, c2, &p_hi);
-        cf = _addcarry_u64(0, lo3, p_lo, &w3);
-        acc_hi = p_hi + cf;
-        cf = _addcarry_u64(0, w3, carry, &w3);
-        carry = acc_hi + cf;
-#endif
-        uint64_t fold = (carry << 1) | (w3 >> 63);
-        w3 &= UINT64_C(0x7fffffffffffffff);
-        uint64_t add0 = fold * (uint64_t)c;
-        uint64_t nw0 = w0 + add0;
-        uint64_t fc = (nw0 < w0) ? 1u : 0u;
-        w0 = nw0;
-        if (unlikely(fc)) {
-            w1 += 1u;
-            if (w1 == 0u) {
-                w2 += 1u;
-                if (w2 == 0u) {
-                    w3 += 1u;
-                    if (w3 >> 63) {
-                        w3 &= UINT64_C(0x7fffffffffffffff);
-                        uint64_t nw = w0 + (uint64_t)c;
-                        if (nw < w0) {
-                            w1++;
-                            if (w1 == 0u) {
-                                w2++;
-                                if (w2 == 0u)
-                                    w3++;
-                            }
-                        }
-                        w0 = nw;
-                    }
-                }
-            }
-        }
-        if (unlikely(w3 == UINT64_C(0x7fffffffffffffff) && w2 == UINT64_MAX && w1 == UINT64_MAX &&
-                     w0 >= (UINT64_C(0) - (uint64_t)c))) {
-            w0 += (uint64_t)c;
-            w1 = 0;
-            w2 = 0;
-            w3 = 0;
-        }
-        stk_r[0] = (js_limb_t)w0;
-        stk_r[1] = (js_limb_t)(w0 >> 32);
-        stk_r[2] = (js_limb_t)w1;
-        stk_r[3] = (js_limb_t)(w1 >> 32);
-        stk_r[4] = (js_limb_t)w2;
-        stk_r[5] = (js_limb_t)(w2 >> 32);
-        stk_r[6] = (js_limb_t)w3;
-        stk_r[7] = (js_limb_t)(w3 >> 32);
+        w[0] = (uint64_t)stk_r[0] | ((uint64_t)stk_r[1] << 32);
+        w[1] = (uint64_t)stk_r[2] | ((uint64_t)stk_r[3] << 32);
+        w[2] = (uint64_t)stk_r[4] | ((uint64_t)stk_r[5] << 32);
+        w[3] = (uint64_t)stk_r[6] | ((uint64_t)stk_r[7] << 32);
+        w[4] = (uint64_t)stk_r[8] | ((uint64_t)stk_r[9] << 32);
+        w[5] = (uint64_t)stk_r[10] | ((uint64_t)stk_r[11] << 32);
+        w[6] = (uint64_t)stk_r[12] | ((uint64_t)stk_r[13] << 32);
+        w[7] = (uint64_t)stk_r[14] | ((uint64_t)stk_r[15] << 32);
+        w[8] = (uint64_t)stk_r[16];
+        js_bigint_pm255_fold64(w, (uint32_t)c, r);
+        stk_r[0] = (js_limb_t)r[0];
+        stk_r[1] = (js_limb_t)(r[0] >> 32);
+        stk_r[2] = (js_limb_t)r[1];
+        stk_r[3] = (js_limb_t)(r[1] >> 32);
+        stk_r[4] = (js_limb_t)r[2];
+        stk_r[5] = (js_limb_t)(r[2] >> 32);
+        stk_r[6] = (js_limb_t)r[3];
+        stk_r[7] = (js_limb_t)(r[3] >> 32);
         stk_r[8] = 0;
         if (a_sign)
             js_mp_neg(stk_r, stk_r, 9);
@@ -239,70 +240,9 @@ static QJS_BIGINT_COLD_CODE JSBigInt *js_bigint_mod_pm255_direct(JSContext *ctx,
         if (na & 1u)
             w[nw - 1u] &= UINT64_C(0xffffffff);
     }
-    uint64_t c2 = (uint64_t)c * 2u;
-    uint64_t w0, w1, w2, w3, carry;
-#if defined(__SIZEOF_INT128__)
-    __uint128_t t;
-    t = (__uint128_t)w[0] + (__uint128_t)w[4] * c2 + (__uint128_t)w[8] * (c2 * c2);
-    w0 = (uint64_t)t;
-    t = (__uint128_t)w[1] + (__uint128_t)w[5] * c2 + (uint64_t)(t >> 64);
-    w1 = (uint64_t)t;
-    t = (__uint128_t)w[2] + (__uint128_t)w[6] * c2 + (uint64_t)(t >> 64);
-    w2 = (uint64_t)t;
-    t = (__uint128_t)w[3] + (__uint128_t)w[7] * c2 + (uint64_t)(t >> 64);
-    w3 = (uint64_t)t;
-    carry = (uint64_t)(t >> 64);
-#elif defined(_MSC_VER) && defined(_M_X64)
-    uint64_t p_hi, p_lo, p4_hi, p4_lo, acc_hi;
-    unsigned char cf;
-    p_lo = _umul128(w[4], c2, &p_hi);
-    p4_lo = _umul128(w[8], c2 * c2, &p4_hi);
-    cf = _addcarry_u64(0, w[0], p_lo, &w0);
-    acc_hi = p_hi + cf;
-    cf = _addcarry_u64(0, w0, p4_lo, &w0);
-    carry = acc_hi + p4_hi + cf;
-
-    p_lo = _umul128(w[5], c2, &p_hi);
-    cf = _addcarry_u64(0, w[1], p_lo, &w1);
-    acc_hi = p_hi + cf;
-    cf = _addcarry_u64(0, w1, carry, &w1);
-    carry = acc_hi + cf;
-
-    p_lo = _umul128(w[6], c2, &p_hi);
-    cf = _addcarry_u64(0, w[2], p_lo, &w2);
-    acc_hi = p_hi + cf;
-    cf = _addcarry_u64(0, w2, carry, &w2);
-    carry = acc_hi + cf;
-
-    p_lo = _umul128(w[7], c2, &p_hi);
-    cf = _addcarry_u64(0, w[3], p_lo, &w3);
-    acc_hi = p_hi + cf;
-    cf = _addcarry_u64(0, w3, carry, &w3);
-    carry = acc_hi + cf;
-#endif
-    uint64_t fold = (carry << 1) | (w3 >> 63);
-    w3 &= UINT64_C(0x7fffffffffffffff);
-    uint64_t add0 = fold * (uint64_t)c;
-    uint64_t nw0 = w0 + add0;
-    if (unlikely(nw0 < w0)) {
-        w0 = nw0;
-        if (++w1 == 0u && ++w2 == 0u && (++w3 >> 63)) {
-            w3 &= UINT64_C(0x7fffffffffffffff);
-            uint64_t nw1 = w0 + (uint64_t)c;
-            if (nw1 < w0 && ++w1 == 0u && ++w2 == 0u)
-                w3++;
-            w0 = nw1;
-        }
-    } else {
-        w0 = nw0;
-    }
-    if (unlikely(w3 == UINT64_C(0x7fffffffffffffff) && w2 == UINT64_MAX && w1 == UINT64_MAX &&
-                 w0 >= (UINT64_C(0) - (uint64_t)c))) {
-        w0 += (uint64_t)c;
-        w1 = 0;
-        w2 = 0;
-        w3 = 0;
-    }
+    uint64_t r[4];
+    js_bigint_pm255_fold64(w, c, r);
+    uint64_t w0 = r[0], w1 = r[1], w2 = r[2], w3 = r[3];
     if (unlikely(a_sign && (w0 | w1 | w2 | w3) != 0u)) {
         uint64_t b0 = 0;
         uint64_t v0 = w0;

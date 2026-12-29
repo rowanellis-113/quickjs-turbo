@@ -18,6 +18,7 @@ typedef enum {
     OOM_MODE_QBC_V2_MULTI_ENTRY = 2,
     OOM_MODE_GC_SCHED_FAST_POOLS = 3,
     OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE = 4,
+    OOM_MODE_QBC_V2_MODULE = 5,
 } OomMode;
 
 typedef struct {
@@ -187,6 +188,14 @@ static const OomCase OOM_CASES[] = {
         "compute(15, 12);\n",
         OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE,
     },
+    {
+        "qbc_v2_module",
+        "export function doubleIt(x) { return x * 2; }\n"
+        "export class Calc { add(a, b) { return a + b; } }\n"
+        "const c = new Calc();\n"
+        "if (c.add(doubleIt(15), 12) !== 42) throw new Error('qbc_mod');\n",
+        OOM_MODE_QBC_V2_MODULE,
+    },
 };
 
 static void verify_allocator_alignment(void)
@@ -340,6 +349,42 @@ static int run_single_trial(const OomCase *tc, size_t fail_at, int *did_reject,
                 JS_FreeValue(ctx, fn_a);
             if (!JS_IsException(fn_b))
                 JS_FreeValue(ctx, fn_b);
+            val = JS_EXCEPTION;
+        }
+    } else if (tc->mode == OOM_MODE_QBC_V2_MODULE) {
+        JSValue mod = JS_Eval(ctx, tc->script, strlen(tc->script), "oom_mod.mjs",
+                              JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        if (!JS_IsException(mod)) {
+            size_t qlen = 0;
+            uint8_t *qbc = QJS_WriteLazyBytecode(ctx, &qlen, mod, 0);
+            JS_FreeValue(ctx, mod);
+            if (qbc) {
+                uint8_t *copy = (uint8_t *)malloc(qlen);
+                if (copy) {
+                    memcpy(copy, qbc, qlen);
+                    js_free(ctx, qbc);
+                    lazy_buf_handed_off = 1;
+                    JSValue loaded =
+                        QJS_ReadLazyBytecode(ctx, copy, qlen, oom_free_buf_cb, &lazy_buf_released,
+                                             QJS_READ_OBJ_LAZY_METHODS);
+                    if (!JS_IsException(loaded)) {
+                        if (JS_ResolveModule(ctx, loaded) == 0) {
+                            val = JS_EvalFunction(ctx, loaded);
+                        } else {
+                            JS_FreeValue(ctx, loaded);
+                            val = JS_EXCEPTION;
+                        }
+                    } else {
+                        val = JS_EXCEPTION;
+                    }
+                } else {
+                    js_free(ctx, qbc);
+                    val = JS_EXCEPTION;
+                }
+            } else {
+                val = JS_EXCEPTION;
+            }
+        } else {
             val = JS_EXCEPTION;
         }
     } else if (tc->mode == OOM_MODE_IMMUTABLE_SOURCE_INLINE_PC2LINE) {

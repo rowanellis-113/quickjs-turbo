@@ -39,7 +39,7 @@ elseif(
         AND NOT _qjs_san_native_ok)
     OR QJS_ENABLE_GC_STRESS
     OR QJS_INTERP_FRAME_DIAGNOSTICS
-    OR NOT QJS_BACKPORT_CONTEXT_OOM)
+    OR NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     set(frame_unavailable
         "ANDROID_X86_64 requires static qjs, source overlays, no unqualified sanitizers, GC stress, or old VM diagnostics"
     )

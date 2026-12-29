@@ -1,17 +1,6 @@
 # Explicit source overlays for the pinned upstream. Never edit checked-in core
 # inputs or weaken their hash checks. Receipts accompany the compiler input.
 option(QJS_ENABLE_TURBO_CORE_OVERLAY "Apply declared QuickJS-Turbo core source overlay" ON)
-if(DEFINED QJS_BACKPORT_CONTEXT_OOM)
-    set(QJS_ENABLE_TURBO_CORE_OVERLAY
-        ${QJS_BACKPORT_CONTEXT_OOM}
-        CACHE BOOL "Apply declared QuickJS-Turbo core source overlay" FORCE)
-endif()
-set(QJS_BACKPORT_CONTEXT_OOM ${QJS_ENABLE_TURBO_CORE_OVERLAY})
-option(QJS_FRAME_EXPERIMENTAL_ALLOCATOR
-       "Retired no-op compatibility option; upstream JSArenaState replaced FramePool" OFF)
-set(QJS_DEFAULT_EXPERIMENT_ALLOCATOR
-    ""
-    CACHE STRING "Retired no-op compatibility variable from FramePool experiment")
 option(QJS_FRAME_EXPERIMENTAL_COMPARE
        "Build mixed integer/double comparison ablation in native handlers" ON)
 option(QJS_BACKPORT_COMPUTED_ASSIGN
@@ -206,6 +195,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/dtoa-fast.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/map-string-keys.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/string-key-lookup.inc"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/non-thenable-common.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/promise/async-output.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo-debug.h"
@@ -217,6 +207,7 @@ function(qjs_apply_declared_backports target)
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-core.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/debug-heap.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/rt-fast-cache.h"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/fast-tls.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/turbo-config.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/internal/framework-fastpaths.inc"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/property/lazy-init.h"
@@ -248,7 +239,10 @@ function(qjs_apply_declared_backports target)
                  "${QJS_UPSTREAM_DIR}/quickjs.h"
                  "${QJS_UPSTREAM_DIR}/quickjs-libc.c"
                  "${QJS_UPSTREAM_DIR}/qjs.c"
+                 "${QJS_UPSTREAM_DIR}/qjsc.c"
                  "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjs_cli.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/backports/qjsc_cli.py"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h"
                  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
                  ${backport_core_dependencies}
                  ${backport_libc_dependencies})

@@ -588,4 +588,5 @@ def route_native_append(masm, gas, diagnostics, opcodes, out):
         lines = path.read_text(encoding="utf-8").splitlines()
         route(lines, "dirty_", dirty)
         emit_gas(lines, dirty, "dirty_interp_op_slow_add")
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        with path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write("\n".join(lines) + "\n")

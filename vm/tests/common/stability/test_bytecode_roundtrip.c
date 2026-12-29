@@ -207,6 +207,50 @@ int main(void)
         free(out5);
     }
 
+    /* Unified QBC v2 ES Module roundtrip (QJS_WriteLazyBytecode, JS_WriteObject(QJS_WRITE_OBJ_LAZY),
+     * and QJS_READ_OBJ_STATIC_BUF zero-copy read). */
+    {
+        static const char mod_src[] =
+            "export function mulAdd(a, b, c) { return a * b + c; }\n"
+            "export class Counter { bump(n) { return mulAdd(n, 3, 6); } }\n"
+            "export const value = (new Counter()).bump(12);\n";
+        JSContext *wm = JS_NewContext(rt);
+        STAB_CHECK(wm != NULL);
+        JSValue compiled = JS_Eval(wm, mod_src, sizeof(mod_src) - 1, "rt_mod.mjs",
+                                   JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        STAB_CHECK(!JS_IsException(compiled));
+        size_t mlen = 0;
+        uint8_t *mbuf =
+            JS_WriteObject(wm, &mlen, compiled, JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY);
+        JS_FreeValue(wm, compiled);
+        STAB_CHECK(mbuf != NULL && mlen > 32 && memcmp(mbuf, "QBC\0\2\0\0\0", 8) == 0 &&
+                   (mbuf[9] & 1u) == 1u);
+        uint8_t *mcopy = (uint8_t *)malloc(mlen);
+        STAB_CHECK(mcopy != NULL);
+        memcpy(mcopy, mbuf, mlen);
+        js_free(wm, mbuf);
+        JS_FreeContext(wm);
+
+        JSContext *rm = JS_NewContext(rt);
+        STAB_CHECK(rm != NULL);
+        JSValue loaded =
+            JS_ReadObject(rm, mcopy, mlen, JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_STATIC_BUF);
+        STAB_CHECK(!JS_IsException(loaded) && JS_VALUE_GET_TAG(loaded) == JS_TAG_MODULE);
+        STAB_CHECK(JS_ResolveModule(rm, loaded) == 0);
+        JSValue ev = JS_EvalFunction(rm, JS_DupValue(rm, loaded));
+        STAB_CHECK(!JS_IsException(ev));
+        JS_FreeValue(rm, ev);
+        JSValue ns = JS_GetModuleNamespace(rm, JS_VALUE_GET_PTR(loaded));
+        JSValue v = JS_GetPropertyStr(rm, ns, "value");
+        int32_t iv = 0;
+        STAB_CHECK(JS_ToInt32(rm, &iv, v) == 0 && iv == 42);
+        JS_FreeValue(rm, v);
+        JS_FreeValue(rm, ns);
+        JS_FreeValue(rm, loaded);
+        JS_FreeContext(rm);
+        free(mcopy);
+    }
+
     /* Corrupted & truncated bytecode resilience sweep (200 deterministic mutations across
      * legacy .qbc and QBC v2 containers via both JS_ReadObject and QJS_ReadLazyBytecode). */
     STAB_CHECK(sample_bc != NULL && sample_bc_len > 16);

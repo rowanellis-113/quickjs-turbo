@@ -5822,6 +5822,81 @@ static int test_u60_v018_turbo3_qbc_v2_wave_g15_and_pic_parity(void)
     CHECK(qbc_results[0] == qbc_results[1] && qbc_results[0] != 0,
           "u60 QBC v2 lazy bytecode matches eager bytecode under TJIT");
 
+    /* 1b. Unified QBC v2 ES Module roundtrip & hot TJIT tier-up (T=1 and T=16) parity. */
+    {
+        const char *qbc_mod_src =
+            "export function neverCalledModCold(x) { return 'mod_cold_' + (x * 999); }\n"
+            "export function hotModCalc(rounds) {\n"
+            "  let acc = 0;\n"
+            "  const shapes = [{ a: 2, b: 3 }, { a: 4, b: 5, c: 6 }, { x: 1, a: 7, b: 8 }];\n"
+            "  for (let r = 0; r < rounds; r++) {\n"
+            "    const o = shapes[r % 3];\n"
+            "    acc = (acc + o.a * 3 + o.b + r) | 0;\n"
+            "  }\n"
+            "  return acc;\n"
+            "}\n";
+        int32_t mod_results[2] = {0, 0};
+        for (int mode = 0; mode < 2; mode++) {
+            JSRuntime *rt_w = JS_NewRuntime();
+            CHECK(rt_w != NULL, "u60 mod rt_w");
+            JSContext *ctx_w = JS_NewContext(rt_w);
+            CHECK(ctx_w != NULL, "u60 mod ctx_w");
+            JSValue compiled = JS_Eval(ctx_w, qbc_mod_src, strlen(qbc_mod_src), "u60_qbc_mod.mjs",
+                                       JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+            CHECK(!JS_IsException(compiled), "u60 compile qbc mod");
+            size_t qbc_len = 0;
+            uint8_t *qbc_buf = JS_WriteObject(
+                ctx_w, &qbc_len, compiled,
+                mode == 0 ? (JS_WRITE_OBJ_BYTECODE | QJS_WRITE_OBJ_LAZY) : JS_WRITE_OBJ_BYTECODE);
+            CHECK(qbc_buf != NULL && qbc_len > 32, "u60 write qbc mod");
+            if (mode == 0) {
+                CHECK(qbc_buf[0] == 'Q' && qbc_buf[1] == 'B' && qbc_buf[2] == 'C' &&
+                          qbc_buf[3] == '\0' && qbc_buf[4] == 2 && (qbc_buf[9] & 1u) == 1u,
+                      "u60 QBC v2 module header");
+            }
+            JS_FreeValue(ctx_w, compiled);
+            uint8_t *static_copy = (uint8_t *)malloc(qbc_len);
+            CHECK(static_copy != NULL, "u60 mod static copy");
+            memcpy(static_copy, qbc_buf, qbc_len);
+            js_free(ctx_w, qbc_buf);
+            JS_FreeContext(ctx_w);
+            JS_FreeRuntime(rt_w);
+
+            JSRuntime *rt_r = JS_NewRuntime();
+            JSContext *ctx_r = JS_NewContext(rt_r);
+            JSValue loaded =
+                JS_ReadObject(ctx_r, static_copy, qbc_len,
+                              JS_READ_OBJ_BYTECODE | (mode == 0 ? QJS_READ_OBJ_STATIC_BUF : 0));
+            CHECK(!JS_IsException(loaded) && JS_VALUE_GET_TAG(loaded) == JS_TAG_MODULE,
+                  "u60 read qbc mod");
+            CHECK(JS_ResolveModule(ctx_r, loaded) == 0, "u60 resolve qbc mod");
+            JSValue ev = JS_EvalFunction(ctx_r, JS_DupValue(ctx_r, loaded));
+            CHECK(!JS_IsException(ev), "u60 eval qbc mod");
+            JS_FreeValue(ctx_r, ev);
+            JSValue ns = JS_GetModuleNamespace(ctx_r, JS_VALUE_GET_PTR(loaded));
+            JSValue fn = JS_GetPropertyStr(ctx_r, ns, "hotModCalc");
+            JSValue arg = JS_NewInt32(ctx_r, 120);
+            JSValue rv = JS_Call(ctx_r, fn, JS_UNDEFINED, 1, &arg);
+            CHECK(!JS_IsException(rv), "u60 call hotModCalc");
+            CHECK(JS_ToInt32(ctx_r, &mod_results[mode], rv) == 0, "u60 mod to int32");
+            JS_FreeValue(ctx_r, rv);
+            JS_FreeValue(ctx_r, fn);
+            JS_FreeValue(ctx_r, ns);
+            JS_FreeValue(ctx_r, loaded);
+            if (mode == 0) {
+                QJSLazyBytecodeStats lstats;
+                QJS_GetLazyBytecodeStats(rt_r, &lstats);
+                CHECK(lstats.funcs_total >= 3 && lstats.funcs_materialized < lstats.funcs_total,
+                      "u60 QBC v2 module uncalled cold export stays unmaterialized");
+            }
+            JS_FreeContext(ctx_r);
+            JS_FreeRuntime(rt_r);
+            free(static_copy);
+        }
+        CHECK(mod_results[0] == mod_results[1] && mod_results[0] != 0,
+              "u60 QBC v2 module matches eager module under TJIT");
+    }
+
     /* 2. Wave G1.5 Frame-Budget Deferred Free + TJIT Object/Array/Closure Pools + Re-entrant JS_PurgePropertyIC */
     {
         JSRuntime *rt = JS_NewRuntime();

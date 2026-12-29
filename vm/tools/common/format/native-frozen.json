@@ -175,7 +175,7 @@
       "format_check": true
     },
     "src/common/json/json_values.inc": {
-      "sha256": "1e5086d15e6e4827c03603ff32eebf31d9c6e7a6f528a1796b12bf0cd84566e0",
+      "sha256": "fa22da715bb33bcd1e05d1782a3b172e56ebf140d31ade803af4b7d2e0adf7ef",
       "reason": "handwritten source-text generator input; hash-protected and format-checked",
       "format_check": true
     },
