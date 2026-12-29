@@ -145,7 +145,11 @@ jobs:
       - name: Measure existing tests and incremental seeded coverage
         run: |
           mkdir -p build/results
-          ctest --test-dir build/cov --parallel 3 --output-on-failure -E '^interpreter-optimization-fuzz$'
+          # Under GCC --coverage -fprofile-update=atomic, each fork() inside tests/test_std.js's
+          # four synchronous os.exec() calls flushes .gcda counters via __gcov_fork(), pushing the
+          # upstream 100 ms pipe-handler timeout past its deadline. Non-coverage CI gates keep
+          # upstream-test-std active; exclude it only in this instrumented coverage run.
+          ctest --test-dir build/cov --parallel 3 --output-on-failure -E '^(interpreter-optimization-fuzz|upstream-test-std)$'
           python3 -B vm/ci/verify_test262.py --name native --runner build/cov/run-test262 --output build/results/test262.json
           python3 -B vm/ci/optimization_coverage.py --build build/cov --gcov gcov-13 --output build/results/baseline.json
           QJS_OPT_TEST_REFERENCE="$PWD/build/stock/qjs" ctest --test-dir build/cov --no-tests=error --output-on-failure -R '^interpreter-optimization-fuzz$'

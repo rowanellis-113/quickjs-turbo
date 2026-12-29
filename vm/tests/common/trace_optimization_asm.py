@@ -81,6 +81,9 @@ def trace(exe, symbols, offsets, directory, kind, tool, disabled):
         args = [tool, "--no-lldbinit", "--batch", "-s", "commands", "--", str(exe), "program.js"]
     (directory / "commands").write_text("\n".join(commands) + "\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("QJS_")}
+    # Observe the native interpreter & CVM assembly segments directly; otherwise
+    # default-on Baseline JIT (TJIT) tiers up hot loops before CVM opcodes run.
+    env["QJS_BASELINE_JIT"] = "0"
     if disabled:
         env["QJS_DISABLE_CVM_NATIVE_SEGMENTS"] = "1"
     result = subprocess.run(

@@ -1754,19 +1754,23 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                              PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_stack_use_after_return=0")
     endif()
 
-    if(TARGET run-test262 AND EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
-        add_test(NAME tjit-t1-test262-fast COMMAND run-test262 -m -c test262.conf -x
-                                                   test262-fast.conf -a)
-        set_tests_properties(
-            tjit-t1-test262-fast
-            PROPERTIES WORKING_DIRECTORY
-                       "${QJS_UPSTREAM_DIR}"
-                       ENVIRONMENT
-                       "QJS_BASELINE_JIT=1;QJS_BASELINE_JIT_THRESHOLD=1"
-                       LABELS
-                       "baseline-jit;test262"
-                       TIMEOUT
-                       900)
+    if(TARGET run-test262
+       AND Python3_EXECUTABLE
+       AND NOT CMAKE_CROSSCOMPILING
+       AND EXISTS "${QJS_UPSTREAM_DIR}/test262/test/language")
+        # run-test262 exits 1 whenever upstream test262_errors.txt baseline errors exist
+        # (even with 0 new / 0 changed regressions). Route through verify_test262.py so
+        # CTest enforces zero regressions against test262_errors.txt.
+        add_test(
+            NAME tjit-t1-test262-fast
+            COMMAND
+                "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/ci/verify_test262.py"
+                --repo-root "${QJS_UPSTREAM_DIR}" --runner "$<TARGET_FILE:run-test262>" --name
+                tjit-t1-test262-fast --exclude-config test262-fast.conf --skip-corpus-pin
+                --extra-env QJS_BASELINE_JIT=1 --extra-env QJS_BASELINE_JIT_THRESHOLD=1 --output
+                "${CMAKE_CURRENT_BINARY_DIR}/tjit-t1-test262-fast.json")
+        set_tests_properties(tjit-t1-test262-fast PROPERTIES LABELS "baseline-jit;test262" TIMEOUT
+                                                             900)
     endif()
 
     if(QJS_DEBUGGER)
