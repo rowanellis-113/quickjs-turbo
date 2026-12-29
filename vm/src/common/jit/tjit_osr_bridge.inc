@@ -1339,7 +1339,7 @@ static inline __maybe_unused int tjit_linux_bump_and_should_tier_up(JSFunctionBy
     if (!jrt || !jrt->enabled)
         return 0;
 #ifdef QJS_DEBUGGER
-    if (unlikely(qjs_debug_use_debug_interp(rt)))
+    if (unlikely(qjs_debug_needs_bailout(rt)))
         return 0;
 #endif
     if (b->tjit_code) {

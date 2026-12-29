@@ -244,5 +244,8 @@
   "async-output.inc": "src/common/promise/async-output.inc",
   "promise-non-thenable-common.h": "src/common/promise/non-thenable-common.h",
   "debug-inspect-spec.h": "src/common/debug/inspect-spec.h",
-  "fast-tls.h": "src/common/internal/fast-tls.h"
+  "fast-tls.h": "src/common/internal/fast-tls.h",
+  "turbo-config.h": "src/common/internal/turbo-config.h",
+  "x86-unified-tls-header.inc": "src/x86/common/x86-unified-tls-header.inc",
+  "x86-unified-tls-impl.inc": "src/x86/common/x86-unified-tls-impl.inc"
 }
