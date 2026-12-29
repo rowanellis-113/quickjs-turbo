@@ -675,7 +675,7 @@ jobs:
                      stability-oom-sweep stability-bytecode-roundtrip \
                      stability-fuzz-bytecode-read stability-fuzz-gc-graph
           ctest --test-dir build/asan-native-x64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-hybrid-gc-wave1|interpreter-gc-frame-scheduler|interpreter-no-core-overlay|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(oom-sweep|bytecode-roundtrip|fuzz-bytecode-read|fuzz-gc-graph))$'
 
   macos-x86_64:
     name: macOS x86-64 (MACOS_X86_64 + SDK)
@@ -746,9 +746,10 @@ jobs:
             -DQJS_PROPERTY_IC=ON \
             -DQJS_FRAME_BUILD_TESTS=ON
           cmake --build build/macos-x86_64-pregen --parallel 4 \
-            --target tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff
+            --target tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     macos-x86-cvm-unwind macos-x86-tls-mt
           ctest --test-dir build/macos-x86_64-pregen --no-tests=error --output-on-failure \
-            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff)$' \
+            -R '^(tjit-unit-t16|tjit-unit-t1|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-cvm-unwind|macos-x86-tls-mt)$' \
             --parallel 4
 
       - name: Native MACOS_X86_64 Turbo VM ASan+UBSan+ArenaPoison PR smoke
@@ -773,9 +774,9 @@ jobs:
             --target interpreter-test-arena_asan_poison \
                      interpreter-test-turbo_api interpreter-test-compiler_memory \
                      tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
-                     macos-x86-cvm-unwind
+                     macos-x86-tls-mt macos-x86-cvm-unwind
           ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-cvm-unwind)$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t16|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-tls-mt|macos-x86-cvm-unwind)$'
 
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
@@ -1332,18 +1333,29 @@ jobs:
           cmp -s build/wasi-rel/vm/qjs build/wasi-pregen/vm/qjs
           echo "Verified byte-identical source vs zero-Python Pregen CLI"
 
-          # Verify Debug consumer rejects Release Pregen bundle
+          # Verify Debug consumer rejects Release Pregen bundle under explicit WASM32_TURBO
+          # and falls back cleanly to PORTABLE under AUTO.
           if cmake -S . -B build/wasi-pregen-debug-reject -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_FRAME_BACKEND=WASM32_TURBO \
             -DQJS_BUILD_CLI=OFF \
             -DQJS_USE_PREGEN_ASM=ON \
             -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi" \
             -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON 2>&1; then
-            echo "Expected Release Pregen bundle to be rejected in Debug build" >&2
+            echo "Expected Release Pregen bundle to be rejected in explicit WASM32_TURBO Debug build" >&2
             exit 1
           fi
+          cmake -S . -B build/wasi-pregen-debug-auto -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DQJS_FRAME_BACKEND=AUTO \
+            -DQJS_BUILD_CLI=OFF \
+            -DQJS_USE_PREGEN_ASM=ON \
+            -DQJS_PREGEN_DIR="$PWD/out/pregen-wasi"
+          python3 -c 'import json; d = json.load(open("build/wasi-pregen-debug-auto/vm/interpreter-backend.json", encoding="utf-8")); assert d["effective"] == "PORTABLE", d; print("Verified AUTO Debug Release-pregen fallback:", d["effective"])'
 
           # Verify C-macro downgrade on source build & truthful QJS_GetTurboInfo()
           cmake -S . -B build/wasi-tailcall0 -G Ninja \

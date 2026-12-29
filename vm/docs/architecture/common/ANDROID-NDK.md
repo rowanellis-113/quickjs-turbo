@@ -22,7 +22,7 @@ QuickJS-Turbo supports **Android NDK r26+ (CI tested on r29)** (Clang + Bionic) 
 2. **PIC-safe Bionic TLS across API 21–35+ (`ANDROID_ARM64` & `ANDROID_X86_64`)**:
    - `ANDROID_ARM64` consolidates its ten fast-VM inline caches into a single 64-byte-aligned `_Thread_local` struct (`QJSAndroidArm64FastVMTLS`, 2,752 B) accessed via a PIC-safe 4-slot read-only `tpidr_el0` TCB cache (`qjs_android_arm64_get_fast_vm_tls()`) and cached once per frame in `[x29, #112]`.
    - `ANDROID_X86_64` compiles all C and ELF64 assembly sources with `-fPIC`, consolidates the same ten hot caches into a PIC-safe 4-slot read-only `%fs:0` TCB unified TLS cache (`QJSAndroidX86FastVMTLS`, zero `@TPOFF`/`tls_model("local-exec"/"initial-exec")`), and validates `libqjs.a` for zero `R_X86_64_TPOFF32`, `R_X86_64_TPOFF64`, `R_X86_64_GOTTPOFF`, `R_X86_64_32`, `R_X86_64_32S`, and `__cpu_model` relocations. Both API 21–28 (`emutls`, with DSO constructor key ordering) and API 29+ (`TLSLD` + `__tls_get_addr`) link cleanly into `dlopen()`-ed JNI `.so` libraries with `-Wl,-z,text` (`0 TEXTREL`).
-3. **Android 15+ 16 KB ELF page size & Dynamic W^X JIT Arena**: Enabled by default (`QJS_ANDROID_16KB_PAGE_SIZE=ON`), propagating `-Wl,-z,max-page-size=16384` via `quickjs-turbo::qjs` `INTERFACE` link options so downstream Android 64-bit JNI `.so` libraries have all `PT_LOAD` segments aligned to `0x4000` (16 KB) with zero `TEXTREL` and Bionic-only `NEEDED` entries (`libm.so`, `libdl.so`, `libc.so`). When `-DQJS_BASELINE_JIT=ON` is enabled on `ANDROID_ARM64` or `ANDROID_X86_64`, `tjit_os_page_size()` queries `sysconf(_SC_PAGESIZE)` dynamically (supporting both `4 KiB` and `16 KiB` kernels), emits ASLR-safe 64-bit indirect calls across `> 2 GiB` `mmap` distances, and falls back gracefully to Tier-0 TVM if SELinux denies `PROT_EXEC`.
+3. **Android 15+ 16 KB ELF page size & Dynamic W^X JIT Arena**: Enabled by default (`QJS_ANDROID_16KB_PAGE_SIZE=ON`), propagating `-Wl,-z,max-page-size=16384` via `quickjs-turbo::qjs` `INTERFACE` link options so downstream Android 64-bit JNI `.so` libraries have all `PT_LOAD` segments aligned to `0x4000` (16 KB) with zero `TEXTREL` and Bionic-only `NEEDED` entries (`libm.so`, `libdl.so`, `libc.so`). With default `QJS_BASELINE_JIT=AUTO` (enabled on `ANDROID_ARM64` and `ANDROID_X86_64`), `tjit_os_page_size()` queries `sysconf(_SC_PAGESIZE)` dynamically (supporting both `4 KiB` and `16 KiB` kernels), emits ASLR-safe 64-bit indirect calls across `> 2 GiB` `mmap` distances, and falls back gracefully to Tier-0 TVM if SELinux denies `PROT_EXEC` (or pass `-DQJS_BASELINE_JIT=OFF` / `QJS_BASELINE_JIT=0` for strict zero-JIT).
 4. **Bionic pthreads**: CMake skips `-lpthread` on Android because Bionic provides POSIX threads directly in `libc.so`.
 
 ## Quick Build Commands
@@ -70,7 +70,7 @@ python3 -B vm/ci/build_android_ndk.py \
   --jobs 8
 ```
 
-To also enable `QJS_BASELINE_JIT=ON`, link static Bionic `arm64-v8a` and `x86_64` test binaries, and run them live under `qemu-aarch64` / `qemu-x86_64` on both `4 KiB` and `16 KiB` (`-p 16384`) page sizes (requires `--api >= 29` and `qemu-user`):
+To also link static Bionic `arm64-v8a` and `x86_64` test binaries (with default-ON `QJS_BASELINE_JIT=AUTO` or explicit `--baseline-jit ON`) and run them live under `qemu-aarch64` / `qemu-x86_64` on both `4 KiB` and `16 KiB` (`-p 16384`) page sizes (requires `--api >= 29` and `qemu-user`):
 
 ```sh
 python3 -B vm/ci/build_android_ndk.py \
@@ -93,9 +93,9 @@ Output SDK layout:
 
 ```text
 out/sdk-android-ndk/
-├── arm64-v8a/            # ANDROID_ARM64 native ASM VM (+ optional TJIT/RJIT)
+├── arm64-v8a/            # ANDROID_ARM64 native ASM VM (+ default-on TJIT/RJIT)
 ├── armeabi-v7a/          # PORTABLE C + full Turbo overlays
-├── x86_64/               # ANDROID_X86_64 native ASM VM (+ optional TJIT/RJIT)
+├── x86_64/               # ANDROID_X86_64 native ASM VM (+ default-on TJIT/RJIT)
 ├── pregen/
 │   ├── android_arm64/    # Python-free offline ASM bundle + PREGEN-MANIFEST.json
 │   └── android_x86_64/   # Python-free offline ASM bundle + PREGEN-MANIFEST.json
@@ -119,8 +119,9 @@ android {
                 arguments(
                     "-DQJS_FRAME_BACKEND=AUTO",
                     "-DQJS_PROPERTY_IC=ON",
-                    // Optional: enable three-tier Baseline JIT + RegExp JIT on arm64-v8a & x86_64
-                    // "-DQJS_BASELINE_JIT=ON",
+                    // QJS_BASELINE_JIT defaults to AUTO (enables TJIT+RJIT on arm64-v8a & x86_64).
+                    // Optional: force strict zero-JIT / zero-RWX mode:
+                    // "-DQJS_BASELINE_JIT=OFF",
                     // Optional: enable Chrome DevTools Protocol engine
                     // "-DQJS_DEBUGGER=ON",
                     // Optional: Python-free offline build using exported android_arm64 / android_x86_64 bundles
@@ -218,7 +219,9 @@ python3 -B vm/tools/common/bench/linux-build-peers.py \
   --output /var/tmp/qjs-android-bench \
   --android-cohort \
   --android-ndk "$ANDROID_NDK_HOME" \
-  --qjs /path/to/linux-aarch64/qjs
+  --qjs-tjit /path/to/linux-aarch64/qjs-tjit \
+  --skip-primjs \
+  --skip-hermes
 
 python3 -B vm/tools/common/bench/linux-peers.py all \
   --corpus /path/to/corpus \

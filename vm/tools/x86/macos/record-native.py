@@ -292,6 +292,26 @@ def main():
     if missing:
         raise ValueError("Missing required native Mach-O symbols: " + ", ".join(missing[:20]))
 
+    hot_order_path = source / "cmake/x86/macos/hot-order.txt"
+    if (
+        hot_order_path.is_file()
+        and layout.get("property_ic")
+        and layout.get("offsets", {}).get("JSRuntime.drc_ok") is not None
+        and vm.get("native_c_invoke")
+    ):
+        hot_order_syms = [
+            line.strip()
+            for line in hot_order_path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        hit_syms = [s for s in hot_order_syms if s in defined_symbols]
+        if hot_order_syms and (len(hit_syms) * 100 < len(hot_order_syms) * 90):
+            miss_hot = [s for s in hot_order_syms if s not in defined_symbols]
+            raise ValueError(
+                f"x86 hot-order.txt hit rate too low ({len(hit_syms)}/{len(hot_order_syms)}); "
+                f"missing: {miss_hot[:10]}"
+            )
+
     require_in_section(defined_symbols, "JS_CVMRunFastSegment", cvm_section, "__TEXT,__qjs_cvm")
     require_in_section(defined_symbols, "JS_CVMFastEligible", const_section, "__TEXT,__const")
     require_in_section(

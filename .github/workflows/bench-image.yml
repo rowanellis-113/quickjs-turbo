@@ -6,16 +6,24 @@ on:
       - main
     paths:
       - "vm/tools/common/bench/bootstrap.py"
+      - "vm/tools/common/bench/run_bench.py"
+      - "vm/tools/common/bench/jetstream10.py"
       - "vm/tools/common/bench/docker/**"
       - "vm/tools/common/bench/realworld-npm100/**"
+      - "vm/tools/wasm/bench_wasm32.py"
+      - "vm/tools/wasm/build_wasi_peers.py"
       - ".github/workflows/bench-image.yml"
   pull_request:
     branches:
       - main
     paths:
       - "vm/tools/common/bench/bootstrap.py"
+      - "vm/tools/common/bench/run_bench.py"
+      - "vm/tools/common/bench/jetstream10.py"
       - "vm/tools/common/bench/docker/**"
       - "vm/tools/common/bench/realworld-npm100/**"
+      - "vm/tools/wasm/bench_wasm32.py"
+      - "vm/tools/wasm/build_wasi_peers.py"
       - ".github/workflows/bench-image.yml"
   release:
     types: [published]
@@ -40,7 +48,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v3
 
@@ -115,7 +123,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-qemu-action@v3
 

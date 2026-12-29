@@ -143,6 +143,7 @@ typedef struct TJitBtStats {
     int unw_hit_jit;
     int rbp_reached_host;
     int max_bt_depth;
+    int max_rbp_chain_depth;
 } TJitBtStats;
 
 static TJitBtStats g_tjit_bt_stats;
@@ -191,6 +192,9 @@ static __attribute__((noinline)) JSValue js_probe_darwin_backtrace(JSContext *ct
                         void **next = (void **)fp[0];
                         Dl_info fi;
                         if (ret != NULL && dladdr(ret, &fi) != 0 && fi.dli_fname != NULL) {
+                            int chain_len = depth + 1;
+                            if (chain_len > g_tjit_bt_stats.max_rbp_chain_depth)
+                                g_tjit_bt_stats.max_rbp_chain_depth = chain_len;
                             g_tjit_bt_stats.rbp_reached_host++;
                             break;
                         }
@@ -285,18 +289,20 @@ static __attribute__((noinline)) void check_tjit_darwin_backtrace(void)
 
     if (g_tjit_bt_stats.calls != 184 || g_tjit_bt_stats.bt_ok != 184 ||
         g_tjit_bt_stats.unw_hit_jit != 184 || g_tjit_bt_stats.rbp_reached_host != 184 ||
-        g_tjit_bt_stats.max_bt_depth < 3) {
+        g_tjit_bt_stats.max_bt_depth < 3 || g_tjit_bt_stats.max_rbp_chain_depth < 13) {
         fprintf(stderr,
                 "TJIT Darwin backtrace/unwind failed: calls=%d bt_ok=%d unw_hit_jit=%d "
-                "rbp_reached_host=%d max_bt_depth=%d\n",
+                "rbp_reached_host=%d max_bt_depth=%d max_rbp_chain_depth=%d\n",
                 g_tjit_bt_stats.calls, g_tjit_bt_stats.bt_ok, g_tjit_bt_stats.unw_hit_jit,
-                g_tjit_bt_stats.rbp_reached_host, g_tjit_bt_stats.max_bt_depth);
+                g_tjit_bt_stats.rbp_reached_host, g_tjit_bt_stats.max_bt_depth,
+                g_tjit_bt_stats.max_rbp_chain_depth);
         exit(1);
     }
     printf("MACOS_TJIT_BACKTRACE_OK calls=%d bt_ok=%d unw_hit_jit=%d rbp_reached_host=%d "
-           "max_bt_depth=%d\n",
+           "max_bt_depth=%d max_rbp_chain_depth=%d\n",
            g_tjit_bt_stats.calls, g_tjit_bt_stats.bt_ok, g_tjit_bt_stats.unw_hit_jit,
-           g_tjit_bt_stats.rbp_reached_host, g_tjit_bt_stats.max_bt_depth);
+           g_tjit_bt_stats.rbp_reached_host, g_tjit_bt_stats.max_bt_depth,
+           g_tjit_bt_stats.max_rbp_chain_depth);
 }
 #endif
 

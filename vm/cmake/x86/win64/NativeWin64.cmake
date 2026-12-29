@@ -86,7 +86,8 @@ else()
         _WIN32_WINNT=0x0601
         --define
         _GNU_SOURCE)
-    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _qjs_win64_bt_upper)
+    if(NOT _qjs_win64_bt_upper STREQUAL "DEBUG")
         list(APPEND qjs_win64_prepare_args --define NDEBUG)
     endif()
     if(QJS_PROPERTY_IC)

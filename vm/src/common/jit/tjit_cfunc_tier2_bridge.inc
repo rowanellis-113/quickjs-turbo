@@ -876,12 +876,15 @@ static __maybe_unused int tjit_slow_inline_put_field(TJitState *st, JSFunctionBy
     JSValue obj = sp[-2];
     JSValue val = sp[-1];
     tjit_ensure_leaf_sf_pc(st, call_sz);
+    bool saved_strict = st->sf->is_strict_mode;
+    st->sf->is_strict_mode = cb->is_strict_mode;
 #ifdef QJS_PROPERTY_IC
     int rc = js_property_ic_put(ctx, cb, cb->byte_code_buf + ip, obj, atom, val);
 #else
-    int rc = JS_SetPropertyInternal(ctx, obj, atom, val, obj,
-                                    cb->is_strict_mode ? JS_PROP_THROW_STRICT : 0);
+    int rc =
+        JS_SetPropertyInternal(ctx, obj, atom, val, obj, cb->is_strict_mode ? JS_PROP_THROW : 0);
 #endif
+    st->sf->is_strict_mode = saved_strict;
     JS_FreeValue(ctx, obj);
     st->sp = sp - 2;
     if (unlikely(rc < 0)) {
@@ -1735,7 +1738,7 @@ static inline int tjit_fast_cf_string_concat_pad(JSContext *ctx, TJitState *st, 
 
     JSCFunction *gf = fn->u.cfunc.c_function.generic;
     if (gf == js_string_concat) {
-        if (JS_VALUE_GET_TAG(tval) == JS_TAG_STRING && argc <= 8) {
+        if (JS_VALUE_GET_TAG(tval) == JS_TAG_STRING && argc <= 512) {
             JSString *p0 = JS_VALUE_GET_STRING(tval);
             if (!p0->is_wide_char) {
                 uint64_t total = p0->len;
@@ -1756,13 +1759,17 @@ static inline int tjit_fast_cf_string_concat_pad(JSContext *ctx, TJitState *st, 
                     if (unlikely(!dst))
                         return 1;
                     uint8_t *out = str8(dst);
-                    if (p0->len > 0) {
+                    if (p0->len == 1) {
+                        *out++ = str8(p0)[0];
+                    } else if (p0->len > 0) {
                         memcpy(out, str8(p0), p0->len);
                         out += p0->len;
                     }
                     for (int i = 0; i < argc; i++) {
                         JSString *pi = JS_VALUE_GET_STRING(call_argv[i]);
-                        if (pi->len > 0) {
+                        if (pi->len == 1) {
+                            *out++ = str8(pi)[0];
+                        } else if (pi->len > 0) {
                             memcpy(out, str8(pi), pi->len);
                             out += pi->len;
                         }
@@ -2850,6 +2857,24 @@ static inline int tjit_fast_cf_num_uri_json(JSContext *ctx, TJitState *st, JSObj
         *pret = r;
         return 0;
     }
+    if (allow_method &&
+        (gf == js_number_toFixed || gf == js_number_toExponential || gf == js_number_toPrecision)) {
+        int tt = JS_VALUE_GET_TAG(tval);
+        if (tt == JS_TAG_INT || tt == JS_TAG_FLOAT64) {
+            JSValueConst arg0 = argc > 0 ? call_argv[0] : JS_UNDEFINED;
+            int min_digits = (gf == js_number_toPrecision) ? 1 : 0;
+            int safe_arg = (JS_IsUndefined(arg0) || (JS_VALUE_GET_TAG(arg0) == JS_TAG_INT &&
+                                                     JS_VALUE_GET_INT(arg0) >= min_digits &&
+                                                     JS_VALUE_GET_INT(arg0) <= 100));
+            if (unlikely(!safe_arg))
+                return -1;
+            JSValue res = gf(ctx, tval, 1, &arg0);
+            if (unlikely(JS_IsException(res)))
+                return 1;
+            *pret = res;
+            return 0;
+        }
+    }
 
     if (gf == TJIT_CFUNC_JSON_PARSE && argc >= 1 &&
         (argc < 2 || !JS_IsFunction(ctx, call_argv[1]))) {
@@ -3542,6 +3567,9 @@ static __maybe_unused void tjit_populate_dcs_cfunc_tab(
     REG_DIR(TJIT_CFUNC_JSON_PARSE, tjit_cf_num_uri_json);
     REG_DIR(TJIT_CFUNC_JSON_STRINGIFY, tjit_cf_num_uri_json);
     REG_DIR(js_number_toString, tjit_cf_num_uri_json);
+    REG_DIR(js_number_toFixed, tjit_cf_num_uri_json);
+    REG_DIR(js_number_toExponential, tjit_cf_num_uri_json);
+    REG_DIR(js_number_toPrecision, tjit_cf_num_uri_json);
     REG_DIR(js_string_constructor, tjit_cf_num_uri_json);
     REG_DIR(js_boolean_constructor, tjit_cf_num_uri_json);
     REG_DIR(js_number_constructor, tjit_cf_num_uri_json);
@@ -4300,7 +4328,7 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
                 }
                 if (!all_ok &&
                     (b->byte_code_len <= 96u || ((old_jc->flags & TJIT_FLAG_HAS_LOOP) &&
-                                                 (uint32_t)b->byte_code_len <= 3072u)) &&
+                                                 (uint32_t)b->byte_code_len <= 16384u)) &&
                     best_hits >= 16u && best_hits * 2u >= tot_hits) {
                     uint8_t dummy_th = 0;
                     uint32_t pmax = (cs->count == 2u) ? 84u : (cs->count == 3u) ? 64u : 48u;
@@ -4313,7 +4341,7 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
                     any_gain = 1;
                 } else if (!is_tail && argc <= 8u &&
                            ((old_jc->flags & TJIT_FLAG_HAS_LOOP)
-                                ? ((uint32_t)b->byte_code_len <= 3072u)
+                                ? ((uint32_t)b->byte_code_len <= 16384u)
                                 : ((uint32_t)b->byte_code_len <= 2048u))) {
                     int has_lc = 0, has_cf_lc = 0;
                     for (uint32_t w = 0; w < cs->count; w++) {
@@ -4398,7 +4426,7 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
 #ifdef QJS_PROPERTY_IC
     if (!any_gain &&
         (old_jc->uninit_pic_cnt > 0 || b->byte_code_len <= 256u ||
-         ((old_jc->flags & TJIT_FLAG_HAS_LOOP) && (uint32_t)b->byte_code_len <= 3072u)) &&
+         ((old_jc->flags & TJIT_FLAG_HAS_LOOP) && (uint32_t)b->byte_code_len <= 16384u)) &&
         js_property_ic_is_ptr(b->property_ic)) {
         const JSPropertyIC *pic = b->property_ic;
         uint32_t still_uninit = 0, cur_warm = 0, cur_poly = 0;
@@ -4426,7 +4454,7 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
 #endif
     if (!any_gain && (old_jc->flags & TJIT_FLAG_DFG_T2_CAND) &&
         (b->byte_code_len <= 640u ||
-         ((old_jc->flags & TJIT_FLAG_DFG_LOOP_ARITH) && (uint32_t)b->byte_code_len <= 3072u))) {
+         ((old_jc->flags & TJIT_FLAG_DFG_LOOP_ARITH) && (uint32_t)b->byte_code_len <= 16384u))) {
         /* Defer short initial base countdowns (6/20 calls) so lukewarm AST visitors never waste Tier-2 budget */
         if (!is_dfg_deferred && old_jc->t2_retries < 1u &&
             (old_jc->call_ic_cnt > 0 || old_jc->ctor_ic_cnt > 0 || old_jc->uninit_pic_cnt > 0)) {
@@ -4485,7 +4513,7 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
         if ((has_proto_wp_cand && old_jc->t2_retries < wp_max_ret) ||
             (old_jc->t2_retries < 1u && has_unwarmed_call_ic &&
              (b->byte_code_len <= 256u || b->func_kind != JS_FUNC_NORMAL ||
-              ((old_jc->flags & TJIT_FLAG_HAS_LOOP) && (uint32_t)b->byte_code_len <= 3072u)))) {
+              ((old_jc->flags & TJIT_FLAG_HAS_LOOP) && (uint32_t)b->byte_code_len <= 16384u)))) {
             old_jc->t2_retries = has_proto_wp_cand ? wp_max_ret : 1u;
             old_jc->tier2_countdown = has_proto_wp_cand
                                           ? ((old_jc->flags & TJIT_FLAG_HAS_LOOP) ? 64u : 420u)

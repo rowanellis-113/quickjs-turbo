@@ -23,6 +23,11 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
         if (cc->bp_ops[k].kind == TJIT_BP_ARG && (uint32_t)cc->bp_ops[k].imm < argc)
             arg_uses[cc->bp_ops[k].imm]++;
     }
+    uint32_t unused_cnt = 0;
+    for (uint32_t a = 0; a < argc; a++) {
+        if (arg_uses[a] == 0)
+            unused_cnt++;
+    }
 
     /* 1. Guard func_obj & new_target (supporting both direct `new C()` and derived `super()` where nt != fn)! */
     {
@@ -38,13 +43,13 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
         x_mov_rm(c, X_R8, X_R13, nt_off);
         x_cmp64_rr(c, X_R8, X_R10);
         x_jcc(c, X_CC_NE, nt_diff);
-        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 2);
+        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, (int32_t)(2u + unused_cnt));
         x_jcc(c, X_CC_LE, miss_lbl);
         x_jmp(c, nt_ok);
         tb_bind(c, nt_diff);
-        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, (int32_t)(1u + unused_cnt));
         x_jcc(c, X_CC_LE, miss_lbl);
-        x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+        x_cmp32_mi(c, X_R8, TJIT_RC_OFF, (int32_t)(1u + unused_cnt));
         x_jcc(c, X_CC_LE, miss_lbl);
         x_movzx16_rm(c, X_RAX, X_R10, offsetof(JSObject, class_id));
         x_cmp32_ri(c, X_RAX, JS_CLASS_BYTECODE_FUNCTION);
@@ -151,7 +156,7 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
             x_test32_rr(c, X_RDX, X_RDX);
             x_jcc(c, X_CC_NS, non_ref);
             x_mov_rm(c, X_RAX, X_R13, a_off);
-            x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
+            x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, (int32_t)(unused_cnt + 2u));
             x_jcc(c, X_CC_LE, miss_lbl);
             tb_bind(c, non_ref);
         }
@@ -658,6 +663,8 @@ static int tc_is_general_inlineable_callee_vrefs(JSContext *ctx, JSFunctionBytec
     uint32_t inner_calls = 0;
     for (uint32_t p = 0; p < clen;) {
         int op = cbc[p];
+        if (op == OP_put_array_el && cb->is_strict_mode != caller_b->is_strict_mode)
+            return 0;
         int sz = tc_opcode_size(op);
         if (sz <= 0 || p + (uint32_t)sz > clen)
             return 0;
@@ -827,6 +834,8 @@ static int tc_scan_sro_callee(JSContext *ctx, JSFunctionBytecode *caller_b, JSFu
 
     for (uint32_t p = 0; p < clen;) {
         int op = cbc[p];
+        if (op == OP_put_array_el && cb->is_strict_mode != caller_b->is_strict_mode)
+            return 0;
         int sz = tc_opcode_size(op);
         if (sz <= 0 || p + (uint32_t)sz > clen)
             return 0;
@@ -2385,6 +2394,8 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
                 int32_t el_ok = tb_new_label(c);
                 x_test32_rr(c, X_RDX, X_RDX);
                 x_jcc(c, X_CC_NS, el_ok);
+                x_cmp64_rr(c, X_RAX, X_R8);
+                x_jcc(c, X_CC_E, pe_sl);
                 x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
                 x_jcc(c, X_CC_LE, pe_sl);
                 x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
@@ -3162,6 +3173,8 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             x_load_jsval(c, X_RAX, X_RDX, X_R9, 0);
             x_test32_rr(c, X_RDX, X_RDX);
             x_jcc(c, X_CC_NS, pf_st_ok);
+            x_cmp64_rr(c, X_RAX, X_R8);
+            x_jcc(c, X_CC_E, pf_sl);
             x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, pf_sl);
             x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
@@ -3906,7 +3919,8 @@ static void tc_prescan_inline_sites(
 {
     (void)rt;
     if ((b->func_kind == JS_FUNC_NORMAL || b->func_kind == JS_FUNC_GENERATOR) && ctx == b->realm &&
-        b->stack_size <= 128 && bc_len <= (is_coro ? 12288u : 6144u)) {
+        b->stack_size <= 128 &&
+        bc_len <= (is_coro ? 12288u : (has_loop_backedge ? 16384u : 6144u))) {
         (*p_sp_h) = (int16_t *)malloc(bc_len * sizeof(int16_t));
         if ((*p_sp_h)) {
             (*p_sp_valid) = 1;

@@ -5,6 +5,7 @@ import re
 import shutil
 
 from arm64.macos.tls_layout import (
+    SHARED_TLS_MACOS_INC,
     render_tls_header,
     render_tls_source,
 )
@@ -649,32 +650,11 @@ def _patch_constructors(text):
 
 
 def _patch_regexp_header(text):
-    text = replace_exact(
+    return replace_exact(
         text,
         "typedef struct js_linux_regexp_empty_proto_cache {",
         "typedef struct __attribute__((__may_alias__)) js_linux_regexp_empty_proto_cache {",
         "js_linux_regexp_empty_proto_cache may_alias struct",
-    )
-    return replace_exact(
-        text,
-        "#if !defined(QJS_UNIFIED_TLS_HEADER) && defined(QJS_FAST_TLS_VAR)\n"
-        "QJS_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 192)\n"
-        "#else\n"
-        "QJS_UNIFIED_OR_FAST_TLS_VAR(js_linux_regexp_empty_proto_cache_t, js_linux_regexp_empty_cache, 192,\n"
-        '                            REGEXP_EMPTY_CACHE, "unified TLS regexp_empty_cache layout")\n'
-        "#endif",
-        '#include "macos-arm64-tls-ic.h"\n'
-        "QJS_MACOS_TLS_ASSERT_SLOT(js_linux_regexp_empty_proto_cache_t, 1,\n"
-        "                          QJS_MACOS_TLS_SIZE_LINUX_RE_EMPTY_CACHE,\n"
-        "                          QJS_MACOS_TLS_ALIGN_LINUX_RE_EMPTY_CACHE,\n"
-        '                          "macOS ARM64 linux_re_empty_cache layout");\n'
-        "static inline __attribute__((always_inline)) js_linux_regexp_empty_proto_cache_t *\n"
-        "js_linux_regexp_empty_cache_tls_ptr(void)\n"
-        "{\n"
-        "    return QJS_MACOS_TLS_GLOBAL_PTR(QJS_MACOS_TLS_OFF_LINUX_RE_EMPTY_CACHE,\n"
-        "                                    js_linux_regexp_empty_proto_cache_t);\n"
-        "}",
-        "quickjs-linux-regexp.h unified TLS",
     )
 
 
@@ -708,28 +688,7 @@ def _patch_default_string_sort(text):
     e = text.find(end_marker)
     if s < 0 or e < 0 or e <= s:
         raise ValueError("Expected default-string-sort block in quickjs-linux-arrays.h")
-    return text[:s] + '#include "src/arm64/macos/default-string-sort.inc"\n\n' + text[e:]
-
-
-def _patch_builtin_header(text):
-    old_num_int = (
-        "    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {\n"
-        "        char buf[70];\n"
-        "        int len = i64toa_radix(buf, JS_VALUE_GET_INT(val), 10);\n"
-        "        *out = js_new_string8_len(ctx, buf, len);\n"
-        "        return;\n"
-        "    }"
-    )
-    if text.count(old_num_int) == 1:
-        return text.replace(
-            old_num_int,
-            "    if (JS_VALUE_GET_TAG(val) == JS_TAG_INT) {\n"
-            "        *out = qjs_int_to_string_fast(ctx, JS_VALUE_GET_INT(val));\n"
-            "        return;\n"
-            "    }",
-            1,
-        )
-    return text
+    return text[:s] + '#include "src/common/macho/default-string-sort.inc"\n\n' + text[e:]
 
 
 def _patch_core(text):
@@ -760,7 +719,7 @@ def _patch_core(text):
     text = replace_exact(
         text,
         old_concat,
-        '#include "src/arm64/macos/string-concat-fast.inc"',
+        '#include "src/common/macho/string-concat-fast.inc"',
         "js_string_concat copy loop in quickjs-aarch64.c",
     )
     old_free_str = (
@@ -777,7 +736,7 @@ def _patch_core(text):
         "            js_free_rt(rt, strv(str));\n"
         "            break;\n"
         "        }\n"
-        '#include "src/arm64/macos/free-string-arena-fast.inc"',
+        '#include "src/common/macho/free-string-arena-fast.inc"',
         "js_free_string0 tail in quickjs-aarch64.c",
     )
 
@@ -931,7 +890,6 @@ OUTPUT_FILE_PATCHERS = {
     "quickjs-linux-virtual-arguments.c": lambda t: _patch_virtual_arguments(t, is_c_unit=True),
     "quickjs-linux-arguments.h": lambda t: _patch_virtual_arguments(t, is_c_unit=False),
     "quickjs-linux-arrays.h": _patch_default_string_sort,
-    "quickjs-linux-builtin.h": _patch_builtin_header,
     "quickjs-aarch64.c": _patch_core,
     "quickjs-linux-literals.h": _patch_literals_header,
 }
@@ -955,7 +913,9 @@ def adapt_c_tree(source, output):
             return None
         raw = src_path.read_text(encoding="utf-8")
         adapted_inc[rel_path] = None
-        if rel_path == "src/arm64/linux/interpreter-c-entry-fast.inc":
+        if rel_path == "src/common/linux/interpreter-linux-shared-tls.inc":
+            transformed = SHARED_TLS_MACOS_INC
+        elif rel_path == "src/arm64/linux/interpreter-c-entry-fast.inc":
             transformed = adapt_c_entry_fast(raw, inline_counts=inline_counts)
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         elif rel_path == "src/common/kernel/fast-slow-ops.inc":
@@ -966,7 +926,7 @@ def adapt_c_tree(source, output):
         elif rel_path == "src/common/value/dtoa-fast.inc":
             transformed = (
                 adapt_c_text(raw, inline_counts=inline_counts)
-                + '\n#include "src/arm64/macos/dtoa-fixed10.inc"\n'
+                + '\n#include "src/common/macho/dtoa-fixed10.inc"\n'
             )
             transformed = rewrite_includes(transformed, src_path.parent, source, adapt_included_rel)
         else:

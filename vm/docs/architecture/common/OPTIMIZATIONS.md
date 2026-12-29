@@ -8,18 +8,19 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 | --- | --- |
 | Call frames and dispatch | `src/common/call/{fast-root-leaf,core-spread-call}.inc`, `src/x86/win64/`, `tools/x86/{linux,macos,win64}/`, `asm/{x86,arm64}/` |
 | Native CVM coroutine executors | `tools/x86/common/codegen/cvm_fast_native.py` (Linux CET-IBT `endbr64`, macOS full DWARF CFI, Win64 SEH), `tools/arm64/workers/cvm_fast_arm64.py`; [COROUTINES.md](subsystems/COROUTINES.md) |
-| Tier-5 VA constructor compiler | `src/common/kernel/fast-construct.inc` (`LINUX_X86_64`, `MACOS_X86_64`, `WIN_X86_64`, `LINUX_AARCH64`, `MACOS_ARM64`, `ANDROID_ARM64`) |
+| Tier-5 VA constructor compiler | `src/common/kernel/fast-construct.inc` (`LINUX_X86_64`, `MACOS_X86_64`, `ANDROID_X86_64`, `WIN_X86_64`, `LINUX_AARCH64`, `MACOS_ARM64`, `ANDROID_ARM64`) |
+| Three-tier Baseline JIT & RegExp JIT | `src/common/jit/{tjit_*,rjit.inc}`, `src/arm64/common/jit/`, `src/x86/common/jit/` (default-ON `QJS_BASELINE_JIT=AUTO` across all 7 native TVM targets; compiled out on iOS/iPadOS/tvOS/watchOS/visionOS/Mac Catalyst); [ABI-AND-BASELINE-JIT.md](ABI-AND-BASELINE-JIT.md) |
 | Property get/set and method caches | `src/common/property/{property-ic,property-ic-getter,string-key-lookup}.inc` (5–16 way native PIC + runtime MSC, tagged warmup, `JS_PurgePropertyIC`) |
 | Native slow-opcode fast paths | `src/common/kernel/fast-slow-ops.inc` (`put_var`, `in`, `for_in_start/next`, `for_of_start/next`, `define_field`, `#private`/brand, `fclosure`/`fclosure8`, `delete`, `array_from`, `rest`/`append`/`apply`, dynamic string-key `get/put/define_array_el`) |
 | Web framework & modern-JS fast paths | `src/common/internal/framework-fastpaths.inc` (shape-cached `JSON.stringify` + ISO-8601 `Date`, URI single-pass codecs, `parseInt`, ASCII case, `split`, `Object.assign`/spread shape-clone, `Object.keys`, `Reflect.apply`, `BoundFunction`, `Array.prototype.find`) |
-| Runtime config, safety & diagnostics API | `quickjs-turbo.h`, `src/common/internal/turbo-config.{h,c}`, `turbo-runtime.inc` (`QJS_SetAllowDynamicCode`, `QJS_GetErrorSourceLocation`, `JS_ConsumeHardUnwindException`, GUI GC scheduler, cold-start GC windows) |
-| Unified QBC v2 lazy bytecode | `src/common/wire/lazy-qbc.inc`, `quickjs-turbo.h`, `tools/common/backports/qjsc_cli.py` (`QBC\0` v2 zero-copy `mmap`/`.rodata` container for scripts, closures, bundles & ES modules, `qjsc` default output with `--legacy-bytecode` fallback, `QJS_READ_OBJ_STATIC_BUF`, 8,192-atom prealloc cap, 1,024-atom paged cache, zero-copy `pc2line` + `col_num` parity, multi-entry `QJS_WriteLazyBytecodeEntries` / `QJS_NewLazyClosure`, bidirectional `JS_ReadObject` interop) |
+| Runtime config, safety & diagnostics API | `quickjs-turbo.h`, `src/common/internal/turbo-config.{h,c}`, `turbo-runtime.inc` (`QJS_SetAllowDynamicCode`, `QJS_GetErrorSourceLocation`, `QJS_DefineLazyGlobal`, `JS_ConsumeHardUnwindException`, GUI GC scheduler, cold-start GC windows) |
+| Unified QBC v2 lazy bytecode | `src/common/wire/lazy-qbc.inc`, `quickjs-turbo.h`, `tools/common/backports/qjsc_cli.py` (`QBC\0` v2 zero-copy `mmap`/`.rodata` container for scripts, closures, bundles & ES modules, `qjsc` default output with `--legacy-bytecode` fallback, `QJS_READ_OBJ_LAZY_METHODS`, `QJS_READ_OBJ_STATIC_BUF`, 8,192-atom prealloc cap, 1,024-atom paged cache, zero-copy `pc2line` + `col_num` parity, multi-entry `QJS_WriteLazyBytecodeEntries` / `QJS_NewLazyClosure`, bidirectional `JS_ReadObject` interop) |
 | Chrome DevTools / CDP inspector | `quickjs-turbo-debug.h`, `src/common/{debug,cdp}/`, `quickjs-turbo::qjs-cdp-core` (serverless) / `quickjs-turbo::qjs-cdp` (built-in server), [CDP-DEBUGGING.md](CDP-DEBUGGING.md) (off by default; zero-compile overlay contract via `test_debugger_overlay_contract.py`) |
 | Win64 source-level native ASM VM | `tools/x86/win64/`, `src/x86/win64/internal/win64-native-supplements.inc` (native PE TLS on MinGW); [WIN-X86-64.md](../x86/win64/WIN-X86-64.md) |
 | macOS x86-64 Mach-O ASM VM | `tools/x86/macos/{adapt_macho,macho64,prepare-native,record-native}.py`; [MACOS-X86-64.md](../x86/macos/MACOS-X86-64.md) |
 | macOS / iOS ARM64 Mach-O ASM VM | `tools/arm64/macos/`, `cmake/arm64/`; [APPLE-CMAKE.md](APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](../arm64/MACOS-ARM64-RELEASE.md) |
-| Android ARM64 NDK ASM VM | `tools/arm64/android/`, `ci/build_android_ndk.py`; [ANDROID-NDK.md](ANDROID-NDK.md) |
-| WebAssembly `WASM32_TURBO` VM | `src/wasm/{wasm32-hot-ops,wasm32-runtime}.inc`, `tools/wasm/prepare_wasm32.py`; [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
+| Android ARM64 & x86-64 NDK ASM VMs | `tools/arm64/android/`, `tools/x86/android/`, `ci/build_android_ndk.py`; [ANDROID-NDK.md](ANDROID-NDK.md) |
+| WebAssembly `WASM32_TURBO` & `WASM-JIT` | `src/wasm/{wasm32-hot-ops,wasm32-runtime,wjit-*}.inc`, `tools/wasm/prepare_wasm32.py`, `cmake/wasm/PortableWjit.cmake` (default-ON `QJS_WASM_JIT=AUTO` dual-layer WJIT); [WASM32-TURBO.md](../wasm/WASM32-TURBO.md) |
 | Pre-generated assembly bundles | `tools/common/export-pregen.py`, `cmake/common/Pregen.cmake` |
 | Strings, slice, rope & JSArena append | `src/common/string/locale-compare.inc`, `src/common/kernel/slice-native.inc`, `src/common/linux/interpreter-string.inc`, `asm/arm64/common/register-string-append.inc` |
 | Fast numeric `dtoa` / `atod` | `src/common/value/dtoa-fast.inc`, `tools/common/elf/json_workers.py` (`JS_FrameAtod`) |
@@ -35,11 +36,12 @@ Use [BUILDING.md](BUILDING.md) to build the product configuration on the pinned 
 
 ## Cross-Architecture Fast-Path Matrix
 
-> `MACOS_X86_64` adapts `LINUX_X86_64` via `adapt_macho.py` (DWARF CFI instead of ELF CET `endbr64`); `MACOS_ARM64` and `ANDROID_ARM64` share the `LINUX_AARCH64` 161-opcode VM/CVM foundation with Darwin Mach-O / Bionic ELF adaptations. `WASM32_TURBO` uses a dedicated zero-shadow-stack Hot-Core Split-Loop C/Wasm backend + all `src/common/` overlays.
+> `MACOS_X86_64` and `ANDROID_X86_64` adapt `LINUX_X86_64` (`adapt_macho.py` with DWARF CFI on macOS; `-fPIC` + 4-slot `%fs:0` TLS on Android); `MACOS_ARM64` and `ANDROID_ARM64` share the `LINUX_AARCH64` 161-opcode VM/CVM foundation with Darwin Mach-O / Bionic ELF adaptations. `WASM32_TURBO` uses a dedicated zero-shadow-stack Hot-Core Split-Loop C/Wasm backend + adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`) + all `src/common/` overlays.
 
-| Optimization | ARM64 (Linux / macOS / Android) | x86-64 (Linux / macOS) | x86-64 (Win64) | WebAssembly (`WASM32_TURBO`) |
+| Optimization | ARM64 (Linux / macOS / Android) | x86-64 (Linux / macOS / Android) | x86-64 (Win64) | WebAssembly (`WASM32_TURBO`) |
 | --- | --- | --- | --- | --- |
-| Native VM / CVM executor | `cvm_fast_arm64` (`161` ops) | `cvm_fast_native` (CET / DWARF) | `cvm_fast_native` (MSVC / MinGW) | Hot-Core Split-Loop + 256 KiB arena |
+| Native VM / CVM executor | `cvm_fast_arm64` (`161` ops) | `cvm_fast_native` (CET / DWARF / Bionic PIC) | `cvm_fast_native` (MSVC / MinGW) | Hot-Core Split-Loop + 256 KiB arena |
+| Three-tier Baseline JIT / WJIT | `TJIT+RJIT` (`QJS_BASELINE_JIT=AUTO`; off on iOS/Catalyst) | `TJIT+RJIT` (`QJS_BASELINE_JIT=AUTO`) | `TJIT+RJIT` (`QJS_BASELINE_JIT=AUTO`) | Dual-layer `WASM-JIT` (`QJS_WASM_JIT=AUTO`) |
 | Tier-5 VA constructor compiler | `fast-construct.inc` | `fast-construct.inc` | `fast-construct.inc` | `fast-construct.inc` (common C) |
 | Fused cmp-branch / pre-dec loops | Native AArch64 ASM | Fused x86-64 ASM | Fused ASM (MinGW PE TLS) | Split-loop direct C dispatch |
 | Hybrid RC & partial cycle GC | `common/memory` | `common/memory` | `common/memory` (+ large-heap tuning) | `common/memory` |
@@ -66,6 +68,8 @@ The `QJS_DISABLE_*` environment variables below are **diagnostic/ablation switch
 
 | Environment Variable | Semantics | Purpose |
 | --- | --- | --- |
+| `QJS_BASELINE_JIT` | `0` / `1` (default `1` when built with `QJS_BASELINE_JIT=AUTO\|ON`) | Runtime toggle for native three-tier Baseline JIT + RegExp JIT (`QJS_BASELINE_JIT=0` keeps Tier-0 native ASM VM with zero `PROT_EXEC` / `RWX` allocation) |
+| `QJS_WASM_JIT` | `0` / `1` (default `1` when built with `QJS_WASM_JIT=AUTO\|ON`) | Runtime toggle for dual-layer adaptive `WASM-JIT` on `WASM32_TURBO` / `PORTABLE` Wasm32 |
 | `QJS_PROPERTY_IC_WARMUP` | Unsigned decimal `0..2047` (default `0`; values `> 2047` clamp to `2047`; negative or non-numeric values fall back to `0`) | Number of executions before a Property IC site lazily allocates its slab entry (`QJS_SetTurboDefaults` / `JS_SetRuntimeTurboOptions` take precedence) |
 | `QJS_DISABLE_PROPERTY_IC` | Presence disables | Disable Property IC lookup/learning and fall back to upstream property access |
 | `QJS_DISABLE_HYBRID_GC` | Presence disables | Disable Hybrid GC allocation/reclaim fast paths |

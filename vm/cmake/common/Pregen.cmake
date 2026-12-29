@@ -531,7 +531,9 @@ function(qjs_load_pregen_bundle bundle_slug)
                 "_Static_assert(sizeof(void *) == ${_qjs_expect_ptr_size} && sizeof(double) == 8 && FLT_RADIX == 2 &&\n"
                 "               DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,\n"
                 "               \"Pregen bundle requires ${_qjs_expect_ptr_size}-byte pointer IEEE binary64 target ABI\");\n"
-        )
+                "#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)\n"
+                "#error Pregen bundle requires IEEE double arithmetic without fast-math\n"
+                "#endif\n")
         set(_qjs_abi_check_core "${_qjs_abi_check_dir}/pregen-abi-check-core.c")
         set(_qjs_abi_check_lib "${_qjs_abi_check_dir}/pregen-abi-check-lib.c")
         file(WRITE "${_qjs_abi_check_core}"

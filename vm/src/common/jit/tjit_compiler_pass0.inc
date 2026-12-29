@@ -65,6 +65,7 @@ typedef struct TJitCompileCtx {
     int has_catch;
     int has_catch_op;
     int has_special_obj;
+    uint32_t args_special_cnt;
     int has_arg_mut;
     int has_op_rest;
     int32_t elide_rest_loc;
@@ -260,9 +261,11 @@ static int tc_pass0_scan_and_prescan_inlines(TJitCompileCtx *cu)
                 cu->tc.has_mapped_args = 1;
                 cu->has_aliased_slots = 1;
             }
-            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS || sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS ||
-                sarg == OP_SPECIAL_OBJECT_IMPORT_META ||
-                (sarg == OP_SPECIAL_OBJECT_NEW_TARGET && cu->is_coro))
+            if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS)
+                cu->args_special_cnt++;
+            else if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS ||
+                     sarg == OP_SPECIAL_OBJECT_IMPORT_META ||
+                     (sarg == OP_SPECIAL_OBJECT_NEW_TARGET && cu->is_coro))
                 cu->has_special_obj = 1;
         } else if (op == OP_init_ctor || op == OP_check_ctor || op == OP_check_ctor_return) {
             cu->has_special_obj = 1;
@@ -1078,6 +1081,8 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
             }
         }
     }
+    if (cu->args_special_cnt > (uint32_t)(cu->elide_args_loc >= 0 ? 1u : 0u))
+        cu->has_special_obj = 1;
 
     /* G8-4: Pre-allocate target labels for fused `OP_iterator_next + OP_await + OP_iterator_get_value_done`! */
     if (cu->is_coro) {
@@ -1158,7 +1163,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
     }
     if (cu->sp_h) {
         if (cu->sp_valid && (!cu->is_coro || (!cu->has_catch && bc_len <= 512u)) &&
-            cu->elide_rest_loc < 0 && cu->elide_args_loc < 0 && bc_len <= 4096u) {
+            cu->elide_rest_loc < 0 && cu->elide_args_loc < 0 && bc_len <= 16384u) {
             (void)tc_dfg_lite_analyze_v2(ctx, jrt, &cu->tc, b, bc, bc_len, cu->sp_h, tc_op_npop,
                                          tc_op_npush, cu->tier, cu->force_no_spec,
 #ifdef QJS_PROPERTY_IC

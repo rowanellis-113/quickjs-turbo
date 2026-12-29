@@ -441,7 +441,9 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind == JS_FUNC_NORMAL &&
         JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf != NULL &&
         (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 128 ||
-         (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {
+         (unlikely(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_code == NULL) &&
+          JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_hotness != UINT32_MAX &&
+          ctx->rt->tjit_rt != NULL && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {
         JSValue _tjr;
         if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, new_target, argc, argv, flags, &_tjr)))
             return _tjr;
@@ -465,9 +467,9 @@ static JSValue JS_CallInternal(JSContext *ctx, JSValueConst func_obj,
         FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 2)
         return JS_LegacyCallInternal(ctx, func_obj, this_obj, new_target, argc, argv, flags);
 #ifdef QJS_BASELINE_JIT
-    if (unlikely(ctx->rt->tjit_rt != NULL)) {
+    {
         JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;
-        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {
+        if (unlikely(!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt != NULL && tjit_is_enabled_rt(ctx->rt))) {
             _hb->tjit_hotness++;
             if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)
                 _hb->realm->interrupt_counter = 1531;
@@ -487,7 +489,9 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
 #ifdef QJS_BASELINE_JIT
     if (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf != NULL &&
         (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode) == 128 ||
-         (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {
+         (unlikely(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_code == NULL) &&
+          JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_hotness != UINT32_MAX &&
+          ctx->rt->tjit_rt != NULL && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {
         JSValue _tjr;
         if (likely(tjit_linux_try_call_direct(ctx, func_obj, this_obj, JS_UNDEFINED, argc, argv, JS_CALL_FLAG_COPY_ARGV, &_tjr)))
             return _tjr;
@@ -502,9 +506,9 @@ JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
         return JS_LegacyCall(ctx, func_obj, this_obj, argc, argv);
 #endif
 #ifdef QJS_BASELINE_JIT
-    if (unlikely(ctx->rt->tjit_rt != NULL)) {
+    {
         JSFunctionBytecode *_hb = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;
-        if (!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {
+        if (unlikely(!_hb->tjit_code && _hb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt != NULL && tjit_is_enabled_rt(ctx->rt))) {
             _hb->tjit_hotness++;
             if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)
                 _hb->realm->interrupt_counter = 1531;

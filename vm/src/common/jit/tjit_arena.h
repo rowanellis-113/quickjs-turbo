@@ -667,6 +667,7 @@ typedef struct TJitRuntime {
     uint64_t sp_epoch;
     uint8_t *dcs_cf_direct_c;
     uint8_t *dcs_cf_reentrant_c;
+    uint8_t *dcs_cf_generic_c;
     uint8_t *dcs_cfunc_fast_entry;
     void *dyn_call_pool;
     uint32_t dyn_call_pool_next;
@@ -687,6 +688,7 @@ typedef struct TJitRuntime {
     uint8_t *bric_get_stub;
     uint8_t *str_key_put_stub;
     uint8_t *in_fast_stub;
+    uint8_t *for_in_next_stub;
     uint8_t *a64_str_key_get_stub;
     uint8_t *a64_put_el_tail_stub;
     void *ta_proto_ctx;
@@ -947,6 +949,9 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
             jrt->arena_res_size = rsz;
             jrt->arena_res_used = 0;
             jrt->arena_t1_top = rsz;
+        } else if (errno == EPERM || errno == EACCES || errno == EINVAL) {
+            jrt->enabled = 0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
+            return NULL;
         }
     }
     void *mem = MAP_FAILED;
@@ -986,10 +991,12 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
         size_t rsz = (jrt->max_bytes + pmask) & ~pmask;
         void *res = mmap(NULL, rsz, PROT_NONE, mmap_flags, mmap_fd, 0);
 #if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
-        if (res == MAP_FAILED && mmap_fd != -1)
+        if (res == MAP_FAILED && mmap_fd != -1 && errno != EPERM && errno != EACCES)
             res = mmap(NULL, rsz, PROT_NONE, mmap_flags, -1, 0);
-        if (res == MAP_FAILED)
-            res = mmap(NULL, rsz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (res == MAP_FAILED && (errno == EPERM || errno == EACCES || errno == EINVAL)) {
+            jrt->enabled = 0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
+            return NULL;
+        }
 #endif
         if (res != MAP_FAILED) {
 #if defined(__ANDROID__) || defined(__linux__)
@@ -1013,10 +1020,12 @@ static TJitChunk *tjit_arena_new_chunk_ex(TJitRuntime *jrt, size_t min_bytes, in
     if (mem == MAP_FAILED) {
         mem = mmap(NULL, sz, PROT_NONE, mmap_flags, mmap_fd, 0);
 #if defined(__APPLE__) && QJS_APPLE_MACOS_JIT_OK && defined(MAP_JIT)
-        if (mem == MAP_FAILED && mmap_fd != -1)
+        if (mem == MAP_FAILED && mmap_fd != -1 && errno != EPERM && errno != EACCES)
             mem = mmap(NULL, sz, PROT_NONE, mmap_flags, -1, 0);
-        if (mem == MAP_FAILED)
-            mem = mmap(NULL, sz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mem == MAP_FAILED && (errno == EPERM || errno == EACCES || errno == EINVAL)) {
+            jrt->enabled = 0; /* Graceful hardened-runtime/sandbox fallback to native Tier-0 VM */
+            return NULL;
+        }
 #endif
         if (mem == MAP_FAILED)
             return NULL;

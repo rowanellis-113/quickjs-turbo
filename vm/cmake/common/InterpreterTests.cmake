@@ -14,9 +14,9 @@ target_include_directories(interpreter-env-compat-test PRIVATE "${CMAKE_CURRENT_
 target_compile_features(interpreter-env-compat-test PRIVATE c_std_11)
 add_test(NAME interpreter-env-compat COMMAND interpreter-env-compat-test)
 if(QJS_USE_PREGEN_ASM)
-    find_package(Python3 QUIET COMPONENTS Interpreter)
+    find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
 else()
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_EXECUTABLE)
     add_test(NAME interpreter-target-runner

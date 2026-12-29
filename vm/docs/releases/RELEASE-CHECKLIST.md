@@ -9,7 +9,7 @@
 ## 2. Benchmarks, Receipts & Charts (When Perf / Memory Changed)
 - [ ] Re-measure affected platforms and archive receipts/reports under `vm/docs/benchmarks/turbo.<N>/` (optionally tag `bench-src-<sha>`)
 - [ ] Update `perf-site/data/benchmarks.json` (latest version, platform/WASI/100-npm data, append `history` entry)
-- [ ] Update paths in `vm/ci/generate_readme_charts.py` and regenerate all 8 README SVGs
+- [ ] Update paths in `vm/ci/generate_readme_charts.py` and regenerate all 10 README SVGs
 - [ ] Re-record `vm/docs/architecture/common/assets/cdp-inspector.webp` if CDP / DevTools UX changed
 
 ## 3. Documentation & Cross-Links

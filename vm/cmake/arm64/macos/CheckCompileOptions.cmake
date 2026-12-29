@@ -281,7 +281,7 @@ foreach(_flag IN LISTS _flags)
     elseif(
         _flag
         MATCHES
-        "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities)$"
+        "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities|-ffp-model=(fast|aggressive).*|-fapprox-func|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
     )
         message(
             FATAL_ERROR

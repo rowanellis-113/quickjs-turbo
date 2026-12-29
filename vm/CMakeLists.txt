@@ -148,6 +148,7 @@ set(_qjs_san_native_ok FALSE)
 if((QJS_SANITIZE_NATIVE_VM
     OR _qjs_jit_requested STREQUAL "ON"
     OR QJS_SANITIZER_ALLOW_NATIVE)
+   AND NOT (ANDROID AND QJS_ENABLE_ASAN)
    AND NOT _qjs_gc_stress_active
    AND NOT QJS_ENABLE_MSAN
    AND NOT QJS_ENABLE_TSAN)
@@ -168,6 +169,15 @@ if(_qjs_gc_stress_active
    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
        AND NOT _qjs_san_native_ok
        AND NOT _qjs_wasm_ubsan_trap_only))
+    if(DEFINED QJS_FRAME_BACKEND
+       AND NOT QJS_FRAME_BACKEND STREQUAL ""
+       AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE"
+       AND NOT QJS_FRAME_BACKEND STREQUAL "AUTO")
+        message(
+            FATAL_ERROR
+                "QJS_FRAME_BACKEND=${QJS_FRAME_BACKEND} cannot be combined with unqualified sanitizer or GC stress builds. Use QJS_FRAME_BACKEND=PORTABLE or AUTO (or enable QJS_SANITIZE_NATIVE_VM=ON on qualified ASan/UBSan native backends)."
+        )
+    endif()
     if(DEFINED QJS_FRAME_BACKEND AND NOT QJS_FRAME_BACKEND STREQUAL "PORTABLE")
         message(STATUS "Sanitizer or GC stress active; forcing PORTABLE backend")
     endif()
@@ -213,7 +223,7 @@ else()
     set(SUNOS FALSE)
 endif()
 
-if(NOT CMAKE_BUILD_TYPE)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     message(STATUS "No build type selected, default to Release")
     set(CMAKE_BUILD_TYPE "Release")
 endif()
@@ -277,8 +287,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin"
             set(_qjs_saved_jit_req_flags "${CMAKE_REQUIRED_FLAGS}")
             set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
             set(_qjs_probe_extra_flags "")
+            set(_qjs_flat_compile_opts "")
+            foreach(_qjs_raw_opt IN LISTS _qjs_dir_compile_opts)
+                if(_qjs_raw_opt MATCHES "^SHELL:(.*)$")
+                    separate_arguments(_qjs_shell_toks UNIX_COMMAND "${CMAKE_MATCH_1}")
+                    list(APPEND _qjs_flat_compile_opts ${_qjs_shell_toks})
+                else()
+                    list(APPEND _qjs_flat_compile_opts "${_qjs_raw_opt}")
+                endif()
+            endforeach()
             set(_qjs_take_next FALSE)
-            foreach(_qjs_opt IN LISTS _qjs_dir_compile_opts)
+            foreach(_qjs_opt IN LISTS _qjs_flat_compile_opts)
                 if(_qjs_opt MATCHES "\\$<")
                     set(_qjs_take_next FALSE)
                 elseif(_qjs_take_next)
@@ -442,7 +461,8 @@ xcheck_add_c_compiler_flag(-Wall)
 if(NOT MSVC
    AND NOT IOS
    AND NOT TVOS
-   AND NOT WATCHOS)
+   AND NOT WATCHOS
+   AND NOT VISIONOS)
     if(QJS_BUILD_WERROR)
         xcheck_add_c_compiler_flag(-Werror)
     endif()
@@ -583,7 +603,7 @@ if(QJS_ENABLE_UBSAN)
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI"
        OR EMSCRIPTEN
        OR (ANDROID
-           AND QJS_SANITIZE_NATIVE_VM
+           AND (QJS_SANITIZE_NATIVE_VM OR _qjs_san_native_ok)
            AND NOT QJS_ENABLE_ASAN))
         message(STATUS "Building with UBSan (trap mode for ${CMAKE_SYSTEM_NAME})")
         add_compile_options(
@@ -956,17 +976,28 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
     target_sources(qjs PRIVATE "${_qjs_macos_arm64_lib_abi_check}")
     include(cmake/arm64/macos/CompileOptionsCheck.cmake)
     qjs_macos_arm64_register_flag_checks()
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" AND NOT QJS_USE_PREGEN_ASM)
-    set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
-    file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
-    string(CONCAT _qjs_macos_x86_abi_src "#ifndef NDEBUG\n"
-                  "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n" "#endif\n")
-    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
-         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
-    file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"
-         "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_lib;\n")
-    target_sources(qjs-core PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c")
-    target_sources(qjs PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
+    if(NOT QJS_USE_PREGEN_ASM)
+        set(_qjs_macos_x86_abi_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/macos-x86-abi")
+        file(MAKE_DIRECTORY "${_qjs_macos_x86_abi_dir}")
+        string(
+            CONCAT
+                _qjs_macos_x86_abi_src
+                "#ifndef NDEBUG\n"
+                "#error MACOS_X86_64 requires NDEBUG (24-byte JSString layout)\n"
+                "#endif\n"
+                "#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)\n"
+                "#error MACOS_X86_64 requires IEEE double arithmetic without fast-math\n"
+                "#endif\n")
+        file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c"
+             "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_core;\n")
+        file(WRITE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c"
+             "${_qjs_macos_x86_abi_src}typedef int qjs_macos_x86_abi_check_lib;\n")
+        target_sources(qjs-core PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-core.c")
+        target_sources(qjs PRIVATE "${_qjs_macos_x86_abi_dir}/macos-x86-abi-check-lib.c")
+    endif()
+    include(cmake/x86/macos/CompileOptionsCheck.cmake)
+    qjs_macos_x86_register_flag_checks()
 elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64" AND NOT QJS_USE_PREGEN_ASM)
     set(_qjs_android_x86_abi_chk_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/android-x86-abi")
     file(MAKE_DIRECTORY "${_qjs_android_x86_abi_chk_dir}")
@@ -1322,7 +1353,8 @@ if(NOT QJS_BUILD_LIBC)
        AND QJS_BUILD_CLI
        AND NOT IOS
        AND NOT TVOS
-       AND NOT WATCHOS)
+       AND NOT WATCHOS
+       AND NOT VISIONOS)
         set(_qjs_install_libc ON)
     endif()
     if(_qjs_install_libc)
@@ -1575,6 +1607,13 @@ if(QJS_BUILD_CLI)
             TARGET qjs_exe
             APPEND
             PROPERTY LINK_DEPENDS "${qjs_macos_arm64_order_file}")
+    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
+        set(qjs_macos_x86_order_file "${CMAKE_CURRENT_SOURCE_DIR}/cmake/x86/macos/hot-order.txt")
+        target_link_options(qjs_exe PRIVATE "LINKER:-order_file,${qjs_macos_x86_order_file}")
+        set_property(
+            TARGET qjs_exe
+            APPEND
+            PROPERTY LINK_DEPENDS "${qjs_macos_x86_order_file}")
     endif()
     if(qjs_cli_source STREQUAL qjs_cli_gen OR QJS_DEBUGGER)
         target_include_directories(qjs_exe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -1782,13 +1821,15 @@ if(QJS_ENABLE_INSTALL)
            AND NOT IOS
            AND NOT TVOS
            AND NOT WATCHOS
+           AND NOT VISIONOS
           ))
         install(FILES "${QJS_UPSTREAM_DIR}/quickjs-libc.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     endif()
     if(QJS_BUILD_CLI
        AND NOT IOS
        AND NOT TVOS
-       AND NOT WATCHOS)
+       AND NOT WATCHOS
+       AND NOT VISIONOS)
         install(TARGETS qjs_exe RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
         install(TARGETS qjsc RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     endif()
@@ -1823,7 +1864,8 @@ if(QJS_ENABLE_INSTALL)
        AND QJS_BUILD_CLI
        AND NOT IOS
        AND NOT TVOS
-       AND NOT WATCHOS)
+       AND NOT WATCHOS
+       AND NOT VISIONOS)
         install(
             TARGETS qjs-libc
             EXPORT quickjs-turboTargets

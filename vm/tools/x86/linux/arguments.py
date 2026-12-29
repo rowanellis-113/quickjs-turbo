@@ -108,8 +108,18 @@ def append(source, output, stream, blocks, handlers, forward_leaves, layout):
                     f"mov r10, QWORD PTR [r10+{offs['JSRuntime.tjit_rt']}]",
                     "test r10, r10",
                     "jz linux_args_tjit_done",
+                    *(
+                        [
+                            f"cmp BYTE PTR [r10+{offs['TJitRuntime.enabled']}], 0",
+                            "je linux_args_tjit_done",
+                        ]
+                        if "TJitRuntime.enabled" in offs
+                        else []
+                    ),
+                    f"cmp BYTE PTR [r9+{offs['JSFunctionBytecode.byte_code_buf'] - 1}], 128",
+                    "je linux_forward_original_host",
                     f"cmp QWORD PTR [r9+{offs['JSFunctionBytecode.tjit_code']}], 0",
-                    "jne linux_forward_original_host",
+                    "jne linux_args_tjit_done",
                     f"mov eax, DWORD PTR [r9+{offs['JSFunctionBytecode.tjit_hotness']}]",
                     "cmp eax, -1",
                     "je linux_args_tjit_done",
@@ -484,7 +494,12 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "                  JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
             "                 JS_LinuxArgumentsCandidate(ctx,func_obj))) {\n"
             + (
-                "        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n"
+                "        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
+                "        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+                "            _ab->tjit_hotness++;\n"
+                "            if (!ctx->rt->interrupt_handler && _ab->realm->interrupt_counter > 1531)\n"
+                "                _ab->realm->interrupt_counter = 1531;\n"
+                "        }\n"
                 if "JSRuntime.tjit_rt" in layout["offsets"]
                 else ""
             )
@@ -506,7 +521,12 @@ __attribute__((visibility("hidden"))) JSValue JS_FrameArgumentsRootBridge(JSCont
             "                 JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf[0]==OP_push_this) &&\n"
             "                JS_LinuxArgumentsCandidate(ctx,func_obj))) {\n"
             + (
-                "        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) _ab->tjit_hotness++;\n"
+                "        JSFunctionBytecode *_ab = JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
+                "        if (unlikely(ctx->rt->tjit_rt != NULL) && !_ab->tjit_code && _ab->tjit_hotness != UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+                "            _ab->tjit_hotness++;\n"
+                "            if (!ctx->rt->interrupt_handler && _ab->realm->interrupt_counter > 1531)\n"
+                "                _ab->realm->interrupt_counter = 1531;\n"
+                "        }\n"
                 if "JSRuntime.tjit_rt" in layout["offsets"]
                 else ""
             )

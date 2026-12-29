@@ -1692,15 +1692,27 @@ static inline void tjit_arch_flush_icache(void *rx, size_t len)
 
 static inline int tjit_arch_has_ssse3(void)
 {
-#if defined(_MSC_VER)
+#if defined(__SSSE3__)
+    return 1;
+#elif defined(_MSC_VER)
+    static volatile long cached = -1;
+    long v = cached;
+    if (v >= 0)
+        return (int)v;
     int cpu_info[4] = {0, 0, 0, 0};
     __cpuid(cpu_info, 1);
-    return (cpu_info[2] & (1 << 9)) != 0 ? 1 : 0;
+    v = (cpu_info[2] & (1 << 9)) != 0 ? 1L : 0L;
+    cached = v;
+    return (int)v;
 #elif defined(__x86_64__)
+    static int cached = -1;
+    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (v >= 0)
+        return v;
     unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    if (__get_cpuid(1u, &eax, &ebx, &ecx, &edx))
-        return (ecx & (1u << 9)) != 0 ? 1 : 0;
-    return 0;
+    v = (__get_cpuid(1u, &eax, &ebx, &ecx, &edx) && (ecx & (1u << 9)) != 0) ? 1 : 0;
+    __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
+    return v;
 #else
     return 0;
 #endif

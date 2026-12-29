@@ -719,6 +719,12 @@ static JSValue js_number_constructor(JSContext *ctx, JSValueConst new_target, in
 static JSValue js_number_isNaN(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
 static JSValue js_number_toString(JSContext *ctx, JSValueConst this_val, int argc,
                                   JSValueConst *argv, int magic);
+static JSValue js_number_toFixed(JSContext *ctx, JSValueConst this_val, int argc,
+                                 JSValueConst *argv);
+static JSValue js_number_toExponential(JSContext *ctx, JSValueConst this_val, int argc,
+                                       JSValueConst *argv);
+static JSValue js_number_toPrecision(JSContext *ctx, JSValueConst this_val, int argc,
+                                     JSValueConst *argv);
 static JSValue js_parseInt(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);
 static JSValue js_bigint_constructor(JSContext *ctx, JSValueConst new_target, int argc,
                                      JSValueConst *argv);
@@ -1228,7 +1234,7 @@ static inline uint32_t tjit_prescan_self_call_sites(
         if (tc_branch_target(bc, p, op) >= 0 || op == OP_return || op == OP_return_undef ||
             op == OP_return_async || op == OP_throw || op == OP_throw_error || op == OP_ret ||
             op == OP_tail_call || op == OP_tail_call_method || op == OP_for_of_next ||
-            op == OP_iterator_close || op == OP_for_in_next) {
+            op == OP_iterator_close || op == OP_for_in_next || op == OP_copy_data_properties) {
             rel_h = 0;
             for (int i = 0; i < 32; i++) {
                 cand_pc[i] = -1;
@@ -1673,10 +1679,9 @@ static inline __attribute__((always_inline)) JSValue tjit_alloc_object_with_cap(
                                                                                 JSShape *sh,
                                                                                 uint32_t pre_cap);
 static JSValue tjit_json_alloc_arr_fast(JSContext *ctx, uint32_t cnt, const JSValue *els);
-static inline __attribute__((always_inline)) JSValue tjit_ctor_alloc_this(JSContext *ctx,
-                                                                          JSValueConst new_target,
-                                                                          JSObject *p,
-                                                                          TJitCtorCache *cache);
+static inline __attribute__((always_inline)) JSValue
+tjit_ctor_alloc_this(JSContext *ctx, JSValueConst new_target, JSObject *p, TJitCtorCache *cache,
+                     int allow_fallback_create);
 
 /* Cached compiler-layout bitfield offsets/masks (probed once per process) */
 typedef struct TJitBitfieldLayout {

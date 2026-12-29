@@ -1077,9 +1077,7 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
             JSValue *r_vbuf = r_fbuf;
             JSValue *r_sbuf = r_vbuf + vc_r;
             JSValue r_argv[4];
-            int omit_arr_r =
-                (ac_r <= 3 && ((jc->flags & TJIT_FLAG_BORROW_ARGS) ||
-                               (!cb->arguments_allowed && (jc->flags & TJIT_FLAG_NO_PUT_ARG))));
+            int omit_arr_r = (ac_r <= 3 && (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0);
             int pass_argc_r = omit_arr_r ? 3 : 4;
             int borrow_el_r =
                 (omit_arr_r && JS_REF_COUNT(arr) == 1 && (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0);
@@ -1110,7 +1108,8 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
                     break;
                 if (unlikely(jc->tier2_countdown > 0) && --jc->tier2_countdown == 0) {
                     jc = tjit_upgrade_to_tier2(ctx, cb, cb_obj->u.func.var_refs);
-                    if (unlikely(!jc || jc->disabled))
+                    if (unlikely(!jc || jc->disabled ||
+                                 !(jc->flags & (TJIT_FLAG_BORROW_ARGS | TJIT_FLAG_NO_PUT_ARG))))
                         break;
                     borrow_el_r = (omit_arr_r && JS_REF_COUNT(arr) == 1 &&
                                    (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0);
@@ -1355,9 +1354,7 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
         JSValue *h_vbuf = h_fbuf;
         JSValue *h_sbuf = h_vbuf + vc_h;
         JSValue h_argv[3];
-        int omit_arr_h =
-            (ac_h <= 2 && ((jc->flags & TJIT_FLAG_BORROW_ARGS) ||
-                           (!cb->arguments_allowed && (jc->flags & TJIT_FLAG_NO_PUT_ARG))));
+        int omit_arr_h = (ac_h <= 2 && (jc->flags & TJIT_FLAG_BORROW_ARGS) != 0);
         int pass_argc_h = omit_arr_h ? 2 : 3;
         int borrow_el_h = (omit_arr_h && JS_IsUndefined(this_arg) &&
                            (is_frozen_dense || JS_REF_COUNT(arr) == 1) &&
@@ -1389,7 +1386,8 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
                 break;
             if (unlikely(jc->tier2_countdown > 0) && --jc->tier2_countdown == 0) {
                 jc = tjit_upgrade_to_tier2(ctx, cb, cb_obj->u.func.var_refs);
-                if (unlikely(!jc || jc->disabled))
+                if (unlikely(!jc || jc->disabled ||
+                             !(jc->flags & (TJIT_FLAG_BORROW_ARGS | TJIT_FLAG_NO_PUT_ARG))))
                     break;
                 borrow_el_h = (omit_arr_h && JS_IsUndefined(this_arg) &&
                                (is_frozen_dense || JS_REF_COUNT(arr) == 1) &&
@@ -1568,10 +1566,8 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
             }
             if (!present && mg < 5)
                 continue;
-            int omit_arr_arg =
-                (cb->arg_count <= 2 && cb->tjit_code &&
-                 ((cb->tjit_code->flags & TJIT_FLAG_BORROW_ARGS) ||
-                  (!cb->arguments_allowed && (cb->tjit_code->flags & TJIT_FLAG_NO_PUT_ARG))));
+            int omit_arr_arg = (cb->arg_count <= 2 && cb->tjit_code &&
+                                (cb->tjit_code->flags & TJIT_FLAG_BORROW_ARGS) != 0);
             JSValue tmp_argv[3];
             tmp_argv[0] = keep_ev ? JS_DupValue(ctx, ev) : ev;
             tmp_argv[1] = js_int32(k);

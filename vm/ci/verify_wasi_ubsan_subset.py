@@ -228,9 +228,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
         corpus_hasher.update(json.dumps(["helper", rel_helper, helper_sha]).encode("utf-8") + b"\n")
-        helper_records.append(
-            {"file": rel_helper, "sha256": helper_sha, "bytes": helper_bytes}
-        )
+        helper_records.append({"file": rel_helper, "sha256": helper_sha, "bytes": helper_bytes})
 
     results: list[dict[str, object]] = []
     t_all = time.monotonic()

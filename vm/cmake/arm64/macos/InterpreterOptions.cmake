@@ -17,9 +17,7 @@ elseif(
     OR QJS_BUILD_CLI_STATIC
     OR QJS_ENABLE_MSAN
     OR QJS_ENABLE_TSAN
-    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN)
-        AND NOT QJS_SANITIZE_NATIVE_VM
-        AND NOT _qjs_san_native_ok)
+    OR ((QJS_ENABLE_ASAN OR QJS_ENABLE_UBSAN) AND NOT QJS_SANITIZE_NATIVE_VM)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
     OR NOT QJS_BACKPORT_CONTEXT_OOM)
     set(frame_unavailable
@@ -209,17 +207,17 @@ function(_qjs_macos_arm64_check_abi)
                 "-DQJS_PROBE_INPUTS:FILEPATH=${_probe_inputs}")
         # Check the same C options the probe received, including active generator expressions.
         separate_arguments(_flags UNIX_COMMAND "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_upper}}")
-        if(EXISTS "${_probe_dir}/compile-options.txt")
-            file(READ "${_probe_dir}/compile-options.txt" _evaluated_options)
-        else()
-            set(_evaluated_options "")
-        endif()
-        foreach(_option IN LISTS _evaluated_options)
-            if(_option MATCHES "^SHELL:(.*)$")
-                separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
-                list(APPEND _flags ${_group})
-            else()
-                list(APPEND _flags "${_option}")
+        foreach(_opt_file "compile-options.txt" "compile-options-static.txt")
+            if(EXISTS "${_probe_dir}/${_opt_file}")
+                file(READ "${_probe_dir}/${_opt_file}" _evaluated_options)
+                foreach(_option IN LISTS _evaluated_options)
+                    if(_option MATCHES "^SHELL:(.*)$")
+                        separate_arguments(_group UNIX_COMMAND "${CMAKE_MATCH_1}")
+                        list(APPEND _flags ${_group})
+                    else()
+                        list(APPEND _flags "${_option}")
+                    endif()
+                endforeach()
             endif()
         endforeach()
         if(_upper STREQUAL "DEBUG"
@@ -234,12 +232,23 @@ function(_qjs_macos_arm64_check_abi)
                            "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_upper}}")
         list(APPEND _flags ${_link_flags})
         foreach(_flag IN LISTS _flags)
-            if(_flag MATCHES
-               "^(-mabi=|-fpack-struct|-fshort-enums|-fsanitize|-mbranch-protection=)")
+            if(_flag MATCHES "^(-mabi=|-fpack-struct|-fshort-enums|-mbranch-protection=)")
                 set(frame_unavailable
                     "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
                     PARENT_SCOPE)
                 return()
+            elseif(_flag MATCHES "^-fsanitize")
+                if(NOT QJS_SANITIZE_NATIVE_VM
+                   OR NOT
+                      _flag
+                      MATCHES
+                      "^(-fsanitize=(address|undefined|address,undefined|undefined,address)|-fsanitize-trap=undefined)$"
+                )
+                    set(frame_unavailable
+                        "MACOS_ARM64 does not admit ABI-altering, BTI/PAC, or sanitizer/fuzz flags"
+                        PARENT_SCOPE)
+                    return()
+                endif()
             elseif(_flag STREQUAL "arm64e" OR _flag MATCHES "^(--target=|-target=)?arm64e($|-)")
                 set(frame_unavailable
                     "MACOS_ARM64 does not qualify arm64e (pointer authentication)"
@@ -248,7 +257,7 @@ function(_qjs_macos_arm64_check_abi)
             elseif(
                 _flag
                 MATCHES
-                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities)$"
+                "^(-Ofast|-ffast-math|-ffinite-math-only|-funsafe-math-optimizations|-fno-signed-zeros|-freciprocal-math|-fassociative-math|-fno-trapping-math|-fsingle-precision-constant|-ffp-contract=fast|-fno-honor-nans|-fno-honor-infinities|-ffp-model=(fast|aggressive).*|-fapprox-func|-menable-no-infs|-menable-no-nans|-menable-unsafe-fp-math|-mreassociate)$"
             )
                 set(frame_unavailable
                     "MACOS_ARM64 requires IEEE double arithmetic, signed zero and NaN semantics"
@@ -291,6 +300,33 @@ if(NOT frame_unavailable)
             )
         else()
             _qjs_macos_arm64_check_abi()
+            if(NOT frame_unavailable)
+                if(NOT _qjs_macos_arm64_is_multi AND NOT CMAKE_BUILD_TYPE)
+                    set(_qjs_arm64_ndebug_configs "__QJS_DEFAULT__")
+                else()
+                    set(_qjs_arm64_ndebug_configs "${_qjs_macos_arm64_configs}")
+                endif()
+                include("${CMAKE_CURRENT_LIST_DIR}/../../common/NdebugProbe.cmake")
+                qjs_probe_effective_ndebug(
+                    _qjs_arm64_ndebug_ok
+                    _qjs_arm64_failed_cfg
+                    _qjs_arm64_opaque_dep
+                    "qjs-macos-arm64-ndebug"
+                    0
+                    "${_qjs_arm64_ndebug_configs}"
+                    "${_qjs_macos_arm64_is_multi}")
+                if(_qjs_arm64_opaque_dep)
+                    if(NOT frame_requested STREQUAL "MACOS_ARM64")
+                        set(frame_unavailable
+                            "MACOS_ARM64 AUTO cannot verify NDEBUG ABI across opaque private dependency '${_qjs_arm64_opaque_dep}' at configure time; pass -DQJS_FRAME_BACKEND=MACOS_ARM64 to defer ABI verification to target compilation"
+                        )
+                    endif()
+                elseif(NOT _qjs_arm64_ndebug_ok)
+                    set(frame_unavailable
+                        "MACOS_ARM64 requires NDEBUG (24-byte JSString ABI); configuration '${_qjs_arm64_failed_cfg}' compiles without NDEBUG (40-byte JSString)"
+                    )
+                endif()
+            endif()
         endif()
     endif()
     if(NOT frame_unavailable AND NOT QJS_USE_PREGEN_ASM)

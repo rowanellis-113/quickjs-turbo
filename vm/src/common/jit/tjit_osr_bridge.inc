@@ -143,7 +143,9 @@ tjit_try_exec(JSContext *ctx, JSContext *caller_ctx, JSFunctionBytecode *b, JSSt
     if (jc) {
         if (unlikely(jc->disabled))
             return 0;
-        if (!is_coro && !(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u &&
+        if (!is_coro && !(jc->flags & TJIT_FLAG_HAS_LOOP) &&
+            (jc->bytecode_len <= 4u || (!(jc->flags & TJIT_FLAG_HAS_FCLOSURE) &&
+                                        b->var_count == 0 && jc->bytecode_len <= 6u)) &&
             *ppc == b->byte_code_buf)
             return 0;
         if (!is_coro && jc->tier2_countdown > 0 && --jc->tier2_countdown == 0)
@@ -392,7 +394,9 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
     } else {
         if (unlikely(jc->disabled))
             return 0;
-        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)
+        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) &&
+            (jc->bytecode_len <= 4u || (!(jc->flags & TJIT_FLAG_HAS_FCLOSURE) &&
+                                        cb->var_count == 0 && jc->bytecode_len <= 6u)))
             return 0;
         if (unlikely(jc->tier2_countdown > 0) && --jc->tier2_countdown == 0)
             jc = tjit_upgrade_to_tier2(callee_ctx, cb, p->u.func.var_refs);
@@ -1314,7 +1318,9 @@ static inline __maybe_unused int tjit_linux_should_tier_up(JSFunctionBytecode *b
         if (!(jc->flags & TJIT_FLAG_FAST_CALL) ||
             ((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP)))
             return 0;
-        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)
+        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) &&
+            (jc->bytecode_len <= 4u || (!(jc->flags & TJIT_FLAG_HAS_FCLOSURE) &&
+                                        b->var_count == 0 && jc->bytecode_len <= 6u)))
             return 0;
         return 1;
     }
@@ -1343,7 +1349,9 @@ static inline __maybe_unused int tjit_linux_bump_and_should_tier_up(JSFunctionBy
         if (!(jc->flags & TJIT_FLAG_FAST_CALL) ||
             ((jc->flags & TJIT_FLAG_NEEDS_FULL_STATE) && !(jc->flags & TJIT_FLAG_HAS_LOOP)))
             return 0;
-        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) && jc->bytecode_len <= 4u)
+        if (!(jc->flags & TJIT_FLAG_HAS_LOOP) &&
+            (jc->bytecode_len <= 4u || (!(jc->flags & TJIT_FLAG_HAS_FCLOSURE) &&
+                                        b->var_count == 0 && jc->bytecode_len <= 6u)))
             return 0;
         return 1;
     }

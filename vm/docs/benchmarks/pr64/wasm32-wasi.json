@@ -1,0 +1,395 @@
+{
+  "platform": "wasm32-wasi",
+  "tag": "v0.18.0-turbo.pr64",
+  "date": "2026-12-29",
+  "host": "AMD Ryzen 3 3300X 4-Core Processor \u00b7 Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 \u00b7 wasmtime 48.0.11",
+  "affinity_cpu": "taskset -c 2",
+  "engine_commit": "03a91cc85e6e (WASI/WJIT codegen unchanged through current PR #64 HEAD)",
+  "engines": {
+    "turbo-tjit": {
+      "path": "qjs-wasm-turbo-tjit.wasm",
+      "sha256": "f7dded293f240b64f6ebfe514eb87f653d715da278199a178e2657d0d0944f4c"
+    },
+    "portable": {
+      "path": "qjs-wasm-portable.wasm",
+      "sha256": "a8ce04b5b69c6f6aa277566d44d5846f7048796c1cc55516dbceb684194052c7"
+    },
+    "ng": {
+      "path": "qjs-wasm-ng.wasm",
+      "sha256": "b4e3e7a28f05f29c3c199263b6a581334d886300af3a53704d90d0b32a91afea"
+    },
+    "bellard": {
+      "path": "qjs-wasm-bellard.wasm",
+      "sha256": "e8be973317114f86f5cc003d5db13e439642c18110abbe99139596ef39ec67ed"
+    }
+  },
+  "v8": {
+    "turbo-tjit": {
+      "median_score": 1051.0,
+      "runs": [
+        1053.0,
+        1042.0,
+        1051.0
+      ],
+      "cases": {
+        "Richards": 530.0,
+        "DeltaBlue": 651.0,
+        "Crypto": 488.0,
+        "RayTrace": 991.0,
+        "EarleyBoyer": 1690.0,
+        "RegExp": 1267.0,
+        "Splay": 3115.0,
+        "NavierStokes": 1318.0
+      }
+    },
+    "portable": {
+      "median_score": 933.0,
+      "runs": [
+        934.0,
+        919.0,
+        933.0
+      ],
+      "cases": {
+        "Richards": 444.0,
+        "DeltaBlue": 515.0,
+        "Crypto": 445.0,
+        "RayTrace": 944.0,
+        "EarleyBoyer": 1514.0,
+        "RegExp": 1258.0,
+        "Splay": 2763.0,
+        "NavierStokes": 1145.0
+      }
+    },
+    "ng": {
+      "median_score": 712.0,
+      "runs": [
+        712.0,
+        703.0,
+        718.0
+      ],
+      "cases": {
+        "Richards": 465.0,
+        "DeltaBlue": 559.0,
+        "Crypto": 452.0,
+        "RayTrace": 865.0,
+        "EarleyBoyer": 1257.0,
+        "RegExp": 247.0,
+        "Splay": 2233.0,
+        "NavierStokes": 969.0
+      }
+    },
+    "bellard": {
+      "median_score": 783.0,
+      "runs": [
+        784.0,
+        783.0,
+        782.0
+      ],
+      "cases": {
+        "Richards": 498.0,
+        "DeltaBlue": 586.0,
+        "Crypto": 508.0,
+        "RayTrace": 981.0,
+        "EarleyBoyer": 1411.0,
+        "RegExp": 286.0,
+        "Splay": 2532.0,
+        "NavierStokes": 945.0
+      }
+    }
+  },
+  "jetstream11": {
+    "turbo-tjit": {
+      "geomean_ms": 180.53,
+      "cases": {
+        "Air": 63.67,
+        "Babylon": 117.03,
+        "cdjs": 640.41,
+        "FlightPlanner": 58.33,
+        "pdfjs": 384.81,
+        "typescript-octane": 3431.82,
+        "json-parse-inspector": 116.22,
+        "json-stringify-inspector": 26.62,
+        "lazy-collections": 118.51,
+        "js-tokens": 167.65,
+        "bigint-noble-ed25519": 293.81
+      }
+    },
+    "portable": {
+      "geomean_ms": 191.93,
+      "cases": {
+        "Air": 72.6,
+        "Babylon": 128.22,
+        "cdjs": 717.94,
+        "FlightPlanner": 60.5,
+        "pdfjs": 404.9,
+        "typescript-octane": 3676.04,
+        "json-parse-inspector": 115.82,
+        "json-stringify-inspector": 26.27,
+        "lazy-collections": 126.98,
+        "js-tokens": 187.63,
+        "bigint-noble-ed25519": 298.37
+      }
+    },
+    "ng": {
+      "geomean_ms": 274.33,
+      "cases": {
+        "Air": 99.52,
+        "Babylon": 149.96,
+        "cdjs": 798.12,
+        "FlightPlanner": 91.03,
+        "pdfjs": 495.43,
+        "typescript-octane": 3784.51,
+        "json-parse-inspector": 119.36,
+        "json-stringify-inspector": 180.91,
+        "lazy-collections": 142.85,
+        "js-tokens": 270.81,
+        "bigint-noble-ed25519": 389.92
+      }
+    },
+    "bellard": {
+      "geomean_ms": 244.52,
+      "cases": {
+        "Air": 86.75,
+        "Babylon": 139.78,
+        "cdjs": 700.91,
+        "FlightPlanner": 77.07,
+        "pdfjs": 431.47,
+        "typescript-octane": 3500.05,
+        "json-parse-inspector": 121.3,
+        "json-stringify-inspector": 137.89,
+        "lazy-collections": 135.7,
+        "js-tokens": 231.94,
+        "bigint-noble-ed25519": 358.72
+      }
+    }
+  },
+  "micro56": {
+    "wasm-turbo-tjit": {
+      "geomean_ns": 71.261,
+      "sort_bench_sum_us": 2.83,
+      "legacy_micro57_index": 67.34,
+      "cases": {
+        "empty_loop": 9.22,
+        "date_now": 182.9,
+        "prop_read": 23.55,
+        "prop_write": 16.25,
+        "prop_create": 84.1,
+        "prop_delete": 148.7,
+        "array_read": 15.9,
+        "array_write": 12.36,
+        "array_prop_create": 25.7,
+        "array_length_decr": 25.29,
+        "array_hole_length_decr": 26.53,
+        "array_push": 66.16,
+        "array_pop": 141.6,
+        "typed_array_read": 16.67,
+        "typed_array_write": 13.85,
+        "global_read": 7.97,
+        "global_write": 7.34,
+        "global_write_strict": 7.34,
+        "local_destruct": 53.88,
+        "global_destruct": 69.25,
+        "global_destruct_strict": 69.0,
+        "func_call": 40.2,
+        "closure_var": 40.7,
+        "int_arith": 22.4,
+        "float_arith": 27.04,
+        "map_set": 238.0,
+        "map_delete": 328.0,
+        "weak_map_set": 93.8,
+        "weak_map_delete": 280.0,
+        "array_for": 25.88,
+        "array_for_in": 148.0,
+        "array_for_of": 22.55,
+        "math_min": 63.62,
+        "object_null": 78.8,
+        "regexp_ascii": 369.5,
+        "regexp_utf16": 392.9,
+        "string_build1": 50.8,
+        "string_build2": 125.35,
+        "string_concat0": 98.4,
+        "string_concat1": 153.5,
+        "string_concat2": 504.0,
+        "string_concat3": 2863.0,
+        "string_slice1": 92.16,
+        "string_slice2": 172.25,
+        "string_slice3": 101.8,
+        "int_to_string": 57.53,
+        "int_toString": 72.67,
+        "float_to_string": 170.0,
+        "float_toString": 181.67,
+        "float_toFixed": 246.0,
+        "float_toPrecision": 262.0,
+        "float_toExponential": 273.33,
+        "string_to_int": 64.4,
+        "string_to_float": 77.5,
+        "bigint64_arith": 123.0,
+        "bigint256_arith": 219.8
+      }
+    },
+    "wasm-portable": {
+      "geomean_ns": 82.062,
+      "sort_bench_sum_us": 2.83,
+      "legacy_micro57_index": 77.355,
+      "cases": {
+        "empty_loop": 10.35,
+        "date_now": 197.2,
+        "prop_read": 27.75,
+        "prop_write": 19.3,
+        "prop_create": 88.38,
+        "prop_delete": 171.2,
+        "array_read": 19.45,
+        "array_write": 15.8,
+        "array_prop_create": 27.9,
+        "array_length_decr": 40.46,
+        "array_hole_length_decr": 57.3,
+        "array_push": 76.72,
+        "array_pop": 157.2,
+        "typed_array_read": 21.0,
+        "typed_array_write": 24.3,
+        "global_read": 8.09,
+        "global_write": 7.97,
+        "global_write_strict": 7.73,
+        "local_destruct": 56.83,
+        "global_destruct": 76.0,
+        "global_destruct_strict": 75.88,
+        "func_call": 57.5,
+        "closure_var": 60.8,
+        "int_arith": 23.54,
+        "float_arith": 29.0,
+        "map_set": 262.0,
+        "map_delete": 399.0,
+        "weak_map_set": 130.3,
+        "weak_map_delete": 303.5,
+        "array_for": 29.7,
+        "array_for_in": 149.0,
+        "array_for_of": 24.12,
+        "math_min": 60.85,
+        "object_null": 80.5,
+        "regexp_ascii": 393.4,
+        "regexp_utf16": 416.8,
+        "string_build1": 52.0,
+        "string_build2": 133.5,
+        "string_concat0": 144.5,
+        "string_concat1": 212.4,
+        "string_concat2": 578.0,
+        "string_concat3": 3076.0,
+        "string_slice1": 92.06,
+        "string_slice2": 183.9,
+        "string_slice3": 119.85,
+        "int_to_string": 61.17,
+        "int_toString": 93.33,
+        "float_to_string": 169.33,
+        "float_toString": 217.67,
+        "float_toFixed": 254.67,
+        "float_toPrecision": 283.33,
+        "float_toExponential": 277.33,
+        "string_to_int": 71.06,
+        "string_to_float": 112.0,
+        "bigint64_arith": 109.4,
+        "bigint256_arith": 197.5
+      }
+    },
+    "wasm-ng": {
+      "geomean_ns": 108.066,
+      "sort_bench_sum_us": 2.71,
+      "legacy_micro57_index": 101.299,
+      "cases": {
+        "empty_loop": 31.2,
+        "date_now": 211.0,
+        "prop_read": 29.11,
+        "prop_write": 18.25,
+        "prop_create": 135.0,
+        "prop_delete": 192.4,
+        "array_read": 23.95,
+        "array_write": 16.86,
+        "array_prop_create": 33.0,
+        "array_length_decr": 44.12,
+        "array_hole_length_decr": 78.54,
+        "array_push": 83.48,
+        "array_pop": 166.4,
+        "typed_array_read": 27.55,
+        "typed_array_write": 24.15,
+        "global_read": 12.45,
+        "global_write": 12.48,
+        "global_write_strict": 12.65,
+        "local_destruct": 73.0,
+        "global_destruct": 98.25,
+        "global_destruct_strict": 99.0,
+        "func_call": 47.88,
+        "closure_var": 50.38,
+        "int_arith": 35.8,
+        "float_arith": 48.55,
+        "map_set": 414.0,
+        "map_delete": 438.0,
+        "weak_map_set": 150.75,
+        "weak_map_delete": 384.0,
+        "array_for": 37.8,
+        "array_for_in": 146.5,
+        "array_for_of": 50.98,
+        "math_min": 76.4,
+        "object_null": 92.15,
+        "regexp_ascii": 502.1,
+        "regexp_utf16": 524.5,
+        "string_build1": 137.5,
+        "string_build2": 152.0,
+        "string_concat0": 132.15,
+        "string_concat1": 189.7,
+        "string_concat2": 665.4,
+        "string_concat3": 4114.0,
+        "string_slice1": 142.3,
+        "string_slice2": 201.6,
+        "string_slice3": 133.75,
+        "int_to_string": 94.67,
+        "int_toString": 125.0,
+        "float_to_string": 457.83,
+        "float_toString": 483.83,
+        "float_toFixed": 247.5,
+        "float_toPrecision": 278.0,
+        "float_toExponential": 272.0,
+        "string_to_int": 228.5,
+        "string_to_float": 253.5,
+        "bigint64_arith": 152.0,
+        "bigint256_arith": 260.0
+      }
+    }
+  },
+  "nsh_jscall": {
+    "wasm-turbo-tjit": {
+      "all6_geomean_ns": 143.94,
+      "reactive_geomean_ns": 493.89,
+      "cases": {
+        "leaf_floor": 37.3,
+        "closure_leaf": 38.5,
+        "js_loop_closure_leaf": 51.4,
+        "reactive_thunk": 326.7,
+        "prop_getter_thunk": 430.5,
+        "mount_component": 856.6
+      }
+    },
+    "wasm-portable": {
+      "all6_geomean_ns": 158.71,
+      "reactive_geomean_ns": 527.49,
+      "cases": {
+        "leaf_floor": 40.8,
+        "closure_leaf": 41.7,
+        "js_loop_closure_leaf": 64.0,
+        "reactive_thunk": 322.2,
+        "prop_getter_thunk": 503.4,
+        "mount_component": 904.9
+      }
+    },
+    "wasm-ng": {
+      "all6_geomean_ns": 160.94,
+      "reactive_geomean_ns": 699.01,
+      "cases": {
+        "leaf_floor": 25.8,
+        "closure_leaf": 27.7,
+        "js_loop_closure_leaf": 71.2,
+        "reactive_thunk": 423.9,
+        "prop_getter_thunk": 527.8,
+        "mount_component": 1526.6
+      }
+    }
+  }
+}

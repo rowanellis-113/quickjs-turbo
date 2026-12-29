@@ -8,6 +8,7 @@ import tempfile
 
 TOOLS_DIR = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
+from common.macho.verify import FAST_OPT_LEAVES
 from x86.macos.adapt_macho import adapt_asm_files, adapt_c_text, map_c_section
 from x86.macos.macho64 import (
     CPU_TYPE_X86_64,
@@ -657,6 +658,37 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "generated/macos-native/stale.c" not in exported
     assert not any(k.startswith("generated/other-native/") for k in exported)
     assert manifest["file_count"] == 4
+
+# Verify x86-64 ld64 hot-order.txt stays aligned with every FAST_OPT_LEAVES and OPT ASM leaf.
+hot_order_syms = {
+    line.strip()
+    for line in (Path(__file__).resolve().parents[3] / "cmake/x86/macos/hot-order.txt")
+    .read_text(encoding="utf-8")
+    .splitlines()
+    if line.strip() and not line.strip().startswith("#")
+}
+expected_hot_order = (
+    set(FAST_OPT_LEAVES)
+    | set(REQUIRED_OPT_ASM_SYMS)
+    | set(HYBRID_GC_OPT_ASM_SYMS)
+    | {
+        "JS_FastConstructTry",
+        "JS_FrameSlowDirectTryInstanceOfLeaf",
+        "JS_LinuxInstanceOfLeaf",
+        "JS_FrameInterpHostDirectShared",
+        "JS_LinuxHostExtraFast",
+        "JS_CVMRunFastSegment",
+    }
+)
+missing_hot_order = [s for s in sorted(expected_hot_order) if f"_{s}" not in hot_order_syms]
+assert not missing_hot_order, f"Hot opt symbols missing from x86 hot-order.txt: {missing_hot_order}"
+for stale_sym in (
+    "_JS_FastConstructCall",
+    "_JS_FastCompoundLeaf",
+    "_JS_FastInstanceOf",
+    "_JS_FastGetField",
+):
+    assert stale_sym not in hot_order_syms, f"Stale non-x86 symbol in hot-order.txt: {stale_sym}"
 
 print(
     "MACHO_X86_POLICY_OK cputype=0x01000007 "

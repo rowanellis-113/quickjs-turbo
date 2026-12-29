@@ -28,6 +28,7 @@ _TJIT_PROBE_FIELDS = (
     ("JSFunctionBytecode.tjit_code", "offsetof(JSFunctionBytecode, tjit_code)"),
     ("JSFunctionBytecode.tjit_hotness", "offsetof(JSFunctionBytecode, tjit_hotness)"),
     ("TJitRuntime.threshold", "offsetof(TJitRuntime, threshold)"),
+    ("TJitRuntime.enabled", "offsetof(TJitRuntime, enabled)"),
     ("TJitRuntime.threshold_custom", "offsetof(TJitRuntime, threshold_custom)"),
 )
 

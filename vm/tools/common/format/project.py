@@ -15,7 +15,7 @@ VERSIONS = {"ruff": "0.14.14", "cmakelang": "0.6.13"}
 
 def files(language):
     """Discover owned sources in both checkouts and self-contained archives."""
-    roots = ("tools", "tests") if language == "python" else ("cmake", "tests", "examples")
+    roots = ("tools", "tests", "ci") if language == "python" else ("cmake", "tests", "examples")
     selected = []
     if language == "cmake" and (ROOT / "CMakeLists.txt").is_file():
         selected.append(ROOT / "CMakeLists.txt")

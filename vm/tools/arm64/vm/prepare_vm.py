@@ -1144,27 +1144,6 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         raise ValueError("Expected unique js_frame_aarch64_admit anchor for lazy guard")
     adm_path.write_text(adm_text.replace(adm_old, adm_new, 1))
     admission_record["generated_sha256"] = sha(adm_path)
-    tgt_old = "if (!FRAME_KIND(b) && !js_frame_aarch64_admit(b))"
-    tgt_new = "if (unlikely(!b->byte_code_buf)) return NULL;\n    if (!FRAME_KIND(b) && !js_frame_aarch64_admit(b))"
-    if loop.count(tgt_old) != 1:
-        raise ValueError("Expected unique js_frame_target anchor for ARM64 lazy guard")
-    loop = loop.replace(tgt_old, tgt_new, 1)
-    ent_old = "    if (FRAME_STATE(ctx->rt) == 1 && (flags == 0 || flags == JS_CALL_FLAG_COPY_ARGV)"
-    ent_new = (
-        "    if (unlikely(JS_VALUE_GET_TAG(func) == JS_TAG_OBJECT &&\n"
-        "                 JS_VALUE_GET_OBJ(func)->class_id == JS_CLASS_BYTECODE_FUNCTION)) {\n"
-        "        JSFunctionBytecode *_lb = JS_VALUE_GET_OBJ(func)->u.func.function_bytecode;\n"
-        "        if (unlikely(!_lb->byte_code_buf && _lb->lazy_state)) {\n"
-        "            if (unlikely(qjs_lazy_materialize_func(ctx, _lb) < 0))\n"
-        "                return JS_EXCEPTION;\n"
-        "        }\n"
-        "    }\n" + ent_old
-    )
-    if loop.count(ent_old) != 1:
-        raise ValueError(
-            "Expected unique js_frame_call_entry anchor for ARM64 lazy materialization"
-        )
-    loop = loop.replace(ent_old, ent_new, 1)
     dispatch = (source / "src/common/call/quickjs-interpreter-dispatch.inc").read_text()
     old = "FRAME_TARGET(special_object, invalid)"
     if dispatch.count(old) != 1:
@@ -1293,7 +1272,7 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
             "        if (object->class_id == JS_CLASS_BYTECODE_FUNCTION) {\n"
             "            JSFunctionBytecode *_tb = object->u.func.function_bytecode;\n"
             "            if (_tb->func_kind == JS_FUNC_NORMAL && _tb->byte_code_buf != NULL &&\n"
-            "                (FRAME_KIND(_tb) == 128 || (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_should_tier_up(_tb)))) {\n"
+            "                (FRAME_KIND(_tb) == 128 || (unlikely(ctx->rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(_tb)))) {\n"
             "                JSValue _tjr;\n"
             "                if (likely(tjit_linux_try_call_direct(ctx, func, this_value, JS_UNDEFINED, argc, argv, 0, &_tjr)))\n"
             "                    return _tjr;\n"
@@ -1544,7 +1523,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind==JS_FUNC_NORMAL &&\n"
             "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf!=NULL &&\n"
             "        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)==128 ||\n"
-            "         (unlikely(ctx->rt->tjit_rt!=NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
+            "         (unlikely(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_code==NULL) &&\n"
+            "          JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_hotness!=UINT32_MAX &&\n"
+            "          ctx->rt->tjit_rt!=NULL && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
             "        JSValue _tjr;\n"
             "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,new_target,argc,argv,flags,&_tjr)))\n"
             "            return _tjr;\n"
@@ -1555,9 +1536,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
         assert text.count(ci_disp) == 1
         text = text.replace(
             ci_disp,
-            "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
+            "    {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+            "        if (unlikely(!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && ctx->rt->tjit_rt!=NULL && tjit_is_enabled_rt(ctx->rt))) {\n"
             "            _hb->tjit_hotness++;\n"
             "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
             "                _hb->realm->interrupt_counter = 1531;\n"
@@ -1577,7 +1558,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
             + "    if (JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->func_kind==JS_FUNC_NORMAL &&\n"
             + "        JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->byte_code_buf!=NULL &&\n"
             + "        (FRAME_KIND(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)==128 ||\n"
-            + "         (unlikely(ctx->rt->tjit_rt!=NULL) && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
+            + "         (unlikely(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_code==NULL) &&\n"
+            + "          JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode->tjit_hotness!=UINT32_MAX &&\n"
+            + "          ctx->rt->tjit_rt!=NULL && tjit_linux_should_tier_up(JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode)))) {\n"
             + "        JSValue _tjr;\n"
             + "        if (likely(tjit_linux_try_call_direct(ctx,func_obj,this_obj,JS_UNDEFINED,argc,argv,JS_CALL_FLAG_COPY_ARGV,&_tjr)))\n"
             + "            return _tjr;\n"
@@ -1588,9 +1571,9 @@ size_t qjs_aarch64_vm_function_code(JSValueConst function,const uint8_t **code)
         assert text.count(jc_old) == 1
         text = text.replace(
             jc_old,
-            "    if (unlikely(ctx->rt->tjit_rt!=NULL)) {\n"
+            "    {\n"
             "        JSFunctionBytecode *_hb=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
-            "        if (_hb->func_kind==JS_FUNC_NORMAL && !_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"
+            "        if (unlikely(!_hb->tjit_code && _hb->tjit_hotness!=UINT32_MAX && _hb->func_kind==JS_FUNC_NORMAL && ctx->rt->tjit_rt!=NULL && tjit_is_enabled_rt(ctx->rt))) {\n"
             "            _hb->tjit_hotness++;\n"
             "            if (!ctx->rt->interrupt_handler && _hb->realm->interrupt_counter > 1531)\n"
             "                _hb->realm->interrupt_counter = 1531;\n"
@@ -2018,6 +2001,9 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
                 f"    cbz x11, .L{pfx}tjit_call_skip\n"
                 f"    ldrb w12, [x11, #ARM_OFF_TJitRuntime_enabled]\n"
                 f"    cbz w12, .L{pfx}tjit_call_skip\n"
+                f"    ldrb w12, [x7, #ARM_FRAME_KIND_OFFSET]\n"
+                f"    cmp w12, #128\n"
+                f"    b.eq .L{pfx}tjit_go_slow\n"
                 f"    ldr x12, [x7, #ARM_OFF_JSFunctionBytecode_tjit_code]\n"
                 f"    cbnz x12, .L{pfx}tjit_call_skip\n"
                 f"    ldr w12, [x7, #ARM_OFF_JSFunctionBytecode_tjit_hotness]\n"

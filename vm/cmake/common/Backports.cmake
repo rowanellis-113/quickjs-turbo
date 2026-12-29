@@ -103,7 +103,7 @@ function(qjs_apply_declared_backports target)
     endif()
     target_include_directories(${target} BEFORE
                                PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/backports")
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
     set(backport_launcher
         "${Python3_EXECUTABLE}"
         -B

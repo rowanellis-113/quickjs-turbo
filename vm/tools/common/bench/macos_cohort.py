@@ -104,6 +104,24 @@ def sanitize_binary_path(path: Path, repo_root: Path) -> str:
         return resolved.name
 
 
+def detect_binary_machine(binary_path: Path) -> str:
+    host = platform.machine()
+    try:
+        out = subprocess.check_output(
+            ["lipo", "-archs", str(binary_path)], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        toks = out.split()
+        if len(toks) == 1:
+            return toks[0]
+        if host in toks:
+            return host
+        if toks:
+            return min(toks, key=len)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return host
+
+
 def detect_host_label() -> str:
     def sysctl_str(key: str, fallback: str = "") -> str:
         try:
@@ -972,7 +990,7 @@ def run_cohort_main(
             started_utc=started_utc,
             finished_utc="",
             os=platform.platform(),
-            machine=platform.machine(),
+            machine=detect_binary_machine(runtime_engines["turbo-tjit"]["exec_path"]),
             affinity_cpu=affinity_label,
             host=host_label,
             memory_definition="peak RSS (maximum resident set size in bytes / 1024) from Darwin /usr/bin/time -l",

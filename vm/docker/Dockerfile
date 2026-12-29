@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1.7
 # Lightweight multi-arch QuickJS-Turbo runtime container (linux/amd64, linux/arm64).
-# Ships native AOT ASM VM (LINUX_X86_64 / LINUX_AARCH64) + built-in Chrome DevTools
-# inspector (--inspect / --inspect-brk / --inspect-wait) on distroless glibc (~10 MB compressed).
+# Ships native ASM VM (LINUX_X86_64 / LINUX_AARCH64) + default-on three-tier Baseline JIT
+# (TJIT+RJIT; set -e QJS_BASELINE_JIT=0 for restricted seccomp profiles that block PROT_EXEC)
+# + built-in Chrome DevTools inspector (--inspect / --inspect-brk / --inspect-wait) on distroless glibc (~10 MB compressed).
 #
 # Quick usage:
 #   docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js
-#   docker run --rm --network=none -v "${PWD}:/work:ro" ghcr.io/rowanellis-113/quickjs-turbo app.js
+#   docker run --rm --network=none -e QJS_BASELINE_JIT=0 -v "${PWD}:/work:ro" ghcr.io/rowanellis-113/quickjs-turbo app.js
 #   docker run --rm -p 127.0.0.1:9229:9229 -v "${PWD}:/work" \
 #     ghcr.io/rowanellis-113/quickjs-turbo --inspect-brk=0.0.0.0:9229 app.js
 #   # Emit C bytecode source via qjsc (distroless omits a C compiler/headers):
@@ -62,7 +63,7 @@ RUN set -eux; \
 FROM ${RUNTIME_BASE}
 
 LABEL org.opencontainers.image.title="QuickJS-Turbo" \
-      org.opencontainers.image.description="Still QuickJS-NG. V8 jitless-class speed. QuickJS-class memory footprint. (native AOT ASM VM + Chrome DevTools inspector)" \
+      org.opencontainers.image.description="Still QuickJS-NG. Native ASM VM + default-on three-tier Baseline JIT (TJIT+RJIT, QJS_BASELINE_JIT=0 for zero-JIT) + Chrome DevTools inspector. QuickJS-class memory footprint." \
       org.opencontainers.image.source="https://github.com/rowanellis-113/quickjs-turbo" \
       org.opencontainers.image.licenses="MIT"
 

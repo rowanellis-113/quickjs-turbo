@@ -1,0 +1,2153 @@
+{
+  "platform": "linux-x86_64",
+  "tag": "v0.18.0-turbo.pr64",
+  "date": "2026-12-29",
+  "host": "AMD Ryzen 3 3300X 4-Core Processor \u00b7 Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 \u00b7 GCC 13.3.0 (-O3)",
+  "affinity_cpu": "taskset -c 2",
+  "session_note": "Same-host CPU-pinned (taskset -c 2) cohort: turbo-tjit built at 9cabaf0b (x86-64 codegen identical to ff5ddf55/43e39488) compared against 03a91cc8 peer binaries (turbo-tvm, portable, bellard, ng); nsh_jscall was run 5 rounds interleaved across all 4 engines.",
+  "engines": {
+    "turbo-tjit": {
+      "label": "QuickJS-Turbo TJIT (0.18.0-turbo.pr64)",
+      "commit": "9cabaf0bd3fce0654f96ad3953b3b8eafa46486a",
+      "sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+      "nsh_sha256": "6c12740ca89d1c4bc27ae989a288ca554d4ab1c510e9541a76712cea50d3f6af"
+    },
+    "turbo-tvm": {
+      "label": "QuickJS-Turbo TVM (0.18.0-turbo.pr64)",
+      "commit": "03a91cc85e6e",
+      "sha256": "c1a068dff4df3834cf58955be96cf662a87e1b22bd657af5074e9764eb5fcb75"
+    },
+    "portable": {
+      "label": "QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64)",
+      "commit": "03a91cc85e6e",
+      "sha256": "1c96c9982343754da78744be3c4b2de823c5831a0adad70524d69d1fa43d7cc4"
+    },
+    "bellard": {
+      "label": "Bellard QuickJS 2026-06-04",
+      "commit": "2026-06-04",
+      "sha256": "543c0fc5895c3ad6fe2aee524a28a8e2b1cf28a99b2f89ec197b25e9f7ea4632"
+    },
+    "ng": {
+      "label": "QuickJS-NG 0.18.0",
+      "commit": "latest",
+      "sha256": "1bf48c8ed4b055afc84af5b8a74f13ae8d25926462fad3af787c8983628d60ca"
+    }
+  },
+  "v8": {
+    "turbo-tvm": {
+      "score": 2337.0,
+      "cases": {
+        "Richards": 1462.0,
+        "DeltaBlue": 1288.0,
+        "Crypto": 1674.0,
+        "RayTrace": 3284.0,
+        "EarleyBoyer": 2588.0,
+        "RegExp": 2298.0,
+        "Splay": 4197.0,
+        "NavierStokes": 3456.0
+      }
+    },
+    "portable": {
+      "score": 1643.0,
+      "cases": {
+        "Richards": 918.0,
+        "DeltaBlue": 929.0,
+        "Crypto": 943.0,
+        "RayTrace": 1619.0,
+        "EarleyBoyer": 2178.0,
+        "RegExp": 2295.0,
+        "Splay": 3879.0,
+        "NavierStokes": 2142.0
+      }
+    },
+    "bellard": {
+      "score": 1320.0,
+      "cases": {
+        "Richards": 881.0,
+        "DeltaBlue": 908.0,
+        "Crypto": 947.0,
+        "RayTrace": 1608.0,
+        "EarleyBoyer": 2274.0,
+        "RegExp": 471.0,
+        "Splay": 3582.0,
+        "NavierStokes": 1959.0
+      }
+    },
+    "ng": {
+      "score": 1147.0,
+      "cases": {
+        "Richards": 712.0,
+        "DeltaBlue": 785.0,
+        "Crypto": 900.0,
+        "RayTrace": 1355.0,
+        "EarleyBoyer": 1932.0,
+        "RegExp": 360.0,
+        "Splay": 3061.0,
+        "NavierStokes": 2046.0
+      }
+    },
+    "turbo-tjit": {
+      "score": 3765.0,
+      "runs": [
+        3762.0,
+        3890.0,
+        3765.0
+      ],
+      "cases": {
+        "Richards": 2690.0,
+        "DeltaBlue": 2288.0,
+        "Crypto": 3507.0,
+        "RayTrace": 4556.0,
+        "EarleyBoyer": 3821.0,
+        "RegExp": 4470.0,
+        "Splay": 6104.0,
+        "NavierStokes": 5031.0
+      }
+    },
+    "turbo-tjit-baseline-03a91cc8": {
+      "score": 3503.0,
+      "cases": {
+        "Richards": 2627.0,
+        "DeltaBlue": 2257.0,
+        "Crypto": 3628.0,
+        "RayTrace": 2186.0,
+        "EarleyBoyer": 3722.0,
+        "RegExp": 4586.0,
+        "Splay": 5818.0,
+        "NavierStokes": 5020.0
+      }
+    }
+  },
+  "micro56": {
+    "turbo-tvm": {
+      "geomean_ns": 30.511,
+      "sort_bench_sum_us": 0.46,
+      "legacy_micro57_index": 28.346,
+      "cases": {
+        "empty_loop": 5.08,
+        "date_now": 50.9,
+        "prop_read": 5.7,
+        "prop_write": 5.78,
+        "prop_create": 25.15,
+        "prop_delete": 24.66,
+        "array_read": 5.54,
+        "array_write": 4.49,
+        "array_prop_create": 10.35,
+        "array_length_decr": 20.42,
+        "array_hole_length_decr": 23.86,
+        "array_push": 32.6,
+        "array_pop": 46.66,
+        "typed_array_read": 5.39,
+        "typed_array_write": 4.93,
+        "global_read": 3.65,
+        "global_write": 3.37,
+        "global_write_strict": 3.41,
+        "local_destruct": 32.92,
+        "global_destruct": 44.56,
+        "global_destruct_strict": 44.58,
+        "func_call": 16.29,
+        "closure_var": 21.3,
+        "int_arith": 9.66,
+        "float_arith": 13.67,
+        "map_set": 154.0,
+        "map_delete": 29.44,
+        "weak_map_set": 3.86,
+        "weak_map_delete": 53.1,
+        "array_for": 8.51,
+        "array_for_in": 21.32,
+        "array_for_of": 24.1,
+        "math_min": 36.74,
+        "object_null": 34.9,
+        "regexp_ascii": 224.6,
+        "regexp_utf16": 223.1,
+        "string_build1": 34.65,
+        "string_build2": 45.6,
+        "string_concat0": 51.45,
+        "string_concat1": 85.0,
+        "string_concat2": 231.0,
+        "string_concat3": 1388.5,
+        "string_slice1": 47.54,
+        "string_slice2": 124.9,
+        "string_slice3": 53.34,
+        "int_to_string": 26.6,
+        "int_toString": 44.0,
+        "float_to_string": 71.93,
+        "float_toString": 82.0,
+        "float_toFixed": 140.0,
+        "float_toPrecision": 150.47,
+        "float_toExponential": 154.33,
+        "string_to_int": 57.1,
+        "string_to_float": 59.6,
+        "bigint64_arith": 46.0,
+        "bigint256_arith": 62.15
+      }
+    },
+    "portable": {
+      "geomean_ns": 41.567,
+      "sort_bench_sum_us": 1.68,
+      "legacy_micro57_index": 39.292,
+      "cases": {
+        "empty_loop": 12.62,
+        "date_now": 61.85,
+        "prop_read": 10.7,
+        "prop_write": 9.05,
+        "prop_create": 47.88,
+        "prop_delete": 40.03,
+        "array_read": 12.26,
+        "array_write": 8.05,
+        "array_prop_create": 13.11,
+        "array_length_decr": 25.05,
+        "array_hole_length_decr": 35.71,
+        "array_push": 43.98,
+        "array_pop": 87.6,
+        "typed_array_read": 12.93,
+        "typed_array_write": 11.72,
+        "global_read": 5.51,
+        "global_write": 7.84,
+        "global_write_strict": 7.83,
+        "local_destruct": 30.0,
+        "global_destruct": 38.31,
+        "global_destruct_strict": 39.08,
+        "func_call": 27.28,
+        "closure_var": 28.15,
+        "int_arith": 12.55,
+        "float_arith": 26.2,
+        "map_set": 155.15,
+        "map_delete": 26.4,
+        "weak_map_set": 26.64,
+        "weak_map_delete": 20.34,
+        "array_for": 18.2,
+        "array_for_in": 69.2,
+        "array_for_of": 14.9,
+        "math_min": 42.0,
+        "object_null": 41.2,
+        "regexp_ascii": 211.2,
+        "regexp_utf16": 214.7,
+        "string_build1": 43.9,
+        "string_build2": 73.34,
+        "string_concat0": 66.85,
+        "string_concat1": 92.08,
+        "string_concat2": 348.65,
+        "string_concat3": 2179.0,
+        "string_slice1": 51.26,
+        "string_slice2": 127.65,
+        "string_slice3": 64.12,
+        "int_to_string": 35.67,
+        "int_toString": 44.8,
+        "float_to_string": 83.33,
+        "float_toString": 98.0,
+        "float_toFixed": 133.33,
+        "float_toPrecision": 152.0,
+        "float_toExponential": 152.87,
+        "string_to_int": 43.6,
+        "string_to_float": 57.7,
+        "bigint64_arith": 59.16,
+        "bigint256_arith": 95.8
+      }
+    },
+    "ng": {
+      "geomean_ns": 53.487,
+      "sort_bench_sum_us": 1.48,
+      "legacy_micro57_index": 50.225,
+      "cases": {
+        "empty_loop": 12.65,
+        "date_now": 76.2,
+        "prop_read": 17.54,
+        "prop_write": 12.71,
+        "prop_create": 79.0,
+        "prop_delete": 54.67,
+        "array_read": 12.28,
+        "array_write": 7.89,
+        "array_prop_create": 13.51,
+        "array_length_decr": 25.98,
+        "array_hole_length_decr": 38.32,
+        "array_push": 47.1,
+        "array_pop": 90.3,
+        "typed_array_read": 13.3,
+        "typed_array_write": 11.43,
+        "global_read": 5.68,
+        "global_write": 5.89,
+        "global_write_strict": 5.84,
+        "local_destruct": 43.0,
+        "global_destruct": 55.38,
+        "global_destruct_strict": 55.25,
+        "func_call": 27.98,
+        "closure_var": 29.2,
+        "int_arith": 12.33,
+        "float_arith": 27.25,
+        "map_set": 255.6,
+        "map_delete": 266.4,
+        "weak_map_set": 110.8,
+        "weak_map_delete": 253.5,
+        "array_for": 14.94,
+        "array_for_in": 76.4,
+        "array_for_of": 25.5,
+        "math_min": 55.0,
+        "object_null": 43.45,
+        "regexp_ascii": 309.6,
+        "regexp_utf16": 303.1,
+        "string_build1": 85.48,
+        "string_build2": 12.02,
+        "string_concat0": 82.72,
+        "string_concat1": 105.45,
+        "string_concat2": 369.4,
+        "string_concat3": 2183.0,
+        "string_slice1": 80.54,
+        "string_slice2": 135.15,
+        "string_slice3": 79.9,
+        "int_to_string": 50.27,
+        "int_toString": 3.37,
+        "float_to_string": 325.0,
+        "float_toString": 350.17,
+        "float_toFixed": 145.0,
+        "float_toPrecision": 159.83,
+        "float_toExponential": 160.0,
+        "string_to_int": 125.4,
+        "string_to_float": 165.2,
+        "bigint64_arith": 68.4,
+        "bigint256_arith": 138.0
+      }
+    },
+    "turbo-tjit": {
+      "geomean_ns": 17.351,
+      "sort_bench_sum_us": 0.47,
+      "legacy_micro57_index": 16.286,
+      "cases": {
+        "empty_loop": 2.31,
+        "date_now": 38.26,
+        "prop_read": 2.72,
+        "prop_write": 3.51,
+        "prop_create": 22.75,
+        "prop_delete": 14.91,
+        "array_read": 3.64,
+        "array_write": 3.35,
+        "array_prop_create": 7.54,
+        "array_length_decr": 3.55,
+        "array_hole_length_decr": 4.63,
+        "array_push": 5.96,
+        "array_pop": 13.22,
+        "typed_array_read": 3.86,
+        "typed_array_write": 3.35,
+        "global_read": 1.27,
+        "global_write": 1.58,
+        "global_write_strict": 1.59,
+        "local_destruct": 8.72,
+        "global_destruct": 10.26,
+        "global_destruct_strict": 10.65,
+        "func_call": 7.66,
+        "closure_var": 14.93,
+        "int_arith": 2.69,
+        "float_arith": 5.28,
+        "map_set": 79.0,
+        "map_delete": 168.8,
+        "weak_map_set": 33.7,
+        "weak_map_delete": 94.8,
+        "array_for": 6.51,
+        "array_for_in": 15.2,
+        "array_for_of": 3.16,
+        "math_min": 8.91,
+        "object_null": 18.2,
+        "regexp_ascii": 135.55,
+        "regexp_utf16": 163.4,
+        "string_build1": 13.95,
+        "string_build2": 28.2,
+        "string_concat0": 21.24,
+        "string_concat1": 36.71,
+        "string_concat2": 215.6,
+        "string_concat3": 1574.4,
+        "string_slice1": 12.28,
+        "string_slice2": 27.14,
+        "string_slice3": 26.05,
+        "int_to_string": 24.1,
+        "int_toString": 26.83,
+        "float_to_string": 74.83,
+        "float_toString": 82.33,
+        "float_toFixed": 105.83,
+        "float_toPrecision": 123.73,
+        "float_toExponential": 125.87,
+        "string_to_int": 30.23,
+        "string_to_float": 59.7,
+        "bigint64_arith": 40.4,
+        "bigint256_arith": 56.0
+      }
+    },
+    "turbo-tjit-baseline-03a91cc8": {
+      "geomean_ns": 20.398,
+      "sort_bench_sum_us": 0.42,
+      "legacy_micro57_index": 19.055,
+      "cases": {
+        "empty_loop": 2.31,
+        "date_now": 38.25,
+        "prop_read": 4.67,
+        "prop_write": 3.51,
+        "prop_create": 23.33,
+        "prop_delete": 13.01,
+        "array_read": 3.69,
+        "array_write": 3.37,
+        "array_prop_create": 7.48,
+        "array_length_decr": 35.78,
+        "array_hole_length_decr": 40.5,
+        "array_push": 6.22,
+        "array_pop": 13.68,
+        "typed_array_read": 3.97,
+        "typed_array_write": 3.36,
+        "global_read": 1.27,
+        "global_write": 1.59,
+        "global_write_strict": 1.59,
+        "local_destruct": 8.83,
+        "global_destruct": 11.7,
+        "global_destruct_strict": 11.03,
+        "func_call": 7.63,
+        "closure_var": 14.93,
+        "int_arith": 3.01,
+        "float_arith": 5.25,
+        "map_set": 71.6,
+        "map_delete": 175.9,
+        "weak_map_set": 33.88,
+        "weak_map_delete": 93.3,
+        "array_for": 6.5,
+        "array_for_in": 62.5,
+        "array_for_of": 3.07,
+        "math_min": 8.96,
+        "object_null": 25.58,
+        "regexp_ascii": 136.8,
+        "regexp_utf16": 167.4,
+        "string_build1": 52.3,
+        "string_build2": 52.4,
+        "string_concat0": 21.19,
+        "string_concat1": 9.53,
+        "string_concat2": 271.6,
+        "string_concat3": 1497.2,
+        "string_slice1": 12.25,
+        "string_slice2": 27.19,
+        "string_slice3": 25.42,
+        "int_to_string": 33.97,
+        "int_toString": 27.47,
+        "float_to_string": 78.67,
+        "float_toString": 83.0,
+        "float_toFixed": 121.33,
+        "float_toPrecision": 138.67,
+        "float_toExponential": 139.67,
+        "string_to_int": 28.98,
+        "string_to_float": 53.3,
+        "bigint64_arith": 47.14,
+        "bigint256_arith": 94.8
+      }
+    }
+  },
+  "jetstream10": {
+    "turbo-tvm": {
+      "geomean_ms": 134.954,
+      "cases": {
+        "Air": 34.67,
+        "Babylon": 79.216,
+        "FlightPlanner": 34.844,
+        "OfflineAssembler": 229.463,
+        "cdjs": 285.889,
+        "crypto": 72.811,
+        "delta-blue": 102.506,
+        "pdfjs": 157.6,
+        "richards": 116.81,
+        "typescript-octane": 2323.169
+      }
+    },
+    "portable": {
+      "geomean_ms": 185.743,
+      "cases": {
+        "Air": 41.576,
+        "Babylon": 88.976,
+        "FlightPlanner": 39.533,
+        "OfflineAssembler": 324.874,
+        "cdjs": 423.885,
+        "crypto": 130.023,
+        "delta-blue": 141.768,
+        "pdfjs": 246.023,
+        "richards": 208.897,
+        "typescript-octane": 2561.972
+      }
+    },
+    "ng": {
+      "geomean_ms": 385.337,
+      "cases": {
+        "Air": 61.914,
+        "Babylon": 95.842,
+        "FlightPlanner": 62.598,
+        "OfflineAssembler": 94440.903,
+        "cdjs": 493.362,
+        "crypto": 135.376,
+        "delta-blue": 167.613,
+        "pdfjs": 285.873,
+        "richards": 244.144,
+        "typescript-octane": 2633.324
+      }
+    },
+    "turbo-tjit": {
+      "geomean_ms": 80.79,
+      "cases": {
+        "Air": 32.958,
+        "Babylon": 45.788,
+        "FlightPlanner": 21.575,
+        "OfflineAssembler": 115.675,
+        "cdjs": 153.4,
+        "crypto": 36.11,
+        "delta-blue": 61.001,
+        "pdfjs": 75.304,
+        "richards": 72.655,
+        "typescript-octane": 1701.358
+      }
+    },
+    "turbo-tjit-baseline-03a91cc8": {
+      "geomean_ms": 78.905,
+      "cases": {
+        "Air": 32.703,
+        "Babylon": 43.204,
+        "FlightPlanner": 20.971,
+        "OfflineAssembler": 115.32,
+        "cdjs": 148.932,
+        "crypto": 36.78,
+        "delta-blue": 59.729,
+        "pdfjs": 75.255,
+        "richards": 65.736,
+        "typescript-octane": 1691.532
+      }
+    }
+  },
+  "nsh_jscall": {
+    "turbo-tjit": {
+      "all6_geomean_ns": 64.47,
+      "reactive_geomean_ns": 238.35,
+      "cases": {
+        "0a. leaf_floor (non-closure)": 13.1,
+        "0b. closure_leaf (captured k)": 25.3,
+        "0c. js_loop_closure_leaf (JS->JS)": 16.0,
+        "1. reactive_thunk (2x C+concat)": 184.7,
+        "2. prop_getter_thunk (get+C)": 231.5,
+        "3. mount_component (5x fclosure)": 316.7
+      }
+    },
+    "turbo-tvm": {
+      "all6_geomean_ns": 73.17,
+      "reactive_geomean_ns": 285.9,
+      "cases": {
+        "0a. leaf_floor (non-closure)": 12.4,
+        "0b. closure_leaf (captured k)": 25.7,
+        "0c. js_loop_closure_leaf (JS->JS)": 20.6,
+        "1. reactive_thunk (2x C+concat)": 169.0,
+        "2. prop_getter_thunk (get+C)": 251.1,
+        "3. mount_component (5x fclosure)": 550.7
+      }
+    },
+    "portable": {
+      "all6_geomean_ns": 78.33,
+      "reactive_geomean_ns": 292.42,
+      "cases": {
+        "0a. leaf_floor (non-closure)": 17.5,
+        "0b. closure_leaf (captured k)": 19.2,
+        "0c. js_loop_closure_leaf (JS->JS)": 27.5,
+        "1. reactive_thunk (2x C+concat)": 165.4,
+        "2. prop_getter_thunk (get+C)": 237.1,
+        "3. mount_component (5x fclosure)": 637.6
+      }
+    },
+    "ng": {
+      "all6_geomean_ns": 99.93,
+      "reactive_geomean_ns": 429.7,
+      "cases": {
+        "0a. leaf_floor (non-closure)": 18.1,
+        "0b. closure_leaf (captured k)": 19.1,
+        "0c. js_loop_closure_leaf (JS->JS)": 36.3,
+        "1. reactive_thunk (2x C+concat)": 226.7,
+        "2. prop_getter_thunk (get+C)": 309.0,
+        "3. mount_component (5x fclosure)": 1132.6
+      }
+    }
+  },
+  "raw": {
+    "v8_new": {
+      "runs": [
+        {
+          "Richards": 2690.0,
+          "DeltaBlue": 2288.0,
+          "Crypto": 3522.0,
+          "RayTrace": 4565.0,
+          "EarleyBoyer": 3899.0,
+          "RegExp": 4470.0,
+          "Splay": 4515.0,
+          "NavierStokes": 5153.0,
+          "Score": 3762.0
+        },
+        {
+          "Richards": 2746.0,
+          "DeltaBlue": 2365.0,
+          "Crypto": 3507.0,
+          "RayTrace": 4409.0,
+          "EarleyBoyer": 3821.0,
+          "RegExp": 4455.0,
+          "Splay": 6104.0,
+          "NavierStokes": 5031.0,
+          "Score": 3890.0
+        },
+        {
+          "Richards": 2295.0,
+          "DeltaBlue": 2246.0,
+          "Crypto": 3348.0,
+          "RayTrace": 4556.0,
+          "EarleyBoyer": 3816.0,
+          "RegExp": 4474.0,
+          "Splay": 6112.0,
+          "NavierStokes": 4927.0,
+          "Score": 3765.0
+        }
+      ],
+      "median": {
+        "Richards": 2690.0,
+        "DeltaBlue": 2288.0,
+        "Crypto": 3507.0,
+        "RayTrace": 4556.0,
+        "EarleyBoyer": 3821.0,
+        "RegExp": 4470.0,
+        "Splay": 6104.0,
+        "NavierStokes": 5031.0,
+        "Score": 3765.0
+      }
+    },
+    "micro56_new": {
+      "runs": [
+        {
+          "empty_loop": 2.31,
+          "date_now": 40.55,
+          "prop_read": 2.72,
+          "prop_write": 3.5,
+          "prop_create": 22.75,
+          "prop_delete": 14.91,
+          "array_read": 3.64,
+          "array_write": 3.37,
+          "array_prop_create": 7.53,
+          "array_length_decr": 3.55,
+          "array_hole_length_decr": 4.58,
+          "array_push": 5.96,
+          "array_pop": 13.22,
+          "typed_array_read": 3.8,
+          "typed_array_write": 3.27,
+          "global_read": 1.27,
+          "global_write": 1.58,
+          "global_write_strict": 1.57,
+          "local_destruct": 8.72,
+          "global_destruct": 10.26,
+          "global_destruct_strict": 10.66,
+          "func_call": 7.66,
+          "closure_var": 14.93,
+          "int_arith": 2.68,
+          "float_arith": 5.28,
+          "map_set": 88.9,
+          "map_delete": 168.8,
+          "weak_map_set": 33.7,
+          "weak_map_delete": 93.8,
+          "array_for": 6.51,
+          "array_for_in": 15.18,
+          "array_for_of": 3.16,
+          "math_min": 8.91,
+          "object_null": 17.4,
+          "regexp_ascii": 136.3,
+          "regexp_utf16": 163.3,
+          "string_build1": 14.05,
+          "string_build2": 28.2,
+          "string_concat0": 21.24,
+          "string_concat1": 36.95,
+          "string_concat2": 215.8,
+          "string_concat3": 1640.0,
+          "string_slice1": 12.19,
+          "string_slice2": 27.3,
+          "string_slice3": 26.05,
+          "sort_bench": 0.48,
+          "int_to_string": 24.27,
+          "int_toString": 26.83,
+          "float_to_string": 74.0,
+          "float_toString": 82.33,
+          "float_toFixed": 105.67,
+          "float_toPrecision": 14.43,
+          "float_toExponential": 28.93,
+          "string_to_int": 30.23,
+          "string_to_float": 59.7,
+          "bigint64_arith": 39.95,
+          "bigint256_arith": 56.75,
+          "total": 3501.58
+        },
+        {
+          "empty_loop": 2.31,
+          "date_now": 38.24,
+          "prop_read": 2.7,
+          "prop_write": 3.51,
+          "prop_create": 22.7,
+          "prop_delete": 25.37,
+          "array_read": 3.64,
+          "array_write": 3.34,
+          "array_prop_create": 7.54,
+          "array_length_decr": 3.56,
+          "array_hole_length_decr": 4.64,
+          "array_push": 6.18,
+          "array_pop": 1.11,
+          "typed_array_read": 3.96,
+          "typed_array_write": 3.37,
+          "global_read": 1.27,
+          "global_write": 1.41,
+          "global_write_strict": 1.59,
+          "local_destruct": 8.72,
+          "global_destruct": 10.28,
+          "global_destruct_strict": 10.64,
+          "func_call": 7.66,
+          "closure_var": 14.93,
+          "int_arith": 2.69,
+          "float_arith": 5.11,
+          "map_set": 78.95,
+          "map_delete": 168.9,
+          "weak_map_set": 34.01,
+          "weak_map_delete": 94.8,
+          "array_for": 6.14,
+          "array_for_in": 15.2,
+          "array_for_of": 3.16,
+          "math_min": 8.89,
+          "object_null": 18.2,
+          "regexp_ascii": 135.55,
+          "regexp_utf16": 163.4,
+          "string_build1": 13.95,
+          "string_build2": 28.2,
+          "string_concat0": 21.62,
+          "string_concat1": 36.71,
+          "string_concat2": 215.6,
+          "string_concat3": 1574.4,
+          "string_slice1": 12.46,
+          "string_slice2": 26.5,
+          "string_slice3": 25.3,
+          "sort_bench": 0.47,
+          "int_to_string": 24.1,
+          "int_toString": 29.13,
+          "float_to_string": 74.83,
+          "float_toString": 79.33,
+          "float_toFixed": 109.8,
+          "float_toPrecision": 123.73,
+          "float_toExponential": 125.87,
+          "string_to_int": 28.58,
+          "string_to_float": 21.32,
+          "bigint64_arith": 40.4,
+          "bigint256_arith": 55.8,
+          "total": 3591.77
+        },
+        {
+          "empty_loop": 2.17,
+          "date_now": 38.26,
+          "prop_read": 2.72,
+          "prop_write": 3.51,
+          "prop_create": 22.78,
+          "prop_delete": 11.95,
+          "array_read": 3.64,
+          "array_write": 3.35,
+          "array_prop_create": 7.54,
+          "array_length_decr": 3.55,
+          "array_hole_length_decr": 4.63,
+          "array_push": 5.9,
+          "array_pop": 13.4,
+          "typed_array_read": 3.86,
+          "typed_array_write": 3.35,
+          "global_read": 1.24,
+          "global_write": 1.6,
+          "global_write_strict": 1.59,
+          "local_destruct": 8.71,
+          "global_destruct": 1.83,
+          "global_destruct_strict": 10.65,
+          "func_call": 7.66,
+          "closure_var": 14.93,
+          "int_arith": 2.69,
+          "float_arith": 5.28,
+          "map_set": 79.0,
+          "map_delete": 168.5,
+          "weak_map_set": 33.66,
+          "weak_map_delete": 95.4,
+          "array_for": 6.51,
+          "array_for_in": 15.2,
+          "array_for_of": 3.16,
+          "math_min": 8.92,
+          "object_null": 18.2,
+          "regexp_ascii": 135.3,
+          "regexp_utf16": 163.6,
+          "string_build1": 13.95,
+          "string_build2": 28.1,
+          "string_concat0": 2.93,
+          "string_concat1": 17.26,
+          "string_concat2": 35.8,
+          "string_concat3": 806.2,
+          "string_slice1": 12.28,
+          "string_slice2": 27.14,
+          "string_slice3": 26.46,
+          "sort_bench": 0.44,
+          "int_to_string": 23.53,
+          "int_toString": 2.33,
+          "float_to_string": 75.0,
+          "float_toString": 84.67,
+          "float_toFixed": 105.83,
+          "float_toPrecision": 127.87,
+          "float_toExponential": 126.4,
+          "string_to_int": 30.46,
+          "string_to_float": 65.94,
+          "bigint64_arith": 42.4,
+          "bigint256_arith": 56.0,
+          "total": 2625.23
+        }
+      ],
+      "median": {
+        "empty_loop": 2.31,
+        "date_now": 38.26,
+        "prop_read": 2.72,
+        "prop_write": 3.51,
+        "prop_create": 22.75,
+        "prop_delete": 14.91,
+        "array_read": 3.64,
+        "array_write": 3.35,
+        "array_prop_create": 7.54,
+        "array_length_decr": 3.55,
+        "array_hole_length_decr": 4.63,
+        "array_push": 5.96,
+        "array_pop": 13.22,
+        "typed_array_read": 3.86,
+        "typed_array_write": 3.35,
+        "global_read": 1.27,
+        "global_write": 1.58,
+        "global_write_strict": 1.59,
+        "local_destruct": 8.72,
+        "global_destruct": 10.26,
+        "global_destruct_strict": 10.65,
+        "func_call": 7.66,
+        "closure_var": 14.93,
+        "int_arith": 2.69,
+        "float_arith": 5.28,
+        "map_set": 79.0,
+        "map_delete": 168.8,
+        "weak_map_set": 33.7,
+        "weak_map_delete": 94.8,
+        "array_for": 6.51,
+        "array_for_in": 15.2,
+        "array_for_of": 3.16,
+        "math_min": 8.91,
+        "object_null": 18.2,
+        "regexp_ascii": 135.55,
+        "regexp_utf16": 163.4,
+        "string_build1": 13.95,
+        "string_build2": 28.2,
+        "string_concat0": 21.24,
+        "string_concat1": 36.71,
+        "string_concat2": 215.6,
+        "string_concat3": 1574.4,
+        "string_slice1": 12.28,
+        "string_slice2": 27.14,
+        "string_slice3": 26.05,
+        "sort_bench": 0.47,
+        "int_to_string": 24.1,
+        "int_toString": 26.83,
+        "float_to_string": 74.83,
+        "float_toString": 82.33,
+        "float_toFixed": 105.83,
+        "float_toPrecision": 123.73,
+        "float_toExponential": 125.87,
+        "string_to_int": 30.23,
+        "string_to_float": 59.7,
+        "bigint64_arith": 40.4,
+        "bigint256_arith": 56.0,
+        "total": 3501.58
+      }
+    },
+    "jetstream10_new": {
+      "schema": 1,
+      "phase": "stable",
+      "rounds": 3,
+      "iterations": 2,
+      "warmups": 1,
+      "images": [
+        {
+          "name": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "path": "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+          "sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "environment": {}
+        }
+      ],
+      "cases": [
+        "Air",
+        "delta-blue",
+        "Babylon",
+        "cdjs",
+        "FlightPlanner",
+        "OfflineAssembler",
+        "pdfjs",
+        "typescript-octane",
+        "crypto",
+        "richards"
+      ],
+      "summary": {
+        "turbo-tjit": {
+          "Air": {
+            "ms": 32.95799999998417,
+            "samples_ms": [
+              33.37300000002142,
+              32.95799999998417,
+              32.77399999985937
+            ],
+            "cold_ms": 50.412000000011176,
+            "load_ms": 26.54700000002049
+          },
+          "delta-blue": {
+            "ms": 61.00099999993108,
+            "samples_ms": [
+              61.419999999925494,
+              61.00099999993108,
+              60.30699999991339
+            ],
+            "cold_ms": 72.75399999995716,
+            "load_ms": 4.531999999890104
+          },
+          "Babylon": {
+            "ms": 45.7884999999078,
+            "samples_ms": [
+              44.916499999933876,
+              46.99900000006892,
+              45.7884999999078
+            ],
+            "cold_ms": 87.01899999985471,
+            "load_ms": 17.95299999997951
+          },
+          "cdjs": {
+            "ms": 153.39999999990687,
+            "samples_ms": [
+              154.77050000010058,
+              153.39999999990687,
+              152.53049999999348
+            ],
+            "cold_ms": 165.13999999989755,
+            "load_ms": 4.812999999849126
+          },
+          "FlightPlanner": {
+            "ms": 21.575499999918975,
+            "samples_ms": [
+              20.789499999955297,
+              21.575499999918975,
+              21.95449999999255
+            ],
+            "cold_ms": 32.65100000007078,
+            "load_ms": 453.43399999989197
+          },
+          "OfflineAssembler": {
+            "ms": 115.67549999989569,
+            "samples_ms": [
+              115.67549999989569,
+              115.5910000000149,
+              116.59450000000652
+            ],
+            "cold_ms": 167.24900000006892,
+            "load_ms": 12.722999999998137
+          },
+          "pdfjs": {
+            "ms": 75.30400000012014,
+            "samples_ms": [
+              75.30400000012014,
+              84.06349999993108,
+              75.05299999995623
+            ],
+            "cold_ms": 104.19899999978952,
+            "load_ms": 109.20499999984168
+          },
+          "typescript-octane": {
+            "ms": 1701.357999999891,
+            "samples_ms": [
+              1714.3530000000028,
+              1701.357999999891,
+              1697.0524999999907
+            ],
+            "cold_ms": 1664.3310000000056,
+            "load_ms": 57.84799999999814
+          },
+          "crypto": {
+            "ms": 36.10999999998603,
+            "samples_ms": [
+              40.94299999985378,
+              36.051000000094064,
+              36.10999999998603
+            ],
+            "cold_ms": 41.53899999987334,
+            "load_ms": 6.283999999985099
+          },
+          "richards": {
+            "ms": 72.65500000002794,
+            "samples_ms": [
+              72.84599999990314,
+              72.37899999984074,
+              72.65500000002794
+            ],
+            "cold_ms": 72.15700000012293,
+            "load_ms": 3.991999999852851
+          }
+        }
+      },
+      "records": [
+        {
+          "block": 0,
+          "case": "Air",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-Air-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.16234008700007507,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-Air-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-Air-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "Air",
+            "phase": "stable",
+            "load_ms": 27.540000000037253,
+            "cold_ms": 50.661000000080094,
+            "samples_ms": [
+              33.286000000080094,
+              33.45999999996275
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 33.37300000002142
+        },
+        {
+          "block": 0,
+          "case": "delta-blue",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-delta-blue-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.21495962399990276,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-delta-blue-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-delta-blue-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "delta-blue",
+            "phase": "stable",
+            "load_ms": 4.503999999957159,
+            "cold_ms": 72.75399999995716,
+            "samples_ms": [
+              61.631999999983236,
+              61.20799999986775
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 61.419999999925494
+        },
+        {
+          "block": 0,
+          "case": "Babylon",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-Babylon-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.2680663399999048,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-Babylon-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-Babylon-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "Babylon",
+            "phase": "stable",
+            "load_ms": 19.39599999994971,
+            "cold_ms": 87.01899999985471,
+            "samples_ms": [
+              46.54399999999441,
+              43.28899999987334
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "ast": [
+                {
+                  "type": "File",
+                  "end": 4192,
+                  "body": 2
+                },
+                {
+                  "type": "File",
+                  "end": 8076,
+                  "body": 37
+                },
+                {
+                  "type": "File",
+                  "end": 51043,
+                  "body": 3
+                },
+                {
+                  "type": "File",
+                  "end": 3007,
+                  "body": 5
+                }
+              ]
+            }
+          },
+          "median_ms": 44.916499999933876
+        },
+        {
+          "block": 0,
+          "case": "cdjs",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-cdjs-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.4966807000000699,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-cdjs-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-cdjs-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "cdjs",
+            "phase": "stable",
+            "load_ms": 4.763999999966472,
+            "cold_ms": 165.4899999999907,
+            "samples_ms": [
+              159.43000000016764,
+              150.11100000003353
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 154.77050000010058
+        },
+        {
+          "block": 0,
+          "case": "FlightPlanner",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-FlightPlanner-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.6346098410001559,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-FlightPlanner-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-FlightPlanner-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "FlightPlanner",
+            "phase": "stable",
+            "load_ms": 461.39400000008754,
+            "cold_ms": 33.14699999988079,
+            "samples_ms": [
+              20.44399999990128,
+              21.135000000009313
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 20.789499999955297
+        },
+        {
+          "block": 0,
+          "case": "OfflineAssembler",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-OfflineAssembler-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.45061360399995465,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-OfflineAssembler-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-OfflineAssembler-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "OfflineAssembler",
+            "phase": "stable",
+            "load_ms": 12.722999999998137,
+            "cold_ms": 167.372999999905,
+            "samples_ms": [
+              117.44599999999627,
+              113.90499999979511
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 115.67549999989569
+        },
+        {
+          "block": 0,
+          "case": "pdfjs",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-pdfjs-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.38896732099988185,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-pdfjs-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-pdfjs-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "pdfjs",
+            "phase": "stable",
+            "load_ms": 109.36800000001676,
+            "cold_ms": 104.18999999994412,
+            "samples_ms": [
+              81.09600000013597,
+              69.51200000010431
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "pdf": {
+                "length": 36788,
+                "hash": 939524096
+              }
+            }
+          },
+          "median_ms": 75.30400000012014
+        },
+        {
+          "block": 0,
+          "case": "typescript-octane",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-typescript-octane-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 5.466051126999901,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-typescript-octane-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-typescript-octane-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "typescript-octane",
+            "phase": "stable",
+            "load_ms": 57.182999999960884,
+            "cold_ms": 1697.4389999997802,
+            "samples_ms": [
+              1746.783999999985,
+              1681.9220000000205
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "compiler": {
+                "errors": 192,
+                "checksum": -412589664
+              }
+            }
+          },
+          "median_ms": 1714.3530000000028
+        },
+        {
+          "block": 0,
+          "case": "crypto",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-crypto-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.16581498200002898,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-crypto-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-crypto-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "crypto",
+            "phase": "stable",
+            "load_ms": 8.11199999996461,
+            "cold_ms": 57.33700000005774,
+            "samples_ms": [
+              39.20399999991059,
+              42.68199999979697
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 40.94299999985378
+        },
+        {
+          "block": 0,
+          "case": "richards",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-richards-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.2376885769999717,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-richards-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/0-richards-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "richards",
+            "phase": "stable",
+            "load_ms": 4.263999999966472,
+            "cold_ms": 72.8430000001099,
+            "samples_ms": [
+              73.41899999999441,
+              72.27299999981187
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 72.84599999990314
+        },
+        {
+          "block": 1,
+          "case": "richards",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-richards-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.2355926029999864,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-richards-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-richards-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "richards",
+            "phase": "stable",
+            "load_ms": 3.9110000000800937,
+            "cold_ms": 72.15700000012293,
+            "samples_ms": [
+              72.58299999986775,
+              72.17499999981374
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 72.37899999984074
+        },
+        {
+          "block": 1,
+          "case": "crypto",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-crypto-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.1345411319998675,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-crypto-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-crypto-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "crypto",
+            "phase": "stable",
+            "load_ms": 6.059000000124797,
+            "cold_ms": 41.53899999987334,
+            "samples_ms": [
+              34.881999999983236,
+              37.22000000020489
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 36.051000000094064
+        },
+        {
+          "block": 1,
+          "case": "typescript-octane",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-typescript-octane-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 5.387369558000046,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-typescript-octane-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-typescript-octane-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "typescript-octane",
+            "phase": "stable",
+            "load_ms": 57.84799999999814,
+            "cold_ms": 1664.3310000000056,
+            "samples_ms": [
+              1649.7339999999385,
+              1752.9819999998435
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "compiler": {
+                "errors": 192,
+                "checksum": -412589664
+              }
+            }
+          },
+          "median_ms": 1701.357999999891
+        },
+        {
+          "block": 1,
+          "case": "pdfjs",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-pdfjs-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.40642263499989895,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-pdfjs-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-pdfjs-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "pdfjs",
+            "phase": "stable",
+            "load_ms": 107.8300000000745,
+            "cold_ms": 104.19899999978952,
+            "samples_ms": [
+              98.68699999991804,
+              69.43999999994412
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "pdf": {
+                "length": 36788,
+                "hash": 939524096
+              }
+            }
+          },
+          "median_ms": 84.06349999993108
+        },
+        {
+          "block": 1,
+          "case": "OfflineAssembler",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-OfflineAssembler-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.4474173039998277,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-OfflineAssembler-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-OfflineAssembler-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "OfflineAssembler",
+            "phase": "stable",
+            "load_ms": 12.510000000009313,
+            "cold_ms": 164.47400000016205,
+            "samples_ms": [
+              116.46799999987707,
+              114.71400000015274
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 115.5910000000149
+        },
+        {
+          "block": 1,
+          "case": "FlightPlanner",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-FlightPlanner-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.6231081889998222,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-FlightPlanner-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-FlightPlanner-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "FlightPlanner",
+            "phase": "stable",
+            "load_ms": 450.0280000001658,
+            "cold_ms": 32.65100000007078,
+            "samples_ms": [
+              21.12899999995716,
+              22.02199999988079
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 21.575499999918975
+        },
+        {
+          "block": 1,
+          "case": "cdjs",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-cdjs-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.4957136420000552,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-cdjs-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-cdjs-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "cdjs",
+            "phase": "stable",
+            "load_ms": 4.812999999849126,
+            "cold_ms": 165.13999999989755,
+            "samples_ms": [
+              158.32599999988452,
+              148.47399999992922
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 153.39999999990687
+        },
+        {
+          "block": 1,
+          "case": "Babylon",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-Babylon-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.2693876870000622,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-Babylon-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-Babylon-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "Babylon",
+            "phase": "stable",
+            "load_ms": 17.705000000074506,
+            "cold_ms": 85.74499999987893,
+            "samples_ms": [
+              48.17599999997765,
+              45.82200000016019
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "ast": [
+                {
+                  "type": "File",
+                  "end": 4192,
+                  "body": 2
+                },
+                {
+                  "type": "File",
+                  "end": 8076,
+                  "body": 37
+                },
+                {
+                  "type": "File",
+                  "end": 51043,
+                  "body": 3
+                },
+                {
+                  "type": "File",
+                  "end": 3007,
+                  "body": 5
+                }
+              ]
+            }
+          },
+          "median_ms": 46.99900000006892
+        },
+        {
+          "block": 1,
+          "case": "delta-blue",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-delta-blue-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.2158540569998877,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-delta-blue-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-delta-blue-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "delta-blue",
+            "phase": "stable",
+            "load_ms": 4.584000000031665,
+            "cold_ms": 73.02199999988079,
+            "samples_ms": [
+              61.76199999987148,
+              60.23999999999069
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 61.00099999993108
+        },
+        {
+          "block": 1,
+          "case": "Air",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-Air-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.16074513099988508,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-Air-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/1-Air-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "Air",
+            "phase": "stable",
+            "load_ms": 26.54700000002049,
+            "cold_ms": 50.412000000011176,
+            "samples_ms": [
+              33.7160000000149,
+              32.199999999953434
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 32.95799999998417
+        },
+        {
+          "block": 2,
+          "case": "Air",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-Air-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.15878001500004757,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-Air-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-Air-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "Air",
+            "phase": "stable",
+            "load_ms": 26.512000000104308,
+            "cold_ms": 50.04200000013225,
+            "samples_ms": [
+              33.846999999834225,
+              31.700999999884516
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 32.77399999985937
+        },
+        {
+          "block": 2,
+          "case": "delta-blue",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-delta-blue-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.21237357800009704,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-delta-blue-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-delta-blue-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "delta-blue",
+            "phase": "stable",
+            "load_ms": 4.531999999890104,
+            "cold_ms": 72.41899999999441,
+            "samples_ms": [
+              60.64099999982864,
+              59.97299999999814
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 60.30699999991339
+        },
+        {
+          "block": 2,
+          "case": "Babylon",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-Babylon-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.2690533029999642,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-Babylon-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-Babylon-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "Babylon",
+            "phase": "stable",
+            "load_ms": 17.95299999997951,
+            "cold_ms": 87.4409999998752,
+            "samples_ms": [
+              46.80099999997765,
+              44.77599999983795
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "ast": [
+                {
+                  "type": "File",
+                  "end": 4192,
+                  "body": 2
+                },
+                {
+                  "type": "File",
+                  "end": 8076,
+                  "body": 37
+                },
+                {
+                  "type": "File",
+                  "end": 51043,
+                  "body": 3
+                },
+                {
+                  "type": "File",
+                  "end": 3007,
+                  "body": 5
+                }
+              ]
+            }
+          },
+          "median_ms": 45.7884999999078
+        },
+        {
+          "block": 2,
+          "case": "cdjs",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-cdjs-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.49069970400000784,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-cdjs-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-cdjs-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "cdjs",
+            "phase": "stable",
+            "load_ms": 5.053000000072643,
+            "cold_ms": 162.52700000000186,
+            "samples_ms": [
+              157.18599999998696,
+              147.875
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 152.53049999999348
+        },
+        {
+          "block": 2,
+          "case": "FlightPlanner",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-FlightPlanner-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.6283197190000465,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-FlightPlanner-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-FlightPlanner-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "FlightPlanner",
+            "phase": "stable",
+            "load_ms": 453.43399999989197,
+            "cold_ms": 32.079000000143424,
+            "samples_ms": [
+              22.097999999998137,
+              21.81099999998696
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 21.95449999999255
+        },
+        {
+          "block": 2,
+          "case": "OfflineAssembler",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-OfflineAssembler-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.4524501450000571,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-OfflineAssembler-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-OfflineAssembler-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "OfflineAssembler",
+            "phase": "stable",
+            "load_ms": 12.881000000052154,
+            "cold_ms": 167.24900000006892,
+            "samples_ms": [
+              118.46200000005774,
+              114.7269999999553
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 116.59450000000652
+        },
+        {
+          "block": 2,
+          "case": "pdfjs",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-pdfjs-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.38901942500001496,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-pdfjs-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-pdfjs-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "pdfjs",
+            "phase": "stable",
+            "load_ms": 109.20499999984168,
+            "cold_ms": 104.90399999986403,
+            "samples_ms": [
+              80.59299999987707,
+              69.51300000003539
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "pdf": {
+                "length": 36788,
+                "hash": 939524096
+              }
+            }
+          },
+          "median_ms": 75.05299999995623
+        },
+        {
+          "block": 2,
+          "case": "typescript-octane",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-typescript-octane-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 5.369611121999924,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-typescript-octane-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-typescript-octane-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "typescript-octane",
+            "phase": "stable",
+            "load_ms": 58.519999999785796,
+            "cold_ms": 1663.7760000000708,
+            "samples_ms": [
+              1708.4620000000577,
+              1685.6429999999236
+            ],
+            "checks": {
+              "native_assertions_completed": true,
+              "compiler": {
+                "errors": 192,
+                "checksum": -412589664
+              }
+            }
+          },
+          "median_ms": 1697.0524999999907
+        },
+        {
+          "block": 2,
+          "case": "crypto",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-crypto-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.13594114399984392,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-crypto-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-crypto-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "crypto",
+            "phase": "stable",
+            "load_ms": 6.283999999985099,
+            "cold_ms": 41.27700000000186,
+            "samples_ms": [
+              34.92399999988265,
+              37.29600000008941
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 36.10999999998603
+        },
+        {
+          "block": 2,
+          "case": "richards",
+          "image": "turbo-tjit",
+          "toolchain": "linux-x86_64-gcc-13-9cabaf0b",
+          "command": [
+            "/home/eros/.cache/qjs-bench-pr64/build-a73a5637-tjit/qjs",
+            "/mnt/d/js-engines/quickjs-production/vm/tools/common/bench/jetstream10.mjs",
+            "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-richards-turbo-tjit/config.json"
+          ],
+          "environment": {},
+          "image_sha256": "4bbe3c9305ae84af986b3700b446a5a553832872407d97c79dce6f74a9d28cd4",
+          "exit_code": 0,
+          "seconds": 0.23629297899992707,
+          "stdout": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-richards-turbo-tjit/stdout.log",
+          "stderr": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/stable-1798478070010457319/2-richards-turbo-tjit/stderr.log",
+          "passed": true,
+          "result": {
+            "name": "richards",
+            "phase": "stable",
+            "load_ms": 3.991999999852851,
+            "cold_ms": 71.80000000004657,
+            "samples_ms": [
+              72.62000000011176,
+              72.68999999994412
+            ],
+            "checks": {
+              "native_assertions_completed": true
+            }
+          },
+          "median_ms": 72.65500000002794
+        }
+      ],
+      "checks": {
+        "Air": {
+          "native_assertions_completed": true
+        },
+        "delta-blue": {
+          "native_assertions_completed": true
+        },
+        "Babylon": {
+          "native_assertions_completed": true,
+          "ast": [
+            {
+              "type": "File",
+              "end": 4192,
+              "body": 2
+            },
+            {
+              "type": "File",
+              "end": 8076,
+              "body": 37
+            },
+            {
+              "type": "File",
+              "end": 51043,
+              "body": 3
+            },
+            {
+              "type": "File",
+              "end": 3007,
+              "body": 5
+            }
+          ]
+        },
+        "cdjs": {
+          "native_assertions_completed": true
+        },
+        "FlightPlanner": {
+          "native_assertions_completed": true
+        },
+        "OfflineAssembler": {
+          "native_assertions_completed": true
+        },
+        "pdfjs": {
+          "native_assertions_completed": true,
+          "pdf": {
+            "length": 36788,
+            "hash": 939524096
+          }
+        },
+        "typescript-octane": {
+          "native_assertions_completed": true,
+          "compiler": {
+            "errors": 192,
+            "checksum": -412589664
+          }
+        },
+        "crypto": {
+          "native_assertions_completed": true
+        },
+        "richards": {
+          "native_assertions_completed": true
+        }
+      },
+      "host": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+      "source_revision": "06785cf861ac44855f168cbbe829278c2802e6de",
+      "manifest_sha256": "07500c7dfbc7e22fc4c0a166592fec8fb36e09abc74cccc037bf85af540c2604",
+      "inputs": "/home/eros/.cache/qjs-bench-pr64/out-9cabaf0b/jetstream17/prepared/INPUTS.json",
+      "harness_sha256": {
+        "jetstream10.py": "b1dded4b58409d19982b57f30d24f3de28092f7405961b39596d5e6896d1dd98",
+        "jetstream10.mjs": "74a1fda781d0b1aa41b01f33c2b28a8367c61c95b534376042d54b04a4ba59d5",
+        "jetstream10-runner.js": "951b26220060d00e6d4501b2135c01a2abc7266471a2ca273e8783667e3c5b2a"
+      },
+      "requested_cpu": 2,
+      "cpu_affinity": [
+        2
+      ],
+      "policy": "Whole original runIteration; unmodified workload files; CPU2; serial rotated/reversed cohorts; ordinary ASLR. Subset timings, not official JetStream scores."
+    },
+    "nsh_jscall_interleaved": {
+      "turbo-tjit": {
+        "0a. C->JS root : leaf_floor (non-closure)": 13.1,
+        "0b. C->JS root : closure_leaf (captured k)": 25.3,
+        "0c. JS->JS loop: closure_leaf (after 0b)": 16.0,
+        "1.  C->JS root : reactive_thunk (2x C+concat)": 184.7,
+        "2.  C->JS root : prop_getter_thunk (get+C)": 231.5,
+        "3.  C->JS root : mount_component (5x fclosure)": 316.7
+      },
+      "turbo-tvm": {
+        "0a. C->JS root : leaf_floor (non-closure)": 12.4,
+        "0b. C->JS root : closure_leaf (captured k)": 25.7,
+        "0c. JS->JS loop: closure_leaf (after 0b)": 20.6,
+        "1.  C->JS root : reactive_thunk (2x C+concat)": 169.0,
+        "2.  C->JS root : prop_getter_thunk (get+C)": 251.1,
+        "3.  C->JS root : mount_component (5x fclosure)": 550.7
+      },
+      "portable": {
+        "0a. C->JS root : leaf_floor (non-closure)": 17.5,
+        "0b. C->JS root : closure_leaf (captured k)": 19.2,
+        "0c. JS->JS loop: closure_leaf (after 0b)": 27.5,
+        "1.  C->JS root : reactive_thunk (2x C+concat)": 165.4,
+        "2.  C->JS root : prop_getter_thunk (get+C)": 237.1,
+        "3.  C->JS root : mount_component (5x fclosure)": 637.6
+      },
+      "ng": {
+        "0a. C->JS root : leaf_floor (non-closure)": 18.1,
+        "0b. C->JS root : closure_leaf (captured k)": 19.1,
+        "0c. JS->JS loop: closure_leaf (after 0b)": 36.3,
+        "1.  C->JS root : reactive_thunk (2x C+concat)": 226.7,
+        "2.  C->JS root : prop_getter_thunk (get+C)": 309.0,
+        "3.  C->JS root : mount_component (5x fclosure)": 1132.6
+      }
+    }
+  }
+}
