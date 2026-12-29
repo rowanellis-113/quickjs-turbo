@@ -49,6 +49,37 @@ int qjs_turbo_default_binding_cell_disabled(void);
 int qjs_turbo_default_fast_value_pools(void);
 uint64_t qjs_turbo_next_runtime_mega_epoch(void);
 
+static inline int qjs_turbo_valid_tristate(int32_t v)
+{
+    return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
+}
+
+static inline int qjs_turbo_valid_options(const QJSTurboOptions *opts)
+{
+    uint32_t fp_bits;
+    if (!opts)
+        return 0;
+    if (opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
+        return 0;
+    if (!qjs_turbo_valid_tristate(opts->own_bytecode_tail) ||
+        !qjs_turbo_valid_tristate(opts->property_ic) ||
+        !qjs_turbo_valid_tristate(opts->frame_backend) ||
+        !qjs_turbo_valid_tristate(opts->hybrid_gc) ||
+        !qjs_turbo_valid_tristate(opts->binding_cell) ||
+        opts->property_ic_warmup < QJS_TURBO_DEFAULT)
+        return 0;
+    if ((opts->flags & ~QJS_TURBO_OPT_VALID_MASK) != 0u)
+        return 0;
+    fp_bits = opts->flags & QJS_TURBO_OPT_VALID_MASK;
+#ifdef QJS_TURBO_NO_CORE_OVERLAY
+    if (fp_bits & QJS_TURBO_OPT_FAST_POOLS_ON)
+        return 0;
+#endif
+    if ((fp_bits & (fp_bits - 1u)) != 0u)
+        return 0;
+    return 1;
+}
+
 #ifdef QJS_TEST_CTOR_CACHE_PROBES
 void qjs_test_ctor_cache_record_hit(void);
 void qjs_test_ctor_cache_record_miss(void);

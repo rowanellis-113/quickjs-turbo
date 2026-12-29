@@ -41,7 +41,7 @@ function(qjs_win_x86_64_reason out_reason)
         set(reason "WIN_X86_64 shared library builds fall back to portable C")
     elseif(QJS_DISABLE_PARSER)
         set(reason "WIN_X86_64 requires parser enabled")
-    elseif(NOT QJS_BACKPORT_CONTEXT_OOM)
+    elseif(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
         set(reason "WIN_X86_64 requires the source-bound core overlay")
     elseif(_qjs_win64_is_multi AND NOT QJS_USE_PREGEN_ASM)
         set(reason

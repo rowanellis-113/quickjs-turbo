@@ -13,7 +13,7 @@ cmake -S "$task_root" -B "$task_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DQJS_FRAME_BACKEND=MACOS_ARM64 \
     -DQJS_FRAME_BUILD_TESTS=ON \
-    -DQJS_BACKPORT_CONTEXT_OOM=ON \
+    -DQJS_ENABLE_TURBO_CORE_OVERLAY=ON \
     -DQJS_PROPERTY_IC=ON \
     -DCMAKE_INSTALL_PREFIX="$task_prefix"
 cmake --build "$task_build" --parallel "$jobs"

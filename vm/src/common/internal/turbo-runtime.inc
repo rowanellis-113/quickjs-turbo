@@ -46,34 +46,31 @@ TJIT_HIDDEN int lre_rjit_rt_allowed(void *opaque)
 }
 #endif
 
-static int qjs_turbo_valid_tristate_rt(int32_t v)
+/* A cached shape can own a prototype. Drop those references only at an idle
+ * boundary, never while a frame or a collector is using the pool. */
+static void qjs_drain_idle_fast_pools(JSRuntime *rt)
 {
-    return v == QJS_TURBO_DEFAULT || v == QJS_TURBO_OFF || v == QJS_TURBO_ON;
-}
-
-static int qjs_turbo_valid_flags_rt(uint32_t flags)
-{
-    uint32_t fp_bits = flags & QJS_TURBO_OPT_VALID_MASK;
-    if ((flags & ~QJS_TURBO_OPT_VALID_MASK) != 0u)
-        return 0;
-    if ((fp_bits & (fp_bits - 1u)) != 0u)
-        return 0;
-    return 1;
+    if (!rt || rt->current_stack_frame || rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE)
+        return;
+#ifdef QJS_HYBRID_GC_OVERLAY
+    if (rt->hybrid_draining_deferred)
+        return;
+#endif
+    qjs_runtime_drain_fast_pools(rt);
+#if defined(QJS_TJIT_ARCH_OK)
+    js_hybrid_flush_med_pools(rt);
+    tjit_flush_pools(rt);
+    js_arena_flush_empty(rt);
+#endif
+#ifdef QJS_HYBRID_GC_OVERLAY
+    js_arena_backing_purge(rt);
+#endif
 }
 
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts)
 {
     uint32_t fp_flag;
-    if (!rt || !opts)
-        return -1;
-    if (opts->struct_size != 0 && opts->struct_size != sizeof(*opts))
-        return -1;
-    if (!qjs_turbo_valid_tristate_rt(opts->own_bytecode_tail) ||
-        !qjs_turbo_valid_tristate_rt(opts->property_ic) ||
-        !qjs_turbo_valid_tristate_rt(opts->frame_backend) ||
-        !qjs_turbo_valid_tristate_rt(opts->hybrid_gc) ||
-        !qjs_turbo_valid_tristate_rt(opts->binding_cell) ||
-        opts->property_ic_warmup < QJS_TURBO_DEFAULT || !qjs_turbo_valid_flags_rt(opts->flags))
+    if (!rt || !qjs_turbo_valid_options(opts))
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
@@ -176,15 +173,7 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             rt->fast_pool_ok = 1;
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_OFF) {
         rt->fast_pool_ok = 0;
-        qjs_runtime_drain_fast_pools(rt);
-#if defined(QJS_TJIT_ARCH_OK)
-        js_hybrid_flush_med_pools(rt);
-        tjit_flush_pools(rt);
-        js_arena_flush_empty(rt);
-#endif
-#ifdef QJS_HYBRID_GC_OVERLAY
-        js_arena_backing_purge(rt);
-#endif
+        qjs_drain_idle_fast_pools(rt);
     } else if (fp_flag == QJS_TURBO_OPT_FAST_POOLS_DEFAULT) {
         int def_fp = qjs_turbo_default_fast_value_pools();
         int want_on = rt->default_libc_alloc ? (def_fp != QJS_TURBO_OFF) : (def_fp == QJS_TURBO_ON);
@@ -193,40 +182,11 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
                 rt->fast_pool_ok = 1;
         } else {
             rt->fast_pool_ok = 0;
-            qjs_runtime_drain_fast_pools(rt);
-#if defined(QJS_TJIT_ARCH_OK)
-            js_hybrid_flush_med_pools(rt);
-            tjit_flush_pools(rt);
-            js_arena_flush_empty(rt);
-#endif
-#ifdef QJS_HYBRID_GC_OVERLAY
-            js_arena_backing_purge(rt);
-#endif
+            qjs_drain_idle_fast_pools(rt);
         }
     }
 
     return 0;
-}
-
-/* A cached shape can own a prototype. Drop those references only at an idle
- * boundary, never while a frame or a collector is using the pool. */
-static void qjs_drain_idle_fast_pools(JSRuntime *rt)
-{
-    if (!rt || rt->current_stack_frame || rt->in_free || rt->gc_phase != JS_GC_PHASE_NONE)
-        return;
-#ifdef QJS_HYBRID_GC_OVERLAY
-    if (rt->hybrid_draining_deferred)
-        return;
-#endif
-    qjs_runtime_drain_fast_pools(rt);
-#if defined(QJS_TJIT_ARCH_OK)
-    js_hybrid_flush_med_pools(rt);
-    tjit_flush_pools(rt);
-    js_arena_flush_empty(rt);
-#endif
-#ifdef QJS_HYBRID_GC_OVERLAY
-    js_arena_backing_purge(rt);
-#endif
 }
 
 JS_EXTERN size_t JS_PurgePropertyIC(JSRuntime *rt)

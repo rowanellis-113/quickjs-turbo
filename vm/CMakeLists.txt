@@ -792,7 +792,7 @@ endif()
 list(APPEND qjs_defines QJS_TURBO_BACKEND_ID=${qjs_turbo_backend_id}
      "QJS_TURBO_BACKEND_NAME=\"${qjs_turbo_backend_name}\""
      QJS_TURBO_PREGEN_ASM=${qjs_turbo_pregen_asm})
-if(NOT QJS_BACKPORT_CONTEXT_OOM)
+if(NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     list(APPEND qjs_defines QJS_TURBO_NO_CORE_OVERLAY=1)
 endif()
 
@@ -946,7 +946,7 @@ elseif(QJS_WASM_JIT_EFFECTIVE AND QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE
                                                 "${CMAKE_CURRENT_BINARY_DIR}")
     list(APPEND qjs_sources $<TARGET_OBJECTS:qjs-core>)
 endif()
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     list(APPEND qjs_sources src/common/bytecode/compiler-plan.c)
 endif()
 if(QJS_BUILD_LIBC
@@ -1174,7 +1174,7 @@ if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
             target_sources(qjs PRIVATE "${qjs_arm_atod}" asm/arm64/linux/bigint-release.S)
         endif()
     endif()
-    if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_BACKPORT_CONTEXT_OOM)
+    if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_ENABLE_TURBO_CORE_OVERLAY)
         set(qjs_arm_projection "${qjs_arm_vm_dir}/quickjs-linux-compiler-projection.c")
         if(NOT QJS_USE_PREGEN_ASM)
             set_source_files_properties("${qjs_arm_projection}" PROPERTIES GENERATED TRUE)

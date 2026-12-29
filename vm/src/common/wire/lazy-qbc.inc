@@ -1574,13 +1574,6 @@ JS_EXTERN uint8_t *QJS_WriteLazyBytecodeEntries(JSContext *ctx, size_t *psize, u
                                                 const JSValueConst *funcs, uint32_t *out_func_ids,
                                                 int flags)
 {
-    if (flags & QJS_WRITE_OBJ_LAZY_MODULE) {
-        if (psize)
-            *psize = 0;
-        if (ctx)
-            JS_ThrowTypeError(ctx, "modules require the single-entry writer");
-        return NULL;
-    }
     return qjs_qbc_write_lazy_entries(ctx, psize, count, funcs, out_func_ids, flags, NULL);
 }
 

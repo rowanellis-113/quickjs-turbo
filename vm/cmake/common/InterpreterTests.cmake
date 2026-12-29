@@ -1,7 +1,7 @@
 # Keep the upstream test layout and run semantic checks for both C and native
 # backends. Native-only executables link against the actual qjs archive.
 enable_testing()
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_executable(interpreter-test-promise_oom tests/common/native_promise_oom.c)
     target_compile_features(interpreter-test-promise_oom PRIVATE c_std_11)
     target_link_libraries(interpreter-test-promise_oom PRIVATE qjs)
@@ -366,7 +366,7 @@ if(QJS_ENABLE_INTERP_FRAME OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE")
                                                                     "QJS_DISABLE_ARRAY_COPY_GROW=1")
 endif()
 
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     foreach(concat_mode native c disabled)
         add_test(NAME interpreter-string-concat-${concat_mode}
                  COMMAND qjs_exe -m
@@ -943,7 +943,7 @@ foreach(async_kind generator ordinary)
 endforeach()
 
 # Common compiler semantics and public owners; meaningful on native and portable backends.
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_executable(interpreter-test-compiler-plan tests/common/native_compiler_plan.c)
     target_compile_features(interpreter-test-compiler-plan PRIVATE c_std_11)
     target_link_libraries(interpreter-test-compiler-plan PRIVATE qjs)
@@ -980,7 +980,7 @@ if(QJS_BACKPORT_CONTEXT_OOM)
 endif()
 
 # Public semantics and interrupt ownership for resolved Symbol conditions.
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_executable(interpreter-test-symbol-conditions tests/common/native_symbol_conditions.c)
     target_compile_features(interpreter-test-symbol-conditions PRIVATE c_std_11)
     target_link_libraries(interpreter-test-symbol-conditions PRIVATE qjs)
@@ -1019,7 +1019,7 @@ if(QJS_BACKPORT_CONTEXT_OOM)
 endif()
 
 if(QJS_HYBRID_GC
-   AND QJS_BACKPORT_CONTEXT_OOM
+   AND QJS_ENABLE_TURBO_CORE_OVERLAY
    AND NOT QJS_BACKPORT_NATIVE_MODULES)
     set(_qjs_hybrid_gc_specs
         "default::3" "off:QJS_DISABLE_HYBRID_GC=1:0" "no-partial:QJS_DISABLE_PARTIAL_CYCLE=1:2"
@@ -1194,7 +1194,7 @@ if(QJS_ENABLE_ASAN)
     endif()
 endif()
 
-if(QJS_BACKPORT_CONTEXT_OOM)
+if(QJS_ENABLE_TURBO_CORE_OVERLAY)
     add_test(NAME interpreter-keyed-async-fastpaths
              COMMAND qjs_exe --std
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_keyed_async_fastpaths.js")
@@ -1963,7 +1963,7 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                            180)
         endif()
         if(QJS_HYBRID_GC
-           AND QJS_BACKPORT_CONTEXT_OOM
+           AND QJS_ENABLE_TURBO_CORE_OVERLAY
            AND NOT QJS_BACKPORT_NATIVE_MODULES)
             add_test(NAME ${_tjit_pfx}-hybrid-gc
                      COMMAND qjs_exe --std
@@ -1979,7 +1979,7 @@ if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
                            TIMEOUT
                            240)
         endif()
-        if(QJS_BACKPORT_CONTEXT_OOM)
+        if(QJS_ENABLE_TURBO_CORE_OVERLAY)
             add_test(
                 NAME ${_tjit_pfx}-keyed-async-fastpaths
                 COMMAND qjs_exe --std
@@ -2185,7 +2185,7 @@ if(QJS_ENABLE_ASAN
         stability-fuzz-regexp-json
         stability-fuzz-gc-graph)
     if(QJS_HYBRID_GC
-       AND QJS_BACKPORT_CONTEXT_OOM
+       AND QJS_ENABLE_TURBO_CORE_OVERLAY
        AND NOT QJS_BACKPORT_NATIVE_MODULES)
         list(
             APPEND

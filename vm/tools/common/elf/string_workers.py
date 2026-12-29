@@ -169,17 +169,9 @@ def generate(
     if locale.count(boundary) != 1:
         raise ValueError("Review ordinary locale kernel and compound-entry dependency")
     if layout["property_ic"]:
-        locale = replace_one(
-            locale,
-            "#if defined(_WIN64) && (defined(__GNUC__) || defined(_MSC_VER)) && defined(QJS_PROPERTY_IC)",
-            "#if defined(QJS_PROPERTY_IC)",
-            "actual-type Linux compound owner",
-        )
-        locale = replace_one(
-            locale,
-            "#define COMPOUND_NOINLINE __attribute__((noipa))",
-            "#define COMPOUND_NOINLINE LINUX_STRING_CODE",
-            "isolated Linux compound helper",
+        locale = (
+            "#define QJS_ENABLE_LOCALE_COMPARE_COMPOUND 1\n"
+            "#define COMPOUND_NOINLINE LINUX_STRING_CODE\n" + locale
         )
         for token, label in (
             (

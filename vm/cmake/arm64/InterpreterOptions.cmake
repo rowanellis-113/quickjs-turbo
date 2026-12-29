@@ -33,7 +33,7 @@ elseif(
         AND NOT QJS_SANITIZE_NATIVE_VM
         AND NOT _qjs_san_native_ok)
     OR QJS_INTERP_FRAME_DIAGNOSTICS
-    OR NOT QJS_BACKPORT_CONTEXT_OOM)
+    OR NOT QJS_ENABLE_TURBO_CORE_OVERLAY)
     set(frame_unavailable
         "LINUX_AARCH64 currently requires static qjs, source overlays, no unqualified sanitizers or old VM diagnostics"
     )

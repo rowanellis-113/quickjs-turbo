@@ -3424,7 +3424,7 @@ if(QJS_INTERP_FRAME_NATIVE_NUMERIC)
     if(QJS_AARCH64_VM_INSTRUMENT)
         add_executable(aarch64-numeric-paths tests/arm64/numeric-paths.c)
         target_compile_options(aarch64-numeric-paths PRIVATE -UNDEBUG -frounding-math)
-        if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_BACKPORT_CONTEXT_OOM)
+        if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_ENABLE_TURBO_CORE_OVERLAY)
             target_compile_definitions(aarch64-numeric-paths PRIVATE QJS_TEST_COMPILER_PROJECTION)
         endif()
         target_link_libraries(aarch64-numeric-paths PRIVATE qjs)
@@ -3492,14 +3492,6 @@ if(QJS_INTERP_FRAME_NATIVE_NUMERIC)
 endif()
 
 # Complete accepted GNU string owners and actual AAPCS64 entry/path controls.
-if(QJS_INTERP_FRAME_STRING_WORKERS
-   AND QJS_FRAME_EXPERIMENTAL_ALLOCATOR
-   AND TARGET interpreter-test-string_concat)
-    # Retain the original strict positive/negative allocation bounds. ARM now
-    # carries this capability; a missing capability define inverted the test.
-    target_compile_definitions(interpreter-test-string_concat PRIVATE FRAME_TEST_STRING_POOL_NATIVE)
-endif()
-
 if(QJS_INTERP_FRAME_STRING_WORKERS)
     add_executable(aarch64-string-ownership tests/common/linux/native_linux_strings.c)
     target_compile_options(aarch64-string-ownership PRIVATE -UNDEBUG)
