@@ -23,6 +23,11 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
         if (cc->bp_ops[k].kind == TJIT_BP_ARG && (uint32_t)cc->bp_ops[k].imm < argc)
             arg_uses[cc->bp_ops[k].imm]++;
     }
+    uint32_t unused_cnt = 0;
+    for (uint32_t a = 0; a < argc; a++) {
+        if (arg_uses[a] == 0)
+            unused_cnt++;
+    }
 
     /* 1. Guard func_obj & new_target (supporting both direct `new C()` and derived `super()` where nt != fn)! */
     {
@@ -38,13 +43,13 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
         x_mov_rm(c, X_R8, X_R13, nt_off);
         x_cmp64_rr(c, X_R8, X_R10);
         x_jcc(c, X_CC_NE, nt_diff);
-        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 2);
+        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, (int32_t)(2u + unused_cnt));
         x_jcc(c, X_CC_LE, miss_lbl);
         x_jmp(c, nt_ok);
         tb_bind(c, nt_diff);
-        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+        x_cmp32_mi(c, X_R10, TJIT_RC_OFF, (int32_t)(1u + unused_cnt));
         x_jcc(c, X_CC_LE, miss_lbl);
-        x_cmp32_mi(c, X_R8, TJIT_RC_OFF, 1);
+        x_cmp32_mi(c, X_R8, TJIT_RC_OFF, (int32_t)(1u + unused_cnt));
         x_jcc(c, X_CC_LE, miss_lbl);
         x_movzx16_rm(c, X_RAX, X_R10, offsetof(JSObject, class_id));
         x_cmp32_ri(c, X_RAX, JS_CLASS_BYTECODE_FUNCTION);
@@ -151,7 +156,7 @@ static int tc_try_emit_inline_bp_ctor(TJitCompiler *ptc, JSContext *ctx, const T
             x_test32_rr(c, X_RDX, X_RDX);
             x_jcc(c, X_CC_NS, non_ref);
             x_mov_rm(c, X_RAX, X_R13, a_off);
-            x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
+            x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, (int32_t)(unused_cnt + 2u));
             x_jcc(c, X_CC_LE, miss_lbl);
             tb_bind(c, non_ref);
         }

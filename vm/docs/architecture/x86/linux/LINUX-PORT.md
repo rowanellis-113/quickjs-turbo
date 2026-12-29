@@ -14,7 +14,7 @@ QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 - [LINUX-RELEASE.md](LINUX-RELEASE.md) links the current release and records the `turbo.4` qualification matrix.
 - [linux-x86_64.md](../../../benchmarks/turbo.4/linux-x86_64.md) reports V8-v7, `micro56`, sorting, `JetStream`, and peak RSS for the `turbo.4` benchmark cohort.
 - Detailed mechanism inventory and explicit GNU boundaries live in [LINUX-MECHANISM-COVERAGE.md](LINUX-MECHANISM-COVERAGE.md) and [LINUX-MECHANISMS.json](LINUX-MECHANISMS.json); per-worker ABI notes live in `workers/LINUX-*.md`.
-- Strict `LINUX_X86_64` rejects missing GNU binutils or unsupported build flags; `AUTO` and `PORTABLE` fall back safely to C execution. No PGO or fixed base address is used; default `QJS_BASELINE_JIT=AUTO` enables the strict-W^X three-tier Baseline JIT (`TJIT+RJIT`) on top of the Tier-0 native ASM VM (pass `-DQJS_BASELINE_JIT=OFF` or set `QJS_BASELINE_JIT=0` at runtime for zero runtime codegen).
+- Strict `LINUX_X86_64` rejects missing GNU binutils or unsupported build flags; `AUTO` and `PORTABLE` fall back safely to C execution. No PGO or fixed base address is used; on `main` (`v0.18.0-turbo.5` upcoming), default `QJS_BASELINE_JIT=AUTO` enables the strict-W^X three-tier Baseline JIT (`TJIT+RJIT`) on top of the Tier-0 native ASM VM (pass `-DQJS_BASELINE_JIT=OFF` or set `QJS_BASELINE_JIT=0` at runtime for zero runtime codegen, matching the Tier-0 `v0.18.0-turbo.4` Release SDKs).
 
 ## Six Release Completion Gates (Release Audit Contract)
 

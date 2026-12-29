@@ -2171,6 +2171,11 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                     sc_fn_done = tb_new_label(c);
             int32_t sc_fn_done_f = tb_new_label(c);
             x_mov32_rr(c, X_RAX, X_RAX);
+            x_test32_ri(c, X_RDX, 4);
+            x_jcc(c, X_CC_NE, sc_fn_done_f);
+            x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+            x_jcc(c, X_CC_LE, cf_h_direct_c);
+            tb_bind(c, sc_fn_done_f);
             x_test32_ri(c, X_RDX, 1);
             x_jcc(c, X_CC_E, sc_free_call);
             x_test32_ri(c, X_RDX, 8);
@@ -2180,6 +2185,8 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             x_mov_rm(c, X_RDI, X_R9, -32);
             x_cmp32_mi(c, X_RDI, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, cf_h_direct_c);
+            x_cmp64_rr(c, X_RDI, X_R10);
+            x_jcc(c, X_CC_E, cf_h_direct_c);
             x_sub32_mi(c, X_RDI, TJIT_RC_OFF, 1);
             tb_bind(c, sc_th_done);
             x_test32_ri(c, X_RDX, 4);
@@ -2193,10 +2200,13 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             x_ret(c);
 
             tb_bind(c, sc_free_call);
-            x_test32_ri(c, X_RDX, 4);
-            x_jcc(c, X_CC_NE, sc_fn_done_f);
-            x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
-            tb_bind(c, sc_fn_done_f);
+            {
+                int32_t sc_fn_f = tb_new_label(c);
+                x_test32_ri(c, X_RDX, 4);
+                x_jcc(c, X_CC_NE, sc_fn_f);
+                x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                tb_bind(c, sc_fn_f);
+            }
             x_mov_mr(c, X_R9, -16, X_RAX);
             x_mov_mi32(c, X_R9, -8, JS_TAG_INT);
             x_mov_rr(c, X_R13, X_R9);
@@ -2417,6 +2427,11 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             int32_t sf_fn_dn = tb_new_label(c), sf_fn_dnf = tb_new_label(c);
             x_test32_ri(c, X_RDX, 1);
             x_jcc(c, X_CC_E, sf_free);
+            x_test32_ri(c, X_RDX, 4);
+            x_jcc(c, X_CC_NE, sf_fn_dn);
+            x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+            x_jcc(c, X_CC_LE, cf_h_direct_c);
+            tb_bind(c, sf_fn_dn);
             x_test32_ri(c, X_RDX, 8);
             x_jcc(c, X_CC_NE, sf_th_dn);
             x_cmp32_mi(c, X_R9, -24, 0);
@@ -2424,12 +2439,17 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             x_mov_rm(c, X_RDI, X_R9, -32);
             x_cmp32_mi(c, X_RDI, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, cf_h_direct_c);
+            x_cmp64_rr(c, X_RDI, X_R10);
+            x_jcc(c, X_CC_E, cf_h_direct_c);
             x_sub32_mi(c, X_RDI, TJIT_RC_OFF, 1);
             tb_bind(c, sf_th_dn);
-            x_test32_ri(c, X_RDX, 4);
-            x_jcc(c, X_CC_NE, sf_fn_dn);
-            x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
-            tb_bind(c, sf_fn_dn);
+            {
+                int32_t sf_fn_m = tb_new_label(c);
+                x_test32_ri(c, X_RDX, 4);
+                x_jcc(c, X_CC_NE, sf_fn_m);
+                x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                tb_bind(c, sf_fn_m);
+            }
             x_mov_mr(c, X_R9, -32, X_RAX);
             x_mov_mi32(c, X_R9, -24, JS_TAG_FLOAT64);
             x_lea(c, X_R13, X_R9, -16);
@@ -2438,6 +2458,8 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             tb_bind(c, sf_free);
             x_test32_ri(c, X_RDX, 4);
             x_jcc(c, X_CC_NE, sf_fn_dnf);
+            x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+            x_jcc(c, X_CC_LE, cf_h_direct_c);
             x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
             tb_bind(c, sf_fn_dnf);
             x_mov_mr(c, X_R9, -16, X_RAX);
@@ -2566,6 +2588,14 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_test64_rr(c, X_RAX, X_RAX);
                 x_jcc(c, X_CC_E, cf_h_direct_c);
 
+                {
+                    int32_t fcc_fn_chk = tb_new_label(c);
+                    x_test32_ri(c, X_RDX, 4);
+                    x_jcc(c, X_CC_NE, fcc_fn_chk);
+                    x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                    x_jcc(c, X_CC_LE, cf_h_direct_c);
+                    tb_bind(c, fcc_fn_chk);
+                }
                 x_test32_ri(c, X_RDX, 1);
                 x_jcc(c, X_CC_E, fcc_free);
                 x_test32_ri(c, X_RDX, 8);
@@ -2575,6 +2605,8 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_mov_rm(c, X_RDI, X_R9, -32);
                 x_cmp32_mi(c, X_RDI, TJIT_RC_OFF, 1);
                 x_jcc(c, X_CC_LE, cf_h_direct_c);
+                x_cmp64_rr(c, X_RDI, X_R10);
+                x_jcc(c, X_CC_E, cf_h_direct_c);
                 x_sub32_mi(c, X_RDI, TJIT_RC_OFF, 1);
                 tb_bind(c, fcc_th_dn);
                 x_add32_mi(c, X_RAX, TJIT_RC_OFF, 1);
@@ -2712,9 +2744,12 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
         tb_bind(c, cf_h_is_array);
         x_arch_entry(c);
         {
-            int32_t ia_not_obj = tb_new_label(c), ia_arg_done = tb_new_label(c);
+            int32_t ia_not_obj = tb_new_label(c), ia_arg_noref = tb_new_label(c);
+            int32_t ia_arg_done = tb_new_label(c);
             int32_t ia_free_call = tb_new_label(c), ia_th_done = tb_new_label(c);
+            int32_t ia_fn_ok = tb_new_label(c);
             int32_t ia_fn1 = tb_new_label(c), ia_fn2 = tb_new_label(c);
+            int32_t ia_dec_arg1 = tb_new_label(c), ia_dec_arg2 = tb_new_label(c);
             x_cmp32_ri(c, X_RSI, 1);
             x_jcc(c, X_CC_NE, cf_h_direct_c);
             x_mov32_rm(c, X_RDI, X_R9, 8);
@@ -2728,35 +2763,55 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             x_setcc(c, X_CC_E, X_RAX);
             x_movzx8_rr(c, X_RAX, X_RAX);
             x_test32_ri(c, X_RDX, 2);
-            x_jcc(c, X_CC_NE, ia_arg_done);
+            x_jcc(c, X_CC_NE, ia_arg_noref);
             x_cmp32_mi(c, X_R11, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, cf_h_direct_c);
-            x_sub32_mi(c, X_R11, TJIT_RC_OFF, 1);
+            x_cmp64_rr(c, X_R11, X_R10);
+            x_jcc(c, X_CC_E, cf_h_direct_c);
             x_jmp(c, ia_arg_done);
 
             tb_bind(c, ia_not_obj);
             x_xor32_rr(c, X_RAX, X_RAX);
             x_test32_ri(c, X_RDX, 2);
-            x_jcc(c, X_CC_NE, ia_arg_done);
+            x_jcc(c, X_CC_NE, ia_arg_noref);
             x_test32_rr(c, X_RDI, X_RDI);
-            x_jcc(c, X_CC_NS, ia_arg_done);
+            x_jcc(c, X_CC_NS, ia_arg_noref);
             x_mov_rm(c, X_R11, X_R9, 0);
             x_cmp32_mi(c, X_R11, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, cf_h_direct_c);
-            x_sub32_mi(c, X_R11, TJIT_RC_OFF, 1);
+            x_cmp64_rr(c, X_R11, X_R10);
+            x_jcc(c, X_CC_E, cf_h_direct_c);
+            x_jmp(c, ia_arg_done);
 
+            tb_bind(c, ia_arg_noref);
+            x_xor32_rr(c, X_R11, X_R11);
+
+            /* All bailouts happen BEFORE any ref_count decrement (X_R11 = owned arg0 ptr or 0). */
             tb_bind(c, ia_arg_done);
+            x_test32_ri(c, X_RDX, 4);
+            x_jcc(c, X_CC_NE, ia_fn_ok);
+            x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+            x_jcc(c, X_CC_LE, cf_h_direct_c);
+            tb_bind(c, ia_fn_ok);
             x_test32_ri(c, X_RDX, 1);
             x_jcc(c, X_CC_E, ia_free_call);
             x_test32_ri(c, X_RDX, 8);
             x_jcc(c, X_CC_NE, ia_th_done);
             x_cmp32_mi(c, X_R9, -24, 0);
             x_jcc(c, X_CC_GE, ia_th_done);
-            x_mov_rm(c, X_R11, X_R9, -32);
-            x_cmp32_mi(c, X_R11, TJIT_RC_OFF, 1);
+            x_mov_rm(c, X_RDI, X_R9, -32);
+            x_cmp32_mi(c, X_RDI, TJIT_RC_OFF, 1);
             x_jcc(c, X_CC_LE, cf_h_direct_c);
-            x_sub32_mi(c, X_R11, TJIT_RC_OFF, 1);
+            x_cmp64_rr(c, X_RDI, X_R10);
+            x_jcc(c, X_CC_E, cf_h_direct_c);
+            x_cmp64_rr(c, X_RDI, X_R11);
+            x_jcc(c, X_CC_E, cf_h_direct_c);
+            x_sub32_mi(c, X_RDI, TJIT_RC_OFF, 1);
             tb_bind(c, ia_th_done);
+            x_test64_rr(c, X_R11, X_R11);
+            x_jcc(c, X_CC_E, ia_dec_arg1);
+            x_sub32_mi(c, X_R11, TJIT_RC_OFF, 1);
+            tb_bind(c, ia_dec_arg1);
             x_test32_ri(c, X_RDX, 4);
             x_jcc(c, X_CC_NE, ia_fn1);
             x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
@@ -2768,6 +2823,10 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             x_ret(c);
 
             tb_bind(c, ia_free_call);
+            x_test64_rr(c, X_R11, X_R11);
+            x_jcc(c, X_CC_E, ia_dec_arg2);
+            x_sub32_mi(c, X_R11, TJIT_RC_OFF, 1);
+            tb_bind(c, ia_dec_arg2);
             x_test32_ri(c, X_RDX, 4);
             x_jcc(c, X_CC_NE, ia_fn2);
             x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
@@ -2794,7 +2853,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_cmp64_rr(c, X_R11, X_RAX);
                 x_setcc(c, X_CC_NE, X_RAX);
                 x_movzx8_rr(c, X_RAX, X_RAX);
-                x_jmp(c, ia_arg_done);
+                x_jmp(c, ia_arg_noref);
 
                 tb_bind(c, np_f64);
                 x_cmp32_ri(c, X_RDI, JS_TAG_FLOAT64);
@@ -2815,10 +2874,10 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_ucomisd(c, 0, 1);
                 x_setcc(c, X_CC_E, X_RAX);
                 x_movzx8_rr(c, X_RAX, X_RAX);
-                x_jmp(c, ia_arg_done);
+                x_jmp(c, ia_arg_noref);
                 tb_bind(c, np_int_false);
                 x_xor32_rr(c, X_RAX, X_RAX);
-                x_jmp(c, ia_arg_done);
+                x_jmp(c, ia_arg_noref);
 
                 tb_bind(c, np_chk_fin);
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)js_number_isFinite);
@@ -2828,14 +2887,14 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_cmp64_rr(c, X_RDI, X_RAX);
                 x_setcc(c, X_CC_B, X_RAX);
                 x_movzx8_rr(c, X_RAX, X_RAX);
-                x_jmp(c, ia_arg_done);
+                x_jmp(c, ia_arg_noref);
 
                 tb_bind(c, np_chk_nan);
                 x_mov_ri64(c, X_RAX, 0xFFE0000000000000ULL);
                 x_cmp64_rr(c, X_RDI, X_RAX);
                 x_setcc(c, X_CC_A, X_RAX);
                 x_movzx8_rr(c, X_RAX, X_RAX);
-                x_jmp(c, ia_arg_done);
+                x_jmp(c, ia_arg_noref);
             }
         }
 

@@ -30,6 +30,10 @@ void tjit_flush_ctor_final_shapes(JSRuntime *rt, TJitRuntime *jrt)
         }
         cp[i].final_cnt = 0;
         cp[i].final_epoch = 0;
+        cp[i].bp_cb = NULL;
+        cp[i].bp_complete = 0;
+        if (cp[i].bp_state == 1)
+            cp[i].bp_state = -1;
         cp[i].bp_ext_shape = NULL;
         memset(cp[i].bp_arg_shapes, 0, sizeof(cp[i].bp_arg_shapes));
     }
@@ -526,7 +530,8 @@ static __maybe_unused int tjit_revalidate_ctor_final_epoch(JSContext *ctx, JSObj
 static inline __attribute__((always_inline)) JSValue tjit_ctor_alloc_this(JSContext *ctx,
                                                                           JSValueConst new_target,
                                                                           JSObject *p,
-                                                                          TJitCtorCache *cache)
+                                                                          TJitCtorCache *cache,
+                                                                          int allow_fallback_create)
 {
     JSObject *nt_obj =
         (JS_VALUE_GET_TAG(new_target) == JS_TAG_OBJECT) ? JS_VALUE_GET_OBJ(new_target) : p;
@@ -978,7 +983,8 @@ static inline __attribute__((always_inline)) JSValue tjit_ctor_alloc_this(JSCont
             return tjit_alloc_object_with_cap(ctx, sh, cache->init_prop_cap);
         }
     }
-    return js_create_from_ctor(ctx, new_target, JS_CLASS_OBJECT);
+    return allow_fallback_create ? js_create_from_ctor(ctx, new_target, JS_CLASS_OBJECT)
+                                 : JS_UNDEFINED;
 }
 
 static inline JSValue tjit_alloc_pooled_map_set_obj(JSContext *ctx, int magic)
@@ -1294,7 +1300,7 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                         wbc[11] == OP_get_field2 && get_u32(wbc + 12) == JS_ATOM_apply &&
                         wbc[16] == OP_get_loc0_loc1 && wbc[17] == OP_call_method &&
                         get_u16(wbc + 18) == 2 && wbc[20] == OP_return_undef) {
-                        JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache);
+                        JSValue this_obj = tjit_ctor_alloc_this(ctx, new_target, p, cache, 1);
                         if (unlikely(JS_IsException(this_obj)))
                             return 1;
                         JSObject *proto0 = JS_VALUE_GET_OBJ(this_obj)->shape->proto;
@@ -1443,15 +1449,8 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                      * constructors with OP_check_ctor (TJIT_FLAG_NEEDS_FULL_STATE && !HAS_LOOP)
                      * so direct_ctor_stub's zero-frame tjit_asm_complete_ctor activates. */
                     if (bp_dbg_ok && cache && cache->bp_state >= 0 && !nt_p->is_exotic &&
-                        cb->realm == ctx && cb->byte_code_buf &&
-                        (cache->bp_state == 0 ||
-                         (cache->bp_state == 1 && cache->bp_complete && cache->bp_cb == cb))) {
-                        bp_this = tjit_ctor_alloc_this(ctx, new_target, p, cache);
-                        if (unlikely(JS_IsException(bp_this)))
-                            return 1;
+                        cb->realm == ctx && cb->byte_code_buf) {
                         if (cache->bp_state == 1 && cache->bp_complete && cache->bp_cb == cb) {
-                            JS_FreeValue(ctx, bp_this);
-                            bp_this = JS_UNDEFINED;
                             int brc = tjit_asm_complete_ctor(st, call_argv, argc, cache);
                             if (brc == 0) {
                                 st->sp = call_argv - 1;
@@ -1459,6 +1458,23 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                             }
                             if (unlikely(brc > 0))
                                 return 1;
+                        } else if (cache->bp_state == 0) {
+                            bp_this = tjit_ctor_alloc_this(ctx, new_target, p, cache, 0);
+                            if (unlikely(JS_IsException(bp_this)))
+                                return 1;
+                            if (cache->bp_state == 1 && cache->bp_complete && cache->bp_cb == cb) {
+                                if (!JS_IsUndefined(bp_this)) {
+                                    JS_FreeValue(ctx, bp_this);
+                                    bp_this = JS_UNDEFINED;
+                                }
+                                int brc = tjit_asm_complete_ctor(st, call_argv, argc, cache);
+                                if (brc == 0) {
+                                    st->sp = call_argv - 1;
+                                    return 0;
+                                }
+                                if (unlikely(brc > 0))
+                                    return 1;
+                            }
                         }
                     }
                     if (!cb->tjit_code && cb->tjit_hotness != UINT32_MAX && ctx->rt->tjit_rt &&
@@ -1479,7 +1495,7 @@ static __maybe_unused int tjit_slow_call_ctor(TJitState *st, int argc, TJitCtorC
                         !((cb->tjit_code->flags & TJIT_FLAG_NEEDS_FULL_STATE) &&
                           !(cb->tjit_code->flags & TJIT_FLAG_HAS_LOOP))) {
                         JSValue this_obj = JS_IsUndefined(bp_this)
-                                               ? tjit_ctor_alloc_this(ctx, new_target, p, cache)
+                                               ? tjit_ctor_alloc_this(ctx, new_target, p, cache, 1)
                                                : bp_this;
                         bp_this = JS_UNDEFINED;
                         if (unlikely(JS_IsException(this_obj)))
@@ -1835,7 +1851,7 @@ tjit_asm_ctor_alloc_this(TJitState *st, JSObject *nt_obj, JSObject *p, TJitCtorC
         tjit_lazy_init_leaf_sf(st);
         st->sf->cur_pc = st->pc + 1;
     }
-    JSValue v = tjit_ctor_alloc_this(ctx, JS_MKPTR(JS_TAG_OBJECT, nt_obj), p, cache);
+    JSValue v = tjit_ctor_alloc_this(ctx, JS_MKPTR(JS_TAG_OBJECT, nt_obj), p, cache, 1);
     if (unlikely(JS_IsException(v)))
         return NULL;
     return JS_VALUE_GET_OBJ(v);
@@ -2174,6 +2190,10 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_cmp32_mi(c, X_R8, offsetof(TJitCode, tier2_countdown), 0);
     x_jcc(c, X_CC_NE, ctor_t2_tramp);
     tb_bind(c, ctor_after_t2);
+    x_test64_rr(c, X_R8, X_R8);
+    x_jcc(c, X_CC_E, try_wrap_lbl);
+    x_cmp8_mi(c, X_R8, offsetof(TJitCode, disabled), 0);
+    x_jcc(c, X_CC_NE, try_wrap_lbl);
     x_mov32_rm(c, X_RAX, X_R8, offsetof(TJitCode, flags));
     x_and32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
     x_cmp32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL);
@@ -2249,6 +2269,10 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_cmp32_mi(c, X_R8, offsetof(TJitCode, tier2_countdown), 0);
     x_jcc(c, X_CC_NE, wrap_t2_tramp);
     tb_bind(c, wrap_after_t2);
+    x_test64_rr(c, X_R8, X_R8);
+    x_jcc(c, X_CC_E, slow_lbl);
+    x_cmp8_mi(c, X_R8, offsetof(TJitCode, disabled), 0);
+    x_jcc(c, X_CC_NE, slow_lbl);
     x_mov32_rm(c, X_RAX, X_R8, offsetof(TJitCode, flags));
     x_and32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
     x_cmp32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL);

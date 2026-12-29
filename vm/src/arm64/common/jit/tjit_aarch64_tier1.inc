@@ -3097,6 +3097,7 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, 0);
                             a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
                         } else {
+                            a64_ldr32(c, A64_X2, A64_X8, A64_QJS_REF_COUNT_OFF);
                             a64_sub_ri(c, 0, A64_X2, A64_X2, 1);
                             a64_str32(c, A64_X2, A64_X8, A64_QJS_REF_COUNT_OFF);
                             a64_stp_jsval(c, A64_X0, A64_X1, A64_TJIT_SP, -16);

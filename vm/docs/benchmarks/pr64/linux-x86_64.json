@@ -4,7 +4,7 @@
   "date": "2026-12-29",
   "host": "AMD Ryzen 3 3300X 4-Core Processor \u00b7 Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 \u00b7 GCC 13.3.0 (-O3)",
   "affinity_cpu": "taskset -c 2",
-  "engine_commit": "43e39488 (x86-64 codegen identical to 9cabaf0b / ff5ddf55)",
+  "session_note": "Same-host CPU-pinned (taskset -c 2) cohort: turbo-tjit built at 9cabaf0b (x86-64 codegen identical to ff5ddf55/43e39488) compared against 03a91cc8 peer binaries (turbo-tvm, portable, bellard, ng); nsh_jscall was run 5 rounds interleaved across all 4 engines.",
   "engines": {
     "turbo-tjit": {
       "label": "QuickJS-Turbo TJIT (0.18.0-turbo.pr64)",
@@ -120,7 +120,9 @@
   },
   "micro56": {
     "turbo-tvm": {
-      "geomean_ns": 28.346,
+      "geomean_ns": 30.511,
+      "sort_bench_sum_us": 0.46,
+      "legacy_micro57_index": 28.346,
       "cases": {
         "empty_loop": 5.08,
         "date_now": 50.9,
@@ -167,7 +169,6 @@
         "string_slice1": 47.54,
         "string_slice2": 124.9,
         "string_slice3": 53.34,
-        "sort_bench": 0.46,
         "int_to_string": 26.6,
         "int_toString": 44.0,
         "float_to_string": 71.93,
@@ -182,7 +183,9 @@
       }
     },
     "portable": {
-      "geomean_ns": 39.292,
+      "geomean_ns": 41.567,
+      "sort_bench_sum_us": 1.68,
+      "legacy_micro57_index": 39.292,
       "cases": {
         "empty_loop": 12.62,
         "date_now": 61.85,
@@ -229,7 +232,6 @@
         "string_slice1": 51.26,
         "string_slice2": 127.65,
         "string_slice3": 64.12,
-        "sort_bench": 1.68,
         "int_to_string": 35.67,
         "int_toString": 44.8,
         "float_to_string": 83.33,
@@ -244,7 +246,9 @@
       }
     },
     "ng": {
-      "geomean_ns": 50.225,
+      "geomean_ns": 53.487,
+      "sort_bench_sum_us": 1.48,
+      "legacy_micro57_index": 50.225,
       "cases": {
         "empty_loop": 12.65,
         "date_now": 76.2,
@@ -291,7 +295,6 @@
         "string_slice1": 80.54,
         "string_slice2": 135.15,
         "string_slice3": 79.9,
-        "sort_bench": 1.48,
         "int_to_string": 50.27,
         "int_toString": 3.37,
         "float_to_string": 325.0,
@@ -306,7 +309,9 @@
       }
     },
     "turbo-tjit": {
-      "geomean_ns": 16.286,
+      "geomean_ns": 17.351,
+      "sort_bench_sum_us": 0.47,
+      "legacy_micro57_index": 16.286,
       "cases": {
         "empty_loop": 2.31,
         "date_now": 38.26,
@@ -353,7 +358,6 @@
         "string_slice1": 12.28,
         "string_slice2": 27.14,
         "string_slice3": 26.05,
-        "sort_bench": 0.47,
         "int_to_string": 24.1,
         "int_toString": 26.83,
         "float_to_string": 74.83,
@@ -368,7 +372,9 @@
       }
     },
     "turbo-tjit-baseline-03a91cc8": {
-      "geomean_ns": 19.055,
+      "geomean_ns": 20.398,
+      "sort_bench_sum_us": 0.42,
+      "legacy_micro57_index": 19.055,
       "cases": {
         "empty_loop": 2.31,
         "date_now": 38.25,
@@ -415,7 +421,6 @@
         "string_slice1": 12.25,
         "string_slice2": 27.19,
         "string_slice3": 25.42,
-        "sort_bench": 0.42,
         "int_to_string": 33.97,
         "int_toString": 27.47,
         "float_to_string": 78.67,

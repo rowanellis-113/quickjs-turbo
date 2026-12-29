@@ -1,15 +1,23 @@
 # v0.18.0-turbo.pr64 · WebAssembly 32-bit WASI (`WASM32_TURBO` + WJIT)
 
-Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 · wasmtime 48.0.11` · Date: `2026-12-29` · Engine commit: `03a91cc85e6e` (WASI/WJIT codegen unchanged at `43e39488`) · Affinity: `taskset -c 2`
+Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 · wasmtime 48.0.11` · Date: `2026-12-29` · Engine commit: `03a91cc85e6e` (WASI/WJIT codegen unchanged) · Affinity: `taskset -c 2`
 
 | Engine | V8-v7 score ↑ | JetStream-11 body ms ↓ | micro56 ns/op ↓ | nsh_jscall all-6 ns ↓ | nsh_jscall reactive ns ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo TVM+WJIT (`WASM32_TURBO`) | 1,051.0 | 180.53 | 67.34 | 143.94 | 493.89 |
-| QuickJS-Turbo PORTABLE+WJIT | 933.0 | 191.93 | 77.36 | 158.71 | 527.49 |
+| QuickJS-Turbo TVM+WJIT (`WASM32_TURBO`) | 1,051.0 | 180.53 | 71.26 | 143.94 | 493.89 |
+| QuickJS-Turbo PORTABLE+WJIT | 933.0 | 191.93 | 82.06 | 158.71 | 527.49 |
 | Bellard QuickJS WASI | 783.0 | 244.52 | — | — | — |
-| QuickJS-NG WASI | 712.0 | 274.33 | 101.30 | 160.94 | 699.01 |
+| QuickJS-NG WASI | 712.0 | 274.33 | 108.07 | 160.94 | 699.01 |
 
-> **Same-host WASI comparison (`wasmtime 48.0.11`, `taskset -c 2`)**: Turbo TVM+WJIT V8-v7 `1,051.0` (`1.13×` PORTABLE+WJIT, `1.34×` Bellard, `1.48×` NG), JetStream-11 `180.53 ms` (`1.06×` PORTABLE+WJIT, `1.35×` Bellard, `1.52×` NG), micro56 `67.34 ns/op` (`1.15×` PORTABLE+WJIT, `1.50×` NG), and nsh_jscall `143.94 ns` all-6 (`1.10×` PORTABLE+WJIT, `1.12×` NG).
+## Sorting and legacy micro57 index
+
+| Engine | sort_bench (sum_us) ↓ | Legacy micro57 index ↓ |
+| --- | ---: | ---: |
+| QuickJS-Turbo TVM+WJIT (`WASM32_TURBO`) | 2.830 | 67.34 |
+| QuickJS-Turbo PORTABLE+WJIT | 2.830 | 77.36 |
+| QuickJS-NG WASI | 2.710 | 101.30 |
+
+> **Same-host WASI comparison (`wasmtime 48.0.11`, `taskset -c 2`)**: Turbo TVM+WJIT V8-v7 `1,051.0` (`1.13×` PORTABLE+WJIT, `1.34×` Bellard, `1.48×` NG), JetStream-11 `180.53 ms` (`1.06×` PORTABLE+WJIT, `1.35×` Bellard, `1.52×` NG), micro56 `71.26 ns/op` (`1.15×` PORTABLE+WJIT, `1.52×` NG), and nsh_jscall `143.94 ns` all-6 (`1.10×` PORTABLE+WJIT, `1.12×` NG).
 
 ## V8-v7 scores ↑
 
@@ -91,7 +99,6 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | string_slice1 | 92.16 | 92.06 | 142.30 |
 | string_slice2 | 172.25 | 183.90 | 201.60 |
 | string_slice3 | 101.80 | 119.85 | 133.75 |
-| sort_bench | 2.83 | 2.83 | 2.71 |
 | int_to_string | 57.53 | 61.17 | 94.67 |
 | int_toString | 72.67 | 93.33 | 125.00 |
 | float_to_string | 170.00 | 169.33 | 457.83 |
@@ -103,7 +110,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | string_to_float | 77.50 | 112.00 | 253.50 |
 | bigint64_arith | 123.00 | 109.40 | 152.00 |
 | bigint256_arith | 219.80 | 197.50 | 260.00 |
-| **Geomean (57 cases)** | **67.34** | **77.36** | **101.30** |
+| **Geomean (56 cases)** | **71.26** | **82.06** | **108.07** |
 
 ## C-to-JS reactive root `JS_Call` (`nsh_jscall`, ns ↓)
 

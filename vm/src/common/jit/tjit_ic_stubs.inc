@@ -330,7 +330,8 @@ tjit_bigint_add_sub_fast(JSContext *ctx, JSValue *sp, JSValue op1, JSValue op2, 
         if (!is_sub && sv > 0 && JS_REF_COUNT(bp) == 1 && bp->len >= 2) {
             uint32_t lo = bp->tab[0];
             uint32_t sum0 = lo + (uint32_t)sv;
-            if (likely(sum0 >= lo)) {
+            if (likely(sum0 >= lo &&
+                       !(bp->len == 2 && bp->tab[1] == 0xFFFFFFFFu && (sum0 & 0x80000000u)))) {
                 bp->tab[0] = sum0;
                 sp[-2] = JS_MKPTR(JS_TAG_BIG_INT, bp);
                 return 1;
@@ -944,7 +945,9 @@ static __maybe_unused int tjit_slow_add(TJitState *st)
                                 if (s2 > 0) {
                                     uint32_t lo = p1->tab[0];
                                     uint32_t sum0 = lo + (uint32_t)s2;
-                                    if (likely(sum0 >= lo)) {
+                                    if (likely(sum0 >= lo &&
+                                               !(p1->len == 2 && p1->tab[1] == 0xFFFFFFFFu &&
+                                                 (sum0 & 0x80000000u)))) {
                                         p1->tab[0] = sum0;
                                         sp[-2] = op1;
                                         st->sp = sp - 1;

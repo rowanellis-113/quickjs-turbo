@@ -219,7 +219,9 @@ python3 -B vm/tools/common/bench/linux-build-peers.py \
   --output /var/tmp/qjs-android-bench \
   --android-cohort \
   --android-ndk "$ANDROID_NDK_HOME" \
-  --qjs /path/to/linux-aarch64/qjs
+  --qjs-tjit /path/to/linux-aarch64/qjs-tjit \
+  --skip-primjs \
+  --skip-hermes
 
 python3 -B vm/tools/common/bench/linux-peers.py all \
   --corpus /path/to/corpus \

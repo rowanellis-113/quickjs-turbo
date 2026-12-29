@@ -10301,6 +10301,264 @@ static int test_u90_template_cfunc_forin_concat_parity(void)
     return 0;
 }
 
+static JSValue u91_run_gc(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    JS_RunGC(JS_GetRuntime(ctx));
+    return JS_UNDEFINED;
+}
+
+/* U91: Regression suite for PR #64 80ea32a9 audit Gate A-1..A-5, Gate B-1,
+ * 43e39488 numeric str-key self-aliasing, and 0428d648 Tier-2 vs_depth>3 store. */
+static int test_u91_audit_80ea32a9_gate_ab_parity(void)
+{
+    static const char *src =
+        "(function () {\n"
+        "  'use strict';\n"
+        "  const out = [];\n"
+        "\n"
+        "  /* 1) Gate A-1: cf_h_is_array & cf_h_num_pred with unrooted rc==1 receiver */\n"
+        "  const targetArr = [1, 2, 3];\n"
+        "  const targetStr = 'heap_str_' + Math.floor(123.4);\n"
+        "  function probeIsArr(a) { return ({ f: Array.isArray }).f(a); }\n"
+        "  function probeIsInt(x) { return ({ f: Number.isInteger }).f(x); }\n"
+        "  function probeIsFin(x) { return ({ f: Number.isFinite }).f(x); }\n"
+        "  function probeIsNaN(x) { return ({ f: Number.isNaN }).f(x); }\n"
+        "  let a1Ok = 0;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    if (probeIsArr(targetArr) === true) a1Ok++;\n"
+        "    if (probeIsArr(targetStr) === false) a1Ok++;\n"
+        "    if (probeIsInt(targetStr) === false) a1Ok++;\n"
+        "    if (probeIsFin(targetStr) === false) a1Ok++;\n"
+        "    if (probeIsNaN(targetStr) === false) a1Ok++;\n"
+        "    if (probeIsInt(42) === true) a1Ok++;\n"
+        "  }\n"
+        "  out.push(a1Ok + ':' + targetArr.length + ':' + targetStr.length);\n"
+        "\n"
+        "  /* 2) Gate B-1: aliased this===func_obj + inline_bp_ctor unused aliased rc==2 WeakRef */\n"
+        "  function testAliasCFunc() {\n"
+        "    let sum = 0;\n"
+        "    const fImul = Math.imul;\n"
+        "    fImul.self = fImul;\n"
+        "    const fFloor = Math.floor;\n"
+        "    fFloor.self = fFloor;\n"
+        "    const fFcc = String.fromCharCode;\n"
+        "    fFcc.self = fFcc;\n"
+        "    const fIsArr = Array.isArray;\n"
+        "    fIsArr.self = fIsArr;\n"
+        "    try {\n"
+        "      for (let i = 0; i < 80; i++) {\n"
+        "        sum += fImul.self(3, 4);\n"
+        "        sum += fFloor.self(2.9);\n"
+        "        sum += fFcc.self(65).charCodeAt(0);\n"
+        "        sum += fIsArr.self(fIsArr) ? 100 : 1;\n"
+        "      }\n"
+        "    } finally {\n"
+        "      delete fImul.self;\n"
+        "      delete fFloor.self;\n"
+        "      delete fFcc.self;\n"
+        "      delete fIsArr.self;\n"
+        "    }\n"
+        "    return sum;\n"
+        "  }\n"
+        "  function BpBox(x) { this.x = x; }\n"
+        "  function makeBp(a, u1, u2) { return new BpBox(a, u1, u2); }\n"
+        "  let wr = null;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    let dead = { id: i };\n"
+        "    if (i === 79) wr = new WeakRef(dead);\n"
+        "    const b = makeBp(i, dead, dead);\n"
+        "    if (b.x !== i) throw new Error('bp mismatch');\n"
+        "    dead = null;\n"
+        "  }\n"
+        "  __u91_gc();\n"
+        "  out.push(testAliasCFunc() + ':' + (wr.deref() === undefined));\n"
+        "\n"
+        "  /* 3) Gate A-2: String.prototype data prop aliasing receiver heap string */\n"
+        "  const dynSelf = 'self_heap_' + String(987654);\n"
+        "  String.prototype.__u91Self = dynSelf;\n"
+        "  function readProtoSelf(s) {\n"
+        "    let last = '';\n"
+        "    for (let i = 0; i < 4; i++) last = s.__u91Self;\n"
+        "    return last;\n"
+        "  }\n"
+        "  let a2Ok = 0;\n"
+        "  try {\n"
+        "    for (let i = 0; i < 120; i++) {\n"
+        "      if (readProtoSelf(dynSelf) === dynSelf) a2Ok++;\n"
+        "    }\n"
+        "  } finally {\n"
+        "    delete String.prototype.__u91Self;\n"
+        "  }\n"
+        "  out.push(a2Ok + ':' + dynSelf);\n"
+        "\n"
+        "  /* 4) Gate A-3: Freed short-lived bp_cb + caller Tier-2 compile + JSArena ABA reuse */\n"
+        "  const sharedProto = {};\n"
+        "  function makeCtor(C) { return new C(); }\n"
+        "  {\n"
+        "    let A = new Function(\"this.a = 'const_from_cpool';\");\n"
+        "    A.prototype = sharedProto;\n"
+        "    for (let i = 0; i < 30; i++) {\n"
+        "      if (makeCtor(A).a !== 'const_from_cpool') throw new Error('A mismatch');\n"
+        "    }\n"
+        "    A = null;\n"
+        "  }\n"
+        "  __u91_gc();\n"
+        "  let B = new Function('this.x = 1; return { custom: 42 };');\n"
+        "  B.prototype = sharedProto;\n"
+        "  let a3Ok = 0;\n"
+        "  for (let i = 0; i < 200; i++) {\n"
+        "    const r = makeCtor(B);\n"
+        "    if (r && r.custom === 42) a3Ok++;\n"
+        "  }\n"
+        "  out.push(String(a3Ok));\n"
+        "\n"
+        "  /* 5) Gate A-4: Negative 2-limb JSBigInt + ShortBigInt crossing -2^31-1 -> -2^31 */\n"
+        "  function biAddDirect(a, b) { return a + b; }\n"
+        "  function biAddAcc(start, step, n) {\n"
+        "    let x = start;\n"
+        "    for (let i = 0; i < n; i++) x = x + step;\n"
+        "    return x;\n"
+        "  }\n"
+        "  let a4Ok = 0;\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    const d1 = biAddDirect(-2147483649n, 1n);\n"
+        "    const d2 = biAddDirect(-2147483649n, 2147483647n);\n"
+        "    const a1 = biAddAcc(-2147483649n, 1n, 1);\n"
+        "    const a2 = biAddAcc(-2147483649n, 2147483647n, 1);\n"
+        "    if (d1 === -2147483648n && !(d2 < -1000000n) && d2 === -2n &&\n"
+        "        a1 === -2147483648n && !(a2 < -1000000n) && a2 === -2n) a4Ok++;\n"
+        "  }\n"
+        "  out.push(String(a4Ok));\n"
+        "\n"
+        "  /* 6) Gate A-5: Speculative ctor warming must not double-invoke newTarget.prototype getter */\n"
+        "  let protoGets1 = 0, protoGets2 = 0;\n"
+        "  function ArgsCtor() { this.n = arguments.length; }\n"
+        "  const NT1 = (function () {}).bind(null);\n"
+        "  Object.defineProperty(NT1, 'prototype', {\n"
+        "    get() { protoGets1++; return ArgsCtor.prototype; },\n"
+        "    configurable: true,\n"
+        "  });\n"
+        "  function callArgsCtor() { return Reflect.construct(ArgsCtor, [1, 2], NT1); }\n"
+        "  for (let i = 0; i < 40; i++) {\n"
+        "    if (callArgsCtor().n !== 2) throw new Error('ArgsCtor mismatch');\n"
+        "  }\n"
+        "  class ClsCtor { constructor(v) { this.v = v; } }\n"
+        "  const NT2 = (function () {}).bind(null);\n"
+        "  Object.defineProperty(NT2, 'prototype', {\n"
+        "    get() { protoGets2++; return ClsCtor.prototype; },\n"
+        "    configurable: true,\n"
+        "  });\n"
+        "  function callClsWarm(nt) { return Reflect.construct(ClsCtor, [42], nt); }\n"
+        "  for (let i = 0; i < 40; i++) callClsWarm(ClsCtor);\n"
+        "  for (let i = 0; i < 20; i++) {\n"
+        "    if (callClsWarm(NT2).v !== 42) throw new Error('ClsCtor mismatch');\n"
+        "  }\n"
+        "  out.push(protoGets1 + ',' + protoGets2);\n"
+        "\n"
+        "  /* 7) 43e39488 str-key self-alias & 0428d648 Tier-2 vs_depth > 3 array store */\n"
+        "  const k0 = '' + (0 * 1);\n"
+        "  const k11 = '' + (10 + 1);\n"
+        "  const denseSelf = [null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, k11];\n"
+        "  denseSelf[0] = denseSelf;\n"
+        "  const sparseSelf = [];\n"
+        "  Object.defineProperty(sparseSelf, 0, { value: 0, writable: true, configurable: true });\n"
+        "  sparseSelf[7] = sparseSelf;\n"
+        "  function readAliased(a, b, s0, s11) {\n"
+        "    let ok = 0;\n"
+        "    for (let i = 0; i < 8; i++) {\n"
+        "      if (a[s0] === a && a[s11] === s11 && b[7] === b) ok++;\n"
+        "    }\n"
+        "    return ok;\n"
+        "  }\n"
+        "  function midExprStore(arr, n) {\n"
+        "    let acc = 0;\n"
+        "    for (let i = 0; i < n; i++) {\n"
+        "      acc = acc + ((arr[i & 3] = i + 1), 1) + ((arr[(i + 1) & 3] = i + 2), 2);\n"
+        "    }\n"
+        "    return acc + arr[0] + arr[1] + arr[2] + arr[3];\n"
+        "  }\n"
+        "  let a7Ok = 0, mSum = 0;\n"
+        "  const mArr = [0, 0, 0, 0];\n"
+        "  for (let i = 0; i < 80; i++) {\n"
+        "    a7Ok += readAliased(denseSelf, sparseSelf, k0, k11);\n"
+        "    mSum = midExprStore(mArr, 32);\n"
+        "  }\n"
+        "  denseSelf[0] = null;\n"
+        "  sparseSelf[7] = null;\n"
+        "  out.push(a7Ok + ':' + mSum);\n"
+        "  return out.join('|');\n"
+        "})();\n";
+
+    char ref_buf[512];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue g = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, g, "__u91_gc", JS_NewCFunction(ctx, u91_run_gc, "__u91_gc", 0));
+        JS_FreeValue(ctx, g);
+
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u91>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            JSValue exc = JS_GetException(ctx);
+            const char *es = JS_ToCString(ctx, exc);
+            fprintf(stderr, "U91 exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            if (es)
+                JS_FreeCString(ctx, es);
+            JS_FreeValue(ctx, exc);
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+                if (!strstr(ref_buf, "|40,20|")) {
+                    fprintf(stderr, "U91 unexpected tier0 baseline: '%s'\n", ref_buf);
+                    bad = 1;
+                }
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U91 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U91 80ea32a9 audit Gate A-1..A-5 & B-1/self-alias/vs-depth parity: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -10481,6 +10739,8 @@ int main(void)
     if (test_u89_tjit_hotloop_opt_parity() != 0)
         return 1;
     if (test_u90_template_cfunc_forin_concat_parity() != 0)
+        return 1;
+    if (test_u91_audit_80ea32a9_gate_ab_parity() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

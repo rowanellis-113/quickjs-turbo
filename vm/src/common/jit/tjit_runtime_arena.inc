@@ -756,6 +756,43 @@ static void tjit_on_bytecode_free(JSRuntime *rt, JSFunctionBytecode *b)
     if (jrt) {
         jrt->bc_free_epoch++;
         memset(jrt->ctor_bc_cache, 0, sizeof(jrt->ctor_bc_cache));
+        if (jrt->ctor_pool) {
+            TJitCtorCache *cp = (TJitCtorCache *)jrt->ctor_pool;
+            for (uint32_t ci = 0; ci < jrt->ctor_pool_next; ci++) {
+                if (cp[ci].bp_cb == b) {
+                    for (uint32_t w = 0; w < cp[ci].final_cnt; w++) {
+                        if (cp[ci].final_shapes[w]) {
+                            JSShape *fs = cp[ci].final_shapes[w];
+                            cp[ci].final_shapes[w] = NULL;
+                            js_free_shape(rt, fs);
+                        }
+                        if (cp[ci].empty_shapes[w]) {
+                            JSShape *es = cp[ci].empty_shapes[w];
+                            cp[ci].empty_shapes[w] = NULL;
+                            js_free_shape(rt, es);
+                        }
+                        cp[ci].final_protos[w] = NULL;
+                        cp[ci].final_nt_shapes[w] = NULL;
+                    }
+                    cp[ci].bp_cb = NULL;
+                    cp[ci].bp_complete = 0;
+                    cp[ci].final_cnt = 0;
+                    cp[ci].final_epoch = 0;
+                    cp[ci].bp_ext_shape = NULL;
+                    memset(cp[ci].bp_arg_shapes, 0, sizeof(cp[ci].bp_arg_shapes));
+                    if (cp[ci].bp_state == 1)
+                        cp[ci].bp_state = -1;
+                }
+                if (cp[ci].wrap_cb == b) {
+                    cp[ci].wrap_cb = NULL;
+                    cp[ci].init_epoch = 0;
+                    cp[ci].proto_shape = NULL;
+                    cp[ci].init_fn_shape = NULL;
+                    cp[ci].fproto_shape = NULL;
+                    cp[ci].cached_apply_fn = NULL;
+                }
+            }
+        }
         for (TJitClosSiteChunk *cc = (TJitClosSiteChunk *)jrt->clos_site_chunks; cc;
              cc = cc->next) {
             for (uint32_t i = 0; i < cc->used; i++) {

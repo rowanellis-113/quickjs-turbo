@@ -1679,10 +1679,9 @@ static inline __attribute__((always_inline)) JSValue tjit_alloc_object_with_cap(
                                                                                 JSShape *sh,
                                                                                 uint32_t pre_cap);
 static JSValue tjit_json_alloc_arr_fast(JSContext *ctx, uint32_t cnt, const JSValue *els);
-static inline __attribute__((always_inline)) JSValue tjit_ctor_alloc_this(JSContext *ctx,
-                                                                          JSValueConst new_target,
-                                                                          JSObject *p,
-                                                                          TJitCtorCache *cache);
+static inline __attribute__((always_inline)) JSValue
+tjit_ctor_alloc_this(JSContext *ctx, JSValueConst new_target, JSObject *p, TJitCtorCache *cache,
+                     int allow_fallback_create);
 
 /* Cached compiler-layout bitfield offsets/masks (probed once per process) */
 typedef struct TJitBitfieldLayout {

@@ -4,7 +4,7 @@
   "date": "2026-12-29",
   "host": "AMD Ryzen 3 3300X 4-Core Processor \u00b7 Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 \u00b7 wasmtime 48.0.11",
   "affinity_cpu": "taskset -c 2",
-  "engine_commit": "03a91cc85e6e (WASI/WJIT codegen unchanged at 43e39488)",
+  "engine_commit": "03a91cc85e6e (WASI/WJIT codegen unchanged through current PR #64 HEAD)",
   "engines": {
     "turbo-tjit": {
       "path": "qjs-wasm-turbo-tjit.wasm",
@@ -165,7 +165,9 @@
   },
   "micro56": {
     "wasm-turbo-tjit": {
-      "geomean_ns": 67.34,
+      "geomean_ns": 71.261,
+      "sort_bench_sum_us": 2.83,
+      "legacy_micro57_index": 67.34,
       "cases": {
         "empty_loop": 9.22,
         "date_now": 182.9,
@@ -212,7 +214,6 @@
         "string_slice1": 92.16,
         "string_slice2": 172.25,
         "string_slice3": 101.8,
-        "sort_bench": 2.83,
         "int_to_string": 57.53,
         "int_toString": 72.67,
         "float_to_string": 170.0,
@@ -227,7 +228,9 @@
       }
     },
     "wasm-portable": {
-      "geomean_ns": 77.355,
+      "geomean_ns": 82.062,
+      "sort_bench_sum_us": 2.83,
+      "legacy_micro57_index": 77.355,
       "cases": {
         "empty_loop": 10.35,
         "date_now": 197.2,
@@ -274,7 +277,6 @@
         "string_slice1": 92.06,
         "string_slice2": 183.9,
         "string_slice3": 119.85,
-        "sort_bench": 2.83,
         "int_to_string": 61.17,
         "int_toString": 93.33,
         "float_to_string": 169.33,
@@ -289,7 +291,9 @@
       }
     },
     "wasm-ng": {
-      "geomean_ns": 101.299,
+      "geomean_ns": 108.066,
+      "sort_bench_sum_us": 2.71,
+      "legacy_micro57_index": 101.299,
       "cases": {
         "empty_loop": 31.2,
         "date_now": 211.0,
@@ -336,7 +340,6 @@
         "string_slice1": 142.3,
         "string_slice2": 201.6,
         "string_slice3": 133.75,
-        "sort_bench": 2.71,
         "int_to_string": 94.67,
         "int_toString": 125.0,
         "float_to_string": 457.83,

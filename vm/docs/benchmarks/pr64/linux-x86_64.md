@@ -1,16 +1,27 @@
 # v0.18.0-turbo.pr64 · Linux x86-64 (`LINUX_X86_64`)
 
-Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 · GCC 13.3.0 (-O3)` · Date: `2026-12-29` · Engine commit: `43e39488` (x86-64 codegen identical to `9cabaf0b` / `ff5ddf55`) · Affinity: `taskset -c 2`
+Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 · GCC 13.3.0 (-O3)` · Date: `2026-12-29` · Affinity: `taskset -c 2`
+
+> **Session note**: `QuickJS-Turbo TJIT` was built at `9cabaf0b` (x86-64 codegen identical to `ff5ddf55` / `43e39488`) and benchmarked on the same host (`taskset -c 2`) against the `03a91cc8` peer cohort (`turbo-tvm`, `portable`, `bellard`, `ng`); `nsh_jscall` was measured in 5 interleaved rounds across all 4 engines. `micro56` reports the true 56-case geometric mean (`ns/op`, excluding `sort_bench`); `sort_bench` (`sum_us`) and the legacy 57-case index are listed separately below.
 
 | Engine | V8-v7 score ↑ | micro56 ns/op ↓ | JetStream-10 body ms ↓ | nsh_jscall all-6 ns ↓ | nsh_jscall reactive ns ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| QuickJS-Turbo TJIT (0.18.0-turbo.pr64) | 3,765.0 | 16.29 | 80.79 | 64.47 | 238.35 |
-| QuickJS-Turbo TVM (0.18.0-turbo.pr64) | 2,337.0 | 28.35 | 134.95 | 73.17 | 285.90 |
-| QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64) | 1,643.0 | 39.29 | 185.74 | 78.33 | 292.42 |
+| QuickJS-Turbo TJIT (0.18.0-turbo.pr64) | 3,765.0 | 17.35 | 80.79 | 64.47 | 238.35 |
+| QuickJS-Turbo TVM (0.18.0-turbo.pr64) | 2,337.0 | 30.51 | 134.95 | 73.17 | 285.90 |
+| QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64) | 1,643.0 | 41.57 | 185.74 | 78.33 | 292.42 |
 | Bellard QuickJS 2026-06-04 | 1,320.0 | — | — | — | — |
-| QuickJS-NG 0.18.0 | 1,147.0 | 50.23 | 385.34 | 99.93 | 429.70 |
+| QuickJS-NG 0.18.0 | 1,147.0 | 53.49 | 385.34 | 99.93 | 429.70 |
 
-> **Same-host comparison (`v0.18.0-turbo.pr64`, `taskset -c 2`)**: Turbo TJIT V8-v7 `3,765.0` (`1.61×` TVM, `2.29×` PORTABLE, `2.85×` Bellard, `3.28×` NG; RayTrace `4,556.0`), micro56 `16.29 ns/op` (`1.74×` TVM, `2.41×` PORTABLE, `3.08×` NG), JetStream-10 `80.79 ms` (`1.67×` TVM, `2.30×` PORTABLE, `4.77×` NG), and nsh_jscall `64.47 ns` all-6 / `238.35 ns` reactive (`1.55×` / `1.80×` NG).
+## Sorting and legacy micro57 index
+
+| Engine | sort_bench (sum_us) ↓ | Legacy micro57 index ↓ |
+| --- | ---: | ---: |
+| QuickJS-Turbo TJIT (0.18.0-turbo.pr64) | 0.470 | 16.29 |
+| QuickJS-Turbo TVM (0.18.0-turbo.pr64) | 0.460 | 28.35 |
+| QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64) | 1.680 | 39.29 |
+| QuickJS-NG 0.18.0 | 1.480 | 50.23 |
+
+> **Summary (`v0.18.0-turbo.pr64`, `taskset -c 2`)**: Turbo TJIT V8-v7 `3,765.0` (`1.61×` TVM, `2.29×` PORTABLE, `2.85×` Bellard, `3.28×` NG; RayTrace `4,556.0`), micro56 `17.35 ns/op` (`1.76×` TVM, `2.40×` PORTABLE, `3.08×` NG), JetStream-10 `80.79 ms` (`1.67×` TVM, `2.30×` PORTABLE, `4.77×` NG), and nsh_jscall `64.47 ns` all-6 / `238.35 ns` reactive (`1.55×` / `1.80×` NG).
 
 ## V8-v7 scores ↑
 
@@ -75,7 +86,6 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | string_slice1 | 12.28 | 47.54 | 51.26 | 80.54 |
 | string_slice2 | 27.14 | 124.90 | 127.65 | 135.15 |
 | string_slice3 | 26.05 | 53.34 | 64.12 | 79.90 |
-| sort_bench | 0.47 | 0.46 | 1.68 | 1.48 |
 | int_to_string | 24.10 | 26.60 | 35.67 | 50.27 |
 | int_toString | 26.83 | 44.00 | 44.80 | 3.37 |
 | float_to_string | 74.83 | 71.93 | 83.33 | 325.00 |
@@ -87,7 +97,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | string_to_float | 59.70 | 59.60 | 57.70 | 165.20 |
 | bigint64_arith | 40.40 | 46.00 | 59.16 | 68.40 |
 | bigint256_arith | 56.00 | 62.15 | 95.80 | 138.00 |
-| **Geomean (57 cases)** | **16.29** | **28.35** | **39.29** | **50.23** |
+| **Geomean (56 cases)** | **17.35** | **30.51** | **41.57** | **53.49** |
 
 ## JetStream-10 body time (ms) ↓
 

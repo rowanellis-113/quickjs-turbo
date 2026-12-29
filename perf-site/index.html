@@ -183,7 +183,7 @@
                 <div>
                   <h4 class="details-heading">Strict-W^X Baseline JIT</h4>
                   <ul class="inspector-list">
-                    <li>Default-ON (<span class="mono">QJS_BASELINE_JIT=AUTO</span>) three-tier <span class="mono">TJIT</span> + SIMD <span class="mono">RJIT</span> across Linux/Windows/macOS/Android 64-bit native targets, plus adaptive <span class="mono">WJIT</span> L1+L2 on Wasm32.</li>
+                    <li>On <span class="mono">main</span> (<span class="mono">v0.18.0-turbo.5</span> upcoming), default-ON (<span class="mono">QJS_BASELINE_JIT=AUTO</span>) three-tier <span class="mono">TJIT</span> + SIMD <span class="mono">RJIT</span> across Linux/Windows/macOS/Android 64-bit native targets, plus adaptive <span class="mono">WJIT</span> L1+L2 on Wasm32 (published <span class="mono">v0.18.0-turbo.4</span> SDKs are Tier-0 interpreter builds).</li>
                     <li>Reuses native frames and property caches, switching tiers at call and loop-backedge OSR boundaries.</li>
                     <li>Flips page permissions (<span class="mono">RW → RX</span>) to preserve strict <span class="mono">0 RWX</span>; opt out via <span class="mono">-DQJS_BASELINE_JIT=OFF</span> or <span class="mono">QJS_BASELINE_JIT=0</span>.</li>
                   </ul>
