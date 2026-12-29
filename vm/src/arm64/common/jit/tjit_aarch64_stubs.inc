@@ -9065,7 +9065,10 @@ static __maybe_unused uint8_t *tjit_a64_ensure_for_in_next_stub(TJitRuntime *jrt
     a64_cmp_rr(c, 0, A64_X3, A64_X4);
     a64_b_cond_lbl(c, A64_CC_HS, miss_lbl);
 
-    a64_ldr64(c, A64_X11, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+    if (jrt->owner_rt)
+        a64_mov_ri64(c, A64_X11, (uint64_t)(uintptr_t)jrt->owner_rt);
+    else
+        a64_ldr64(c, A64_X11, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
     a64_ldr64(c, A64_X11, A64_X11, (int64_t)offsetof(JSRuntime, fast_pools));
     a64_cbz_lbl(c, 1, A64_X11, miss_lbl);
 
