@@ -90,6 +90,12 @@ jobs:
           python3 -B vm/ci/verify_test262.py \
             --runner build/test262-linux-x86_64/run-test262 \
             --expect-backend LINUX_X86_64 \
+            --extra-env QJS_BASELINE_JIT=0 \
+            --name linux-x86_64-tier0 \
+            --output build/test262-linux-x86_64/report-tier0.json
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-linux-x86_64/run-test262 \
+            --expect-backend LINUX_X86_64 \
             --name linux-x86_64 \
             --output build/test262-linux-x86_64/report.json
           python3 -B vm/ci/verify_test262.py \
@@ -154,10 +160,16 @@ jobs:
             -DQJS_AARCH64_VM_INSTRUMENT=OFF
           cmake --build build/test262-linux-aarch64 --target run-test262 --parallel 4
 
-      - name: Run Test262 verification (JIT T=16 & T=1)
+      - name: Run Test262 verification (Tier-0, JIT T=16 & T=1)
         shell: bash
         run: |
           set -euo pipefail
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-linux-aarch64/run-test262 \
+            --expect-backend LINUX_AARCH64 \
+            --extra-env QJS_BASELINE_JIT=0 \
+            --name linux-aarch64-tier0 \
+            --output build/test262-linux-aarch64/report-tier0.json
           python3 -B vm/ci/verify_test262.py \
             --runner build/test262-linux-aarch64/run-test262 \
             --expect-backend LINUX_AARCH64 \
@@ -305,6 +317,13 @@ jobs:
           python -B vm/ci/verify_test262.py `
             --runner build/test262-msvc/run-test262.exe `
             --expect-backend WIN_X86_64 `
+            --extra-env QJS_BASELINE_JIT=0 `
+            --name windows-msvc-tier0 `
+            --output build/test262-msvc/report-tier0.json
+          if ($LASTEXITCODE -ne 0) { throw "Test262 verification failed for windows-msvc-tier0" }
+          python -B vm/ci/verify_test262.py `
+            --runner build/test262-msvc/run-test262.exe `
+            --expect-backend WIN_X86_64 `
             --name windows-msvc `
             --output build/test262-msvc/report.json
           if ($LASTEXITCODE -ne 0) { throw "Test262 verification failed for windows-msvc" }
@@ -386,6 +405,13 @@ jobs:
           python -B vm/ci/verify_test262.py `
             --runner build/test262-mingw/run-test262.exe `
             --expect-backend WIN_X86_64 `
+            --extra-env QJS_BASELINE_JIT=0 `
+            --name windows-mingw-tier0 `
+            --output build/test262-mingw/report-tier0.json
+          if ($LASTEXITCODE -ne 0) { throw "Test262 verification failed for windows-mingw-tier0" }
+          python -B vm/ci/verify_test262.py `
+            --runner build/test262-mingw/run-test262.exe `
+            --expect-backend WIN_X86_64 `
             --name windows-mingw `
             --output build/test262-mingw/report.json
           if ($LASTEXITCODE -ne 0) { throw "Test262 verification failed for windows-mingw" }
@@ -442,6 +468,12 @@ jobs:
             -DQJS_FRAME_BUILD_TESTS=OFF \
             -DQJS_PROPERTY_IC=ON
           cmake --build build/test262-macos-arm64 --target run-test262 --parallel 4
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-macos-arm64/run-test262 \
+            --expect-backend MACOS_ARM64 \
+            --extra-env QJS_BASELINE_JIT=0 \
+            --name macos-arm64-tier0 \
+            --output build/test262-macos-arm64/report-tier0.json
           python3 -B vm/ci/verify_test262.py \
             --runner build/test262-macos-arm64/run-test262 \
             --expect-backend MACOS_ARM64 \
@@ -502,8 +534,9 @@ jobs:
           python3 -B vm/ci/verify_test262.py \
             --runner build/test262-macos-x86_64/run-test262 \
             --expect-backend MACOS_X86_64 \
-            --name macos-x86_64 \
-            --output build/test262-macos-x86_64/report.json
+            --extra-env QJS_BASELINE_JIT=0 \
+            --name macos-x86_64-tier0 \
+            --output build/test262-macos-x86_64/report-tier0.json
           python3 -B vm/ci/verify_test262.py \
             --runner build/test262-macos-x86_64/run-test262 \
             --expect-backend MACOS_X86_64 \
@@ -715,7 +748,7 @@ jobs:
           echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
           echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
 
-      - name: Build WASM32_TURBO run-test262 & run Test262
+      - name: Build WASM32_TURBO run-test262 & run Test262 (Tier-0, WJIT L1 & L2)
         shell: bash
         run: |
           set -euo pipefail
@@ -724,21 +757,27 @@ jobs:
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Release \
             -DQJS_BUILD_CLI=ON \
-            -DQJS_FRAME_BUILD_TESTS=OFF
-          cmake --build build/test262-wasi --target run-test262 --parallel 4
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
+          cmake --build build/test262-wasi --target run-test262 wasi-run-test262 --parallel 4
           RUNNER="build/test262-wasi/vm/run-test262"
           if [ ! -f "$RUNNER" ] && [ -f "${RUNNER}.wasm" ]; then
             RUNNER="${RUNNER}.wasm"
           fi
+          WASI_RUNNER="build/test262-wasi/vm/wasi-run-test262"
+          if [ ! -f "$WASI_RUNNER" ] && [ -f "${WASI_RUNNER}.wasm" ]; then
+            WASI_RUNNER="${WASI_RUNNER}.wasm"
+          fi
           python3 -B vm/ci/verify_test262.py \
             --runner "$RUNNER" \
             --emulator="$WASMTIME" \
+            --emulator="--env=QJS_WASM_JIT=0" \
             --emulator="--dir=." \
             --emulator="--dir=/usr/share/zoneinfo" \
             --threads 1 \
             --expect-backend WASM32_TURBO \
-            --name wasm32-wasi \
-            --output build/test262-wasi/report.json
+            --name wasm32-wasi-tier0 \
+            --output build/test262-wasi/report-tier0.json
           python3 -B vm/ci/verify_test262.py \
             --runner "$RUNNER" \
             --emulator="$WASMTIME" \
@@ -750,6 +789,14 @@ jobs:
             --expect-backend WASM32_TURBO \
             --name wasm32-wasi-wjit-t1 \
             --output build/test262-wasi/report-wjit-t1.json
+          python3 -B vm/tests/wasm/run_wasi_test262_parallel.py \
+            --repo-root "$PWD" \
+            --runner-wasm "$WASI_RUNNER" \
+            --node "$(which node)" \
+            --layer 2 \
+            --suite test262 \
+            --fast \
+            --subdir test262/test/language
 
       - uses: actions/upload-artifact@v7
         if: always()

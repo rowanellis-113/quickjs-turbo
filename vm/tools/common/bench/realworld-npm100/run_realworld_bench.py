@@ -164,8 +164,19 @@ def engine_cmd(
     if kind == "native_qjs":
         return [spec["bin"], "-m", str(bundle)]
     if kind == "wasm_wasmtime":
+        env_flags = [
+            f"--env={k}={os.environ[k]}"
+            for k in (
+                "QJS_WASM_JIT",
+                "QJS_WASM_JIT_LAYER",
+                "QJS_WASM_JIT_HOT",
+                "QJS_WASM_JIT_ALL",
+            )
+            if k in os.environ
+        ]
         return [
             spec["runtime"],
+            *env_flags,
             f"--dir={dist_dir}::/dist",
             spec["wasm"],
             "-m",

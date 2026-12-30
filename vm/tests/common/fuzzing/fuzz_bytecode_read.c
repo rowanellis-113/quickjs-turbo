@@ -133,6 +133,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             clear_exception(ctx);
         }
 
+        /* Path A2: Owned JS_ReadObject with QJS_READ_OBJ_LAZY_METHODS. */
+        if (is_qbc_v2 || (data[0] & 3u) == 1u) {
+            JSValue lm_obj =
+                JS_ReadObject(ctx, data, size, JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_LAZY_METHODS);
+            if (!JS_IsException(lm_obj)) {
+                exercise_deserialized_object(ctx, lm_obj, is_qbc_v2, selector);
+                JS_FreeValue(ctx, lm_obj);
+            } else {
+                clear_exception(ctx);
+            }
+        }
+
         /* Path B: Zero-copy QJS_ReadLazyBytecode (always on QBC v2 magic, plus 25% of other
          * inputs to cover invalid-header rejection and release_fn ownership invariants). */
         if (is_qbc_v2 || (data[0] & 3u) == 0u) {
@@ -452,6 +464,65 @@ int main(int argc, char **argv)
             JS_FreeCString(ctx, cstr);
             JS_FreeValue(ctx, fname);
             JS_FreeValue(ctx, fn);
+        }
+        /* Trusted QBC v2 + QJS_READ_OBJ_LAZY_METHODS + QJS_DefineLazyGlobal -> JIT warmup & GC. */
+        {
+            const char *lazy_src = "class LazyCalc {\n"
+                                   "  constructor(base) { this.base = base; }\n"
+                                   "  step(n) {\n"
+                                   "    let s = this.base;\n"
+                                   "    for (let i = 0; i < n; i++) s = (s + i * 2) | 0;\n"
+                                   "    return s;\n"
+                                   "  }\n"
+                                   "}\n"
+                                   "globalThis.__lazyCalcRun = function(n) {\n"
+                                   "  const c = new LazyCalc(7);\n"
+                                   "  return c.step(n);\n"
+                                   "};\n";
+            JSValue compiled = JS_Eval(ctx, lazy_src, strlen(lazy_src), "lazy_methods.js",
+                                       JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+            STAB_CHECK(!JS_IsException(compiled));
+            size_t bc_len = 0;
+            uint8_t *bc = QJS_WriteLazyBytecode(ctx, &bc_len, compiled, 0);
+            STAB_CHECK(bc != NULL && bc_len > 0);
+            JS_FreeValue(ctx, compiled);
+            JSValue loaded =
+                JS_ReadObject(ctx, bc, bc_len, JS_READ_OBJ_BYTECODE | QJS_READ_OBJ_LAZY_METHODS);
+            js_free(ctx, bc);
+            STAB_CHECK(!JS_IsException(loaded));
+            JSValue ev = JS_EvalFunction(ctx, loaded);
+            STAB_CHECK(!JS_IsException(ev));
+            JS_FreeValue(ctx, ev);
+
+            const char *loader_src = "(function() { return function(x) { return x * 3 + 1; }; })";
+            JSValue loader_comp = JS_Eval(ctx, loader_src, strlen(loader_src), "lazy_global.js",
+                                          JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+            STAB_CHECK(!JS_IsException(loader_comp));
+            size_t lbc_len = 0;
+            uint8_t *lbc = QJS_WriteLazyBytecode(ctx, &lbc_len, loader_comp, 0);
+            STAB_CHECK(lbc != NULL && lbc_len > 0);
+            JS_FreeValue(ctx, loader_comp);
+            JSValue loader_loaded = JS_ReadObject(ctx, lbc, lbc_len, JS_READ_OBJ_BYTECODE);
+            js_free(ctx, lbc);
+            STAB_CHECK(!JS_IsException(loader_loaded));
+            JSValue loader_fn = JS_EvalFunction(ctx, loader_loaded);
+            STAB_CHECK(JS_IsFunction(ctx, loader_fn));
+            JSAtom g_atom = JS_NewAtom(ctx, "__qbcLazyGlobalFn");
+            STAB_CHECK(QJS_DefineLazyGlobal(ctx, g_atom, loader_fn,
+                                            JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) == 1);
+            JS_FreeAtom(ctx, g_atom);
+            JS_FreeValue(ctx, loader_fn);
+
+            const char *hot_call =
+                "let acc = 0;\n"
+                "for (let k = 0; k < 25; k++) acc += __lazyCalcRun(10) + __qbcLazyGlobalFn(k);\n"
+                "acc;\n";
+            JSValue hres = JS_Eval(ctx, hot_call, strlen(hot_call), "lazy_hot.js",
+                                   JS_EVAL_TYPE_GLOBAL);
+            STAB_CHECK(!JS_IsException(hres));
+            int32_t hv = 0;
+            STAB_CHECK(JS_ToInt32(ctx, &hv, hres) == 0 && hv == 3350);
+            JS_FreeValue(ctx, hres);
         }
         JS_FreeContext(ctx);
         JS_RunGC(rt);

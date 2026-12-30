@@ -102,11 +102,15 @@ jobs:
               --engine wasm-turbo="$PWD/build/wasi-turbo/vm/qjs" \
               --verify-only
             QJS_BASELINE_JIT=1 QJS_BASELINE_JIT_THRESHOLD=1 \
+              QJS_WASM_JIT=1 QJS_WASM_JIT_HOT=1 \
               python3 -B vm/tools/common/bench/run_bench.py \
                 --target realworld-npm100 \
                 --work-dir build/realworld-npm100 \
                 --node "$(which node)" \
+                --wasmtime "$WASMTIME" \
+                --runtimes wasmtime,node \
                 --engine turbo="$PWD/build/linux-native/qjs" \
+                --engine wasm-turbo="$PWD/build/wasi-turbo/vm/qjs" \
                 --verify-only
           else
             python3 -B vm/tools/common/bench/run_bench.py \

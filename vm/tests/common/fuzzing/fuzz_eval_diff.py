@@ -64,9 +64,11 @@ def generate_program(seed: int) -> str:
     use_json = rng.random() < 0.65
     use_regexp = rng.random() < 0.55
     use_private = rng.random() < 0.5
+    use_strict = rng.random() < 0.5
+    use_args_call = rng.random() < 0.65
+    use_proto_getter = rng.random() < 0.45
 
-    lines = [
-        "'use strict';",
+    lines = (["'use strict';"] if use_strict else []) + [
         "const out = [];",
         "function norm(v) {",
         "  if (Object.is(v, -0)) return '-0';",
@@ -123,6 +125,52 @@ def generate_program(seed: int) -> str:
         lines += [
             f"const re = /([a-z]+)(\\d+)/g; const src = 'a{seed % 97}b{(seed * 3) % 89}c7';",
             "out.push('re:' + [...src.matchAll(re)].map(m => m[1] + '=' + m[2]).join(';'));",
+        ]
+
+    if use_args_call:
+        arg_bias = rng.randint(1, 9)
+        lines += [
+            "function __argSloppy(a, b) {",
+            "  const before = arguments.length + ':' + norm(arguments[0]) + ':' + norm(arguments[1]);",
+            f"  if (arguments.length > 0) arguments[0] = (Number(arguments[0]) || 0) + {arg_bias};",
+            "  return before + '>' + norm(a) + ':' + norm(b);",
+            "}",
+            "function __argStrict(a, b) {",
+            "  'use strict';",
+            "  let s = arguments.length;",
+            "  for (let i = 0; i < arguments.length; i++) s += (Number(arguments[i]) || 0);",
+            "  return s + ':' + norm(a) + ':' + norm(b);",
+            "}",
+            "function __callLeaf(u, v) { return (this ? (this.base || 0) : 0) + u * 3 + (v | 0); }",
+            "function __callChain(ctxObj, n) {",
+            "  let acc = 0;",
+            "  for (let i = 0; i < n; i++) {",
+            "    acc = (acc + __callLeaf.call(ctxObj, i, i + 1) + __callLeaf.apply(ctxObj, [i, 2])) | 0;",
+            "  }",
+            "  return acc;",
+            "}",
+            "let __argLast = '';",
+            "for (let k = 0; k < 22; k++) {",
+            "  __argLast = __argSloppy(k) + '/' + __argSloppy(k, k + 2) + '/' + __argStrict(k, k - 1, 3);",
+            "}",
+            f"out.push('args:' + __argLast + '|cc:' + __callChain({{ base: {arg_bias} }}, 22));",
+        ]
+
+    if use_proto_getter:
+        lines += [
+            "function __protoUnderArg(a, b) {",
+            "  return norm(arguments[0]) + ':' + norm(arguments[1]) + ':' + norm(arguments[2]);",
+            "}",
+            "try {",
+            "  Object.defineProperty(Object.prototype, '__qjsFuzzP', { configurable: true, get() { return 13; } });",
+            "  Object.defineProperty(Object.prototype, '2', { configurable: true, get() { return 77; } });",
+            "  let __pg = '';",
+            "  for (let k = 0; k < 20; k++) __pg = __protoUnderArg(k, k + 1) + ':' + ({}).__qjsFuzzP;",
+            "  out.push('pg:' + __pg);",
+            "} finally {",
+            "  delete Object.prototype.__qjsFuzzP;",
+            "  delete Object.prototype[2];",
+            "}",
         ]
 
     lines.append(f"console.log('FUZZ_RES:seed={seed}|' + out.join('|'));")

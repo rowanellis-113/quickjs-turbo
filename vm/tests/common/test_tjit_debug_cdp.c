@@ -1094,6 +1094,159 @@ static int test_d7_fast_nop_audit_gates(void)
     return 0;
 }
 
+/* ---- D8: Pre-warmed elided/mapped arguments + fn.call StepInto under TJIT debugger ---- */
+typedef struct D8State {
+    int strict_ok;
+    int sloppy_ok;
+    int call_bp_hits;
+    int stepped_into_target;
+    int step_lines;
+    int scope_ok;
+} D8State;
+
+static QJSDebugResumeAction d8_on_pause(JSContext *ctx, const QJSDebugPauseInfo *info, void *opaque)
+{
+    D8State *st = (D8State *)opaque;
+    if (info->reason == QJS_DEBUG_PAUSE_BREAKPOINT) {
+        QJSDebugScopeInfo scopes[8];
+        uint32_t nscopes = 0;
+        if (QJS_DebugGetFrameScopes(ctx, 0, scopes, 8, &nscopes) == 0) {
+            if (nscopes > 0)
+                st->scope_ok = 1;
+            for (uint32_t i = 0; i < nscopes; i++)
+                JS_FreeValue(ctx, scopes[i].object);
+        }
+        if (info->location.line == 7) {
+            QJSDebugEvalResult eres;
+            if (QJS_DebugEvalInFrame(ctx, 0, "arguments[0] + ':' + arguments.length", 37, &eres) ==
+                    0 &&
+                eres.threw == 0) {
+                const char *s = JS_ToCString(ctx, eres.value);
+                if (s && strcmp(s, "10:3") == 0)
+                    st->strict_ok = 1;
+                if (s)
+                    JS_FreeCString(ctx, s);
+                JS_FreeValue(ctx, eres.value);
+            }
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+        if (info->location.line == 11) {
+            QJSDebugEvalResult eres;
+            if (QJS_DebugEvalInFrame(ctx, 0, "arguments[0] + ':' + a + ':' + arguments.length", 47,
+                                     &eres) == 0 &&
+                eres.threw == 0) {
+                const char *s = JS_ToCString(ctx, eres.value);
+                if (s && strcmp(s, "20:20:2") == 0)
+                    st->sloppy_ok = 1;
+                if (s)
+                    JS_FreeCString(ctx, s);
+                JS_FreeValue(ctx, eres.value);
+            }
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+        if (info->location.line == 14) {
+            st->call_bp_hits++;
+            return QJS_DEBUG_RESUME_STEP_INTO;
+        }
+    } else if (info->reason == QJS_DEBUG_PAUSE_STEP) {
+        st->step_lines = info->location.line;
+        if (info->location.line >= 1 && info->location.line <= 3) {
+            st->stepped_into_target = 1;
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+        if (info->location.line == 14 && st->call_bp_hits < 6) {
+            st->call_bp_hits++;
+            return QJS_DEBUG_RESUME_STEP_INTO;
+        }
+    }
+    return QJS_DEBUG_RESUME_CONTINUE;
+}
+
+static int test_d8_elide_args_and_fncall_step_into(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    JSContext *ctx = JS_NewContext(rt);
+    QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+    CHECK(reg != NULL, "d8 retain scripts");
+
+    const char *src = "function callTarget(x, y) {\n" /* line 1 */
+                      "  let t = this.base + x * 2;\n" /* line 2 */
+                      "  return t + y;\n" /* line 3 */
+                      "}\n" /* line 4 */
+                      "function strictArgFn(a, b) {\n" /* line 5 */
+                      "  'use strict';\n" /* line 6 */
+                      "  return arguments[0] + arguments.length + b;\n" /* line 7 */
+                      "}\n" /* line 8 */
+                      "function sloppyArgFn(a, b) {\n" /* line 9 */
+                      "  a = a + 0;\n" /* line 10 */
+                      "  return arguments[0] + arguments.length + b;\n" /* line 11 */
+                      "}\n" /* line 12 */
+                      "function callFwd(obj, x, y) {\n" /* line 13 */
+                      "  let r = callTarget.call(obj, x, y);\n" /* line 14 */
+                      "  return r;\n" /* line 15 */
+                      "}\n";
+    JSValue rv = JS_Eval(ctx, src, strlen(src), "d8_args_call.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(rv), "d8 compile");
+    JS_FreeValue(ctx, rv);
+
+    const char *run_expr =
+        "strictArgFn(10, 5, 1) + sloppyArgFn(20, 4) + callFwd({ base: 100 }, 3, 7)";
+    for (int k = 0; k < 40; k++) {
+        JSValue r = JS_Eval(ctx, run_expr, strlen(run_expr), "<d8_warm>", JS_EVAL_TYPE_GLOBAL);
+        int32_t v = 0;
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 157, "d8 warmup");
+        JS_FreeValue(ctx, r);
+    }
+
+    D8State st;
+    memset(&st, 0, sizeof(st));
+    QJSDebugCallbacks cbs;
+    memset(&cbs, 0, sizeof(cbs));
+    cbs.struct_size = sizeof(cbs);
+    cbs.on_pause = d8_on_pause;
+    CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "d8 attach");
+
+    static const int kBpLines[3] = {7, 11, 14};
+    for (int i = 0; i < 3; i++) {
+        QJSDebugBreakpointSpec spec;
+        memset(&spec, 0, sizeof(spec));
+        spec.url_regex = ".*d8_args_call\\.js$";
+        spec.line = kBpLines[i];
+        uint32_t bp_id = 0, lcnt = 0;
+        QJSDebugLocation loc;
+        CHECK(QJS_DebugSetBreakpoint(rt, &spec, &bp_id, &loc, 1, &lcnt) == 0 && lcnt >= 1,
+              "d8 set bp");
+    }
+
+    JSValue dr = JS_Eval(ctx, run_expr, strlen(run_expr), "<d8_dbg>", JS_EVAL_TYPE_GLOBAL);
+    int32_t dv = 0;
+    CHECK(!JS_IsException(dr) && JS_ToInt32(ctx, &dv, dr) == 0 && dv == 157, "d8 debug result 157");
+    JS_FreeValue(ctx, dr);
+    if (!(st.scope_ok == 1 && st.strict_ok == 1 && st.sloppy_ok == 1 && st.call_bp_hits >= 1 &&
+          st.stepped_into_target == 1)) {
+        fprintf(stderr, "D8 diag: scope=%d strict=%d sloppy=%d call_bp=%d step_target=%d step_line=%d\n",
+                st.scope_ok, st.strict_ok, st.sloppy_ok, st.call_bp_hits, st.stepped_into_target,
+                st.step_lines);
+    }
+    CHECK(st.scope_ok == 1 && st.strict_ok == 1 && st.sloppy_ok == 1 && st.call_bp_hits >= 1 &&
+              st.stepped_into_target == 1,
+          "d8 EvalInFrame(arguments) + fn.call StepInto target all verified");
+
+    QJS_DebugDetach(rt);
+
+    for (int k = 0; k < 30; k++) {
+        JSValue r = JS_Eval(ctx, run_expr, strlen(run_expr), "<d8_post>", JS_EVAL_TYPE_GLOBAL);
+        int32_t v = 0;
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 157, "d8 post-detach");
+        JS_FreeValue(ctx, r);
+    }
+
+    QJS_DebugReleaseScripts(reg);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    return 0;
+}
+
 int main(void)
 {
     setenv("QJS_BASELINE_JIT", "1", 1);
@@ -1110,6 +1263,8 @@ int main(void)
     if (test_d6_fast_mode_debugger_nop() != 0)
         return 1;
     if (test_d7_fast_nop_audit_gates() != 0)
+        return 1;
+    if (test_d8_elide_args_and_fncall_step_into() != 0)
         return 1;
 
     printf("TJIT_DEBUG_CDP_PASS\n");
