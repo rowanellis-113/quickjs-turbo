@@ -479,7 +479,8 @@ static int test_cross_realm_and_qbc_parity(bool has_host_l2)
             JS_FreeRuntime(rt);
             return 1;
         }
-        JSValue r0 = JS_Eval(ctx_a, kRealmSrc, strlen(kRealmSrc), "<wrealm_a>", JS_EVAL_TYPE_GLOBAL);
+        JSValue r0 =
+            JS_Eval(ctx_a, kRealmSrc, strlen(kRealmSrc), "<wrealm_a>", JS_EVAL_TYPE_GLOBAL);
         JS_FreeValue(ctx_a, r0);
         JSValue warm = JS_Eval(ctx_a, "runProbe(16)", 12, "<wwarm_a>", JS_EVAL_TYPE_GLOBAL);
         const char *ws = JS_ToCString(ctx_a, warm);

@@ -794,21 +794,21 @@ static int test_d6_elide_args_and_fncall_step_into(bool expect_l2)
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
     CHECK(reg != NULL, "D6 retain scripts");
 
-    const char *src = "function callTarget(x, y) {\n" /* line 1 */
-                      "  let t = this.base + x * 2;\n" /* line 2 */
-                      "  return t + y;\n" /* line 3 */
-                      "}\n" /* line 4 */
-                      "function strictArgFn(a, b) {\n" /* line 5 */
-                      "  'use strict';\n" /* line 6 */
+    const char *src = "function callTarget(x, y) {\n"                   /* line 1 */
+                      "  let t = this.base + x * 2;\n"                  /* line 2 */
+                      "  return t + y;\n"                               /* line 3 */
+                      "}\n"                                             /* line 4 */
+                      "function strictArgFn(a, b) {\n"                  /* line 5 */
+                      "  'use strict';\n"                               /* line 6 */
                       "  return arguments[0] + arguments.length + b;\n" /* line 7 */
-                      "}\n" /* line 8 */
-                      "function sloppyArgFn(a, b) {\n" /* line 9 */
-                      "  a = a + 0;\n" /* line 10 */
+                      "}\n"                                             /* line 8 */
+                      "function sloppyArgFn(a, b) {\n"                  /* line 9 */
+                      "  a = a + 0;\n"                                  /* line 10 */
                       "  return arguments[0] + arguments.length + b;\n" /* line 11 */
-                      "}\n" /* line 12 */
-                      "function callFwd(obj, x, y) {\n" /* line 13 */
-                      "  let r = callTarget.call(obj, x, y);\n" /* line 14 */
-                      "  return r;\n" /* line 15 */
+                      "}\n"                                             /* line 12 */
+                      "function callFwd(obj, x, y) {\n"                 /* line 13 */
+                      "  let r = callTarget.call(obj, x, y);\n"         /* line 14 */
+                      "  return r;\n"                                   /* line 15 */
                       "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d6_wjit_args_call.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "D6 compile");

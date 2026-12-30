@@ -517,8 +517,8 @@ int main(int argc, char **argv)
                 "let acc = 0;\n"
                 "for (let k = 0; k < 25; k++) acc += __lazyCalcRun(10) + __qbcLazyGlobalFn(k);\n"
                 "acc;\n";
-            JSValue hres = JS_Eval(ctx, hot_call, strlen(hot_call), "lazy_hot.js",
-                                   JS_EVAL_TYPE_GLOBAL);
+            JSValue hres =
+                JS_Eval(ctx, hot_call, strlen(hot_call), "lazy_hot.js", JS_EVAL_TYPE_GLOBAL);
             STAB_CHECK(!JS_IsException(hres));
             int32_t hv = 0;
             STAB_CHECK(JS_ToInt32(ctx, &hv, hres) == 0 && hv == 3350);

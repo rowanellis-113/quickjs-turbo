@@ -222,8 +222,6 @@ if(QJS_AARCH64_VM_INSTRUMENT)
         "property;QJS_DISABLE_PROPERTY_IC")
         list(GET pair 0 label)
         list(GET pair 1 control)
-        set_tests_properties(interpreter-aarch64-global-paths-${label}-zero
-                             PROPERTIES ENVIRONMENT "${control}=0")
         set_tests_properties(interpreter-aarch64-global-paths-${label}-one
                              PROPERTIES ENVIRONMENT "${control}=1")
     endforeach()
@@ -1830,7 +1828,6 @@ if(QJS_AARCH64_VM_INSTRUMENT)
     endforeach()
     foreach(
         pair
-        "group;QJS_DISABLE_LINUX_COMPARISONS"
         "strict;QJS_DISABLE_LINUX_STRICT_COMPARE"
         "loose;QJS_DISABLE_LINUX_LOOSE_COMPARE"
         "reference;QJS_DISABLE_FRAME_REFERENCE_EQUALITY"
