@@ -3470,7 +3470,7 @@ static __maybe_unused void tjit_populate_dcs_cfunc_tab(
     TJitRuntime *jrt, uint8_t *t_direct_c, uint8_t *t_reentrant_c, uint8_t *t_pop, uint8_t *t_push,
     uint8_t *t_imul, uint8_t *t_clz32, uint8_t *t_minmax, uint8_t *t_is_array, uint8_t *t_pow2,
     uint8_t *t_math_i32, uint8_t *t_math_abs, uint8_t *t_math_sqrt, uint8_t *t_charcodeat,
-    uint8_t *t_fromcharcode, uint8_t *t_num_pred, uint8_t *t_charat)
+    uint8_t *t_fromcharcode, uint8_t *t_num_pred, uint8_t *t_charat, uint8_t *t_fncall)
 {
     memset(jrt->dcs_cfunc_tab, 0, sizeof(jrt->dcs_cfunc_tab));
     jrt->dcs_cf_direct_c = t_direct_c;
@@ -3492,6 +3492,8 @@ static __maybe_unused void tjit_populate_dcs_cfunc_tab(
     REG_ASM(js_math_clz32, t_clz32, tjit_cf_math_num);
     REG_ASM(js_math_min_max, t_minmax, tjit_cf_math_num);
     REG_ASM(js_array_isArray, t_is_array, tjit_cf_predicates);
+    if (t_fncall)
+        REG_ASM(js_function_call, t_fncall, tjit_cf_generic_bridge);
 
     /* String Family (Borrow-Aware Direct Leaf Handlers) */
     REG_DIR(js_string_slice, tjit_cf_string_sub);

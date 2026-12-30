@@ -2802,17 +2802,8 @@ static __maybe_unused uint8_t *tjit_ensure_direct_ctor_stub(TJitRuntime *jrt)
     x_cmp32_mi(c, X_RSP, OFF_CST + offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
     x_jcc(c, X_CC_NE, exc_lbl);
 
-    /* Unlink sf ONLY if lazily materialized! */
-    {
-        int32_t ctor_su = tb_new_label(c);
-        x_mov_rm(c, X_RDI, X_RSP, OFF_CST + offsetof(TJitState, sf));
-        x_test64_rr(c, X_RDI, X_RDI);
-        x_jcc(c, X_CC_E, ctor_su);
-        x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
-        x_mov_rm(c, X_RDI, X_RDI, offsetof(JSStackFrame, prev_frame));
-        x_mov_mr(c, X_RAX, offsetof(JSRuntime, current_stack_frame), X_RDI);
-        tb_bind(c, ctor_su);
-    }
+    /* Unlink sf (and close lazy mapped-arguments var_refs if materialized) */
+    tjit_emit_unlink_lazy_sf(c, OFF_CST);
 
     /* If wrapper call, release rooted ifo (rc--) */
     {

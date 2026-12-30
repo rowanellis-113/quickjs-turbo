@@ -1044,6 +1044,14 @@ static void tc_emit_cold_slow_tail(TJitCompiler *ptc, TJitBuf *c, TJitRuntime *j
             x_jcc(c, X_CC_NE, ptc->exit_exception_lbl);
             x_jmp(c, s->resume_lbl);
             break;
+        case TJIT_SLOW_ELIDED_ARGS_LENGTH:
+            tc_emit_set_pc_sp(c, b, s->pc_off);
+            x_mov_ri32(c, X_RSI, (int32_t)s->arg1);
+            tc_emit_call_helper(c, (void *)tjit_slow_elided_args_length);
+            x_test32_rr(c, X_RAX, X_RAX);
+            x_jcc(c, X_CC_NE, ptc->exit_exception_lbl);
+            x_jmp(c, s->resume_lbl);
+            break;
         case TJIT_SLOW_FOR_OF_START:
             tc_emit_set_pc_sp(c, b, s->pc_off);
             tc_emit_call_helper(c, (void *)tjit_slow_for_of_start);

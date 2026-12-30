@@ -1136,6 +1136,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
     int32_t cf_h_math_sqrt = tb_new_label(c);
     int32_t cf_h_charcodeat = tb_new_label(c), cf_h_fromcharcode = tb_new_label(c);
     int32_t cf_h_charat = tb_new_label(c);
+    int32_t cf_h_fncall = tb_new_label(c);
     int32_t cf_h_direct_c = tb_new_label(c), cf_h_reentrant_c = tb_new_label(c);
 #ifndef _WIN32
     int32_t cf_h_generic_c = tb_new_label(c);
@@ -3397,6 +3398,141 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_ret(c);
             }
 #endif
+            /* Pure-ASM Zero-Frame Function.prototype.call(thisArg, ...args) Peeling Lane */
+            tb_bind(c, cf_h_fncall);
+            x_arch_entry(c);
+            {
+                int32_t fnc_fb = tb_new_label(c), fnc_this_ok = tb_new_label(c);
+                int32_t fnc_rc_ok = tb_new_label(c), fnc_under = tb_new_label(c);
+                int32_t fnc_ge_bor = tb_new_label(c), fnc_un_fast = tb_new_label(c);
+                int32_t fnc_un_bchk = tb_new_label(c), fnc_do_call = tb_new_label(c);
+                int32_t fnc_post = tb_new_label(c), fnc_exc = tb_new_label(c);
+
+#ifdef QJS_DEBUGGER
+                {
+                    int32_t fnc_dok = tb_new_label(c);
+                    x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
+                    x_cmp64_mi32(c, X_RAX, offsetof(JSRuntime, debugger), 0);
+                    x_jcc(c, X_CC_E, fnc_dok);
+                    x_mov_rm(c, X_RAX, X_RAX, offsetof(JSRuntime, debugger));
+                    x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, eval_top), 0);
+                    x_jcc(c, X_CC_NE, fnc_fb);
+                    x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, active_session), 0);
+                    x_jcc(c, X_CC_E, fnc_dok);
+                    x_cmp8_mi(c, X_RAX, offsetof(QJSDebugHostHead, debug_interp_enabled), 0);
+                    x_jcc(c, X_CC_NE, fnc_fb);
+                    tb_bind(c, fnc_dok);
+                }
+#endif
+                x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.cproto));
+                x_cmp32_ri(c, X_RAX, JS_CFUNC_generic);
+                x_jcc(c, X_CC_NE, fnc_fb);
+                x_test32_ri(c, X_RDX, 1);
+                x_jcc(c, X_CC_E, fnc_fb);
+                x_test32_rr(c, X_RSI, X_RSI);
+                x_jcc(c, X_CC_E, fnc_fb);
+                x_cmp32_mi(c, X_R9, -24, JS_TAG_OBJECT);
+                x_jcc(c, X_CC_NE, fnc_fb);
+                x_mov_rm(c, X_R8, X_R9, -32);
+                x_movzx16_rm(c, X_RAX, X_R8, offsetof(JSObject, class_id));
+                x_cmp32_ri(c, X_RAX, JS_CLASS_BYTECODE_FUNCTION);
+                x_jcc(c, X_CC_NE, fnc_fb);
+                x_mov_rm(c, X_R11, X_R8, offsetof(JSObject, u.func.function_bytecode));
+                x_test64_rr(c, X_R11, X_R11);
+                x_jcc(c, X_CC_E, fnc_fb);
+                x_cmp64_mr(c, X_R11, offsetof(JSFunctionBytecode, realm), X_R12);
+                x_jcc(c, X_CC_NE, fnc_fb);
+                x_mov_rm(c, X_RDI, X_R11, offsetof(JSFunctionBytecode, tjit_code));
+                x_test64_rr(c, X_RDI, X_RDI);
+                x_jcc(c, X_CC_E, fnc_fb);
+                x_cmp8_mi(c, X_RDI, offsetof(TJitCode, disabled), 0);
+                x_jcc(c, X_CC_NE, fnc_fb);
+                x_mov32_rm(c, X_RAX, X_RDI, offsetof(TJitCode, flags));
+                x_and32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL | TJIT_FLAG_NEEDS_FULL_STATE);
+                x_cmp32_ri(c, X_RAX, TJIT_FLAG_FAST_CALL);
+                x_jcc(c, X_CC_NE, fnc_fb);
+
+                x_cmp32_mi(c, X_R9, 8, JS_TAG_OBJECT);
+                x_jcc(c, X_CC_E, fnc_this_ok);
+                x_test32_mi(c, X_RDI, offsetof(TJitCode, flags), TJIT_FLAG_USES_THIS);
+                x_jcc(c, X_CC_E, fnc_this_ok);
+                x_test8_mi(c, X_R11, (int32_t)tjit_bf_layout()->fb_strict_off,
+                           tjit_bf_layout()->fb_strict_mask);
+                x_jcc(c, X_CC_E, fnc_fb);
+                tb_bind(c, fnc_this_ok);
+
+                x_test32_ri(c, X_RDX, 4);
+                x_jcc(c, X_CC_NE, fnc_rc_ok);
+                x_cmp32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                x_jcc(c, X_CC_LE, fnc_fb);
+                x_sub32_mi(c, X_R10, TJIT_RC_OFF, 1);
+                tb_bind(c, fnc_rc_ok);
+
+                x_mov_rr(c, X_R10, X_R8);
+                x_mov_rr(c, X_R8, X_RDI);
+                x_movdqu_rm(c, 0, X_R9, 0);
+                x_mov_mi32(c, X_R9, -32, 0);
+                x_mov_mi32(c, X_R9, -24, JS_TAG_UNDEFINED);
+                x_movdqu_mr(c, X_R9, -16, 0);
+                x_mov_mr(c, X_R9, 0, X_R10);
+                x_mov_mi32(c, X_R9, 8, JS_TAG_OBJECT);
+                x_add64_ri(c, X_R9, 16);
+                x_sub32_ri(c, X_RSI, 1);
+
+                x_mov32_rr(c, X_RAX, X_RDX);
+                x_and32_ri(c, X_RAX, 2);
+                x_mov32_rr(c, X_RDI, X_RAX);
+                x_shl32_ri(c, X_RDI, 2);
+                x_or32_rr(c, X_RAX, X_RDI);
+                x_and32_ri(c, X_RDX, 8);
+                x_shr32_ri(c, X_RDX, 1);
+                x_or32_rr(c, X_RDX, X_RAX);
+                x_or32_ri(c, X_RDX, 1);
+
+                x_push(c, X_R13);
+                x_movzx16_rm(c, X_RAX, X_R11, offsetof(JSFunctionBytecode, arg_count));
+                x_cmp32_rr(c, X_RSI, X_RAX);
+                x_jcc(c, X_CC_B, fnc_under);
+                x_cmp32_ri(c, X_RDX, 1);
+                x_jcc(c, X_CC_A, fnc_ge_bor);
+                x_mov_rm(c, X_RAX, X_R8, offsetof(TJitCode, direct_entry));
+                x_jmp(c, fnc_do_call);
+                tb_bind(c, fnc_ge_bor);
+                x_mov_rm(c, X_RAX, X_R8, offsetof(TJitCode, direct_borrow_entry));
+                x_jmp(c, fnc_do_call);
+
+                tb_bind(c, fnc_under);
+                x_cmp32_ri(c, X_RDX, 1);
+                x_jcc(c, X_CC_BE, fnc_un_fast);
+                x_test32_mi(c, X_R8, offsetof(TJitCode, flags), TJIT_FLAG_BORROW_DCS);
+                x_jcc(c, X_CC_E, fnc_un_bchk);
+                tb_bind(c, fnc_un_fast);
+                x_mov_rm(c, X_RAX, X_R8, offsetof(TJitCode, fast_call_entry));
+                x_jmp(c, fnc_do_call);
+
+                tb_bind(c, fnc_un_bchk);
+                x_call_lbl(c, dcs_bchk_lbl);
+                x_jmp(c, fnc_post);
+
+                tb_bind(c, fnc_do_call);
+                x_call_reg(c, X_RAX);
+
+                tb_bind(c, fnc_post);
+                x_test32_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_NE, fnc_exc);
+                x_add64_ri(c, X_RSP, 8);
+                x_movdqu_rm(c, 0, X_R13, -16);
+                x_movdqu_mr(c, X_R13, -32, 0);
+                x_sub64_ri(c, X_R13, 16);
+                x_ret(c);
+
+                tb_bind(c, fnc_exc);
+                x_pop(c, X_R13);
+                x_ret(c);
+
+                tb_bind(c, fnc_fb);
+                x_mov_ri64(c, X_R8, (uint64_t)(uintptr_t)tjit_cf_generic_bridge);
+            }
             tb_bind(c, cf_h_reentrant_c);
             x_arch_entry(c);
             tjit_emit_materialize_borrowed_asm(c, X_R9);
@@ -3705,7 +3841,7 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
             rx + buf.labels[cf_h_math_i32], rx + buf.labels[cf_h_math_abs],
             rx + buf.labels[cf_h_math_sqrt], rx + buf.labels[cf_h_charcodeat],
             rx + buf.labels[cf_h_fromcharcode], rx + buf.labels[cf_h_num_pred],
-            rx + buf.labels[cf_h_charat]);
+            rx + buf.labels[cf_h_charat], rx + buf.labels[cf_h_fncall]);
         for (TJitCode *it = jrt->code_list; it; it = it->next_code)
             tjit_sync_code_call_entries(jrt, it);
     }
@@ -4391,6 +4527,9 @@ static __maybe_unused uint8_t *tjit_ensure_folded_ret_tail_stub(TJitRuntime *jrt
         x_mov_rm(c, X_RSI, X_RDI, offsetof(JSStackFrame, var_refs));
         x_test64_rr(c, X_RSI, X_RSI);
         x_jcc(c, X_CC_E, sf_unl);
+        x_lea(c, X_RCX, X_RDI, -64);
+        x_cmp64_rr(c, X_RSI, X_RCX);
+        x_jcc(c, X_CC_NE, vr_call);
         tb_bind(c, vr_lp);
         x_cmp64_mi32(c, X_RSI, 0, 0);
         x_jcc(c, X_CC_NE, vr_call);
@@ -4641,6 +4780,9 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
         x_mov_rm(c, X_RSI, X_RDI, offsetof(JSStackFrame, var_refs));
         x_test64_rr(c, X_RSI, X_RSI);
         x_jcc(c, X_CC_E, sf_unl);
+        x_lea(c, X_RDX, X_RDI, -64);
+        x_cmp64_rr(c, X_RSI, X_RDX);
+        x_jcc(c, X_CC_NE, go_tail);
         tb_bind(c, vr_lp);
         x_cmp64_mi32(c, X_RSI, 0, 0);
         x_jcc(c, X_CC_NE, go_tail);

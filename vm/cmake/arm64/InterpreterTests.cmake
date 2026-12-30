@@ -3890,7 +3890,7 @@ get_property(
 foreach(_arm_t IN LISTS _qjs_arm_all_tests)
     if(_arm_t
        MATCHES
-       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-quota-|array-copy-host-off-|sort-|arguments-constructor-on$|arguments-virtual$|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-|register-vm-)"
+       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-(api|oom|quota)-|array-copy-host-off-|sort-|arguments-(access($|-)|ready($|-)|forward($|-)|constructor-(on|zero)$|virtual$)|varargs-apply-public-(on|zero)$|literal-reserve-on$|native-string-ownership-|register-vm-)"
     )
         set_property(
             TEST ${_arm_t}

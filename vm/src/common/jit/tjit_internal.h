@@ -67,7 +67,36 @@ enum {
 #define TJIT_FLAG_BORROW_PCS 524288u
 #define TJIT_FLAG_BORROW_DCS 1048576u
 #define TJIT_FLAG_LAZY_VREFS 2097152u
+#define TJIT_FLAG_ELIDED_ARGS 4194304u
 #define TJIT_HOTNESS_INLINE_PINNED 0x7ffffff0u
+
+static JSValue js_object_get___proto__(JSContext *ctx, JSValueConst this_val);
+
+static inline int tjit_object_proto_has_no_user_accessors(JSContext *ctx)
+{
+    if (unlikely(!ctx || !JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])))
+        return 0;
+    JSObject *op = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
+    if (unlikely(op->is_exotic || !op->shape || op->shape->proto != NULL))
+        return 0;
+    JSShape *sh = op->shape;
+    JSShapeProperty *prs = get_shape_prop(sh);
+    for (int i = 0; i < sh->prop_count; i++) {
+        if (prs[i].atom == JS_ATOM_NULL)
+            continue;
+        uint8_t tm = prs[i].flags & JS_PROP_TMASK;
+        if (tm == JS_PROP_NORMAL || tm == JS_PROP_AUTOINIT)
+            continue;
+        if (prs[i].atom == JS_ATOM___proto__ && tm == JS_PROP_GETSET) {
+            JSObject *g = op->prop[i].u.getset.getter;
+            if (!g || (g->class_id == JS_CLASS_C_FUNCTION && g->u.cfunc.cproto == JS_CFUNC_getter &&
+                       g->u.cfunc.c_function.getter == js_object_get___proto__))
+                continue;
+        }
+        return 0;
+    }
+    return 1;
+}
 
 _Static_assert(JS_TAG_BIG_INT == -9 && JS_TAG_SHORT_BIG_INT == 7, "TJIT BigInt tags");
 
@@ -1599,6 +1628,12 @@ static inline __maybe_unused void tjit_emit_call_free_vals(TJitBuf *c, TJitRunti
 #endif
 static inline void tjit_dec_or_free_val(JSContext *ctx, JSValue v);
 static int tjit_try_fast_free_completed_gen_ex(JSRuntime *rt, JSObject *p, int already_unlinked);
+typedef struct TJitHeapVrefsNode {
+    struct TJitHeapVrefsNode *next;
+    JSStackFrame *sf;
+    JSVarRef *vrefs[];
+} TJitHeapVrefsNode;
+
 static void tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf);
 static void tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj);
 static void tjit_asm_close_vrefs(JSContext *ctx, JSStackFrame *sf);

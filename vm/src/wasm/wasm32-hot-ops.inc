@@ -2212,6 +2212,26 @@ qjs_enter_frame:;
                         goto do_arena_accessor;
                     }
                 } else if (likely(cid == JS_CLASS_C_FUNCTION && ctx->interrupt_counter > 1)) {
+                    if (p->u.cfunc.cproto == JS_CFUNC_generic &&
+                        p->u.cfunc.c_function.generic == js_function_call &&
+                        JS_VALUE_GET_TAG(call_this) == JS_TAG_OBJECT &&
+                        qjs_wasm_debug_inactive(rt)) {
+                        JSObject *tp = JS_VALUE_GET_OBJ(call_this);
+                        if (likely(tp->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
+                            JSFunctionBytecode *tcb = tp->u.func.function_bytecode;
+                            if (likely(tcb->func_kind == JS_FUNC_NORMAL &&
+                                       tcb->byte_code_buf != NULL)) {
+                                call_fn = call_this;
+                                if (call_argc > 0) {
+                                    call_this = cargv[0];
+                                    call_argc--;
+                                } else {
+                                    call_this = JS_UNDEFINED;
+                                }
+                                goto do_arena_accessor;
+                            }
+                        }
+                    }
                     ctx->interrupt_counter--;
 #ifdef QJS_WASM_PROFILE_COLD
                     QJS_WASM_PROF_INC(qjs_wasm_prof_c_calls);
