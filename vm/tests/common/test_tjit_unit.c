@@ -10924,6 +10924,34 @@ static int test_u92_elide_mapped_args_and_fncall_peeling(void)
         "} catch (e) { sThrRes = e.message; }\n"
         "delete Object.prototype['4'];\n"
         "out.push([sLenRes, sOobRes, sDelRes, sThrRes].join('|'));\n"
+        /* 11) direct_ctor_stub escaped mapped arguments (under-arity & full-arity) + stomp + GC */
+        "var escCtorUnder = null, escCtorFull = null;\n"
+        "function SloppyCtor92(a, h, pad) { runHook92(h); var z = arguments[5]; return { x: z, a: a, p: pad }; }\n"
+        "function OtherCtor92(a, h, pad) { runHook92(h); return { a: a, p: pad }; }\n"
+        "function drvUnder92(v, h) { var r; for (var k = 0; k < 4; k++) r = new SloppyCtor92(v, k === 3 ? h : null); return r; }\n"
+        "function drvFull92(v, h) { var r; for (var k = 0; k < 4; k++) r = new SloppyCtor92(v, k === 3 ? h : null, 'p' + k); return r; }\n"
+        "function drvOther92(v) { var r; for (var k = 0; k < 4; k++) r = new OtherCtor92(v, null, 'o' + k); return r; }\n"
+        "for (var i = 0; i < 100; i++) {\n"
+        "  SloppyCtor92('w' + i, null); OtherCtor92('u' + i, null);\n"
+        "  drvUnder92('w' + i, null); drvFull92('f' + i, null); drvOther92('o' + i);\n"
+        "}\n"
+        "drvUnder92('ALIVE_' + 123, function() {\n"
+        "  Object.defineProperty(Object.prototype, '5', {\n"
+        "    configurable: true,\n"
+        "    get: function() { escCtorUnder = this; return 42; }\n"
+        "  });\n"
+        "});\n"
+        "delete Object.prototype['5'];\n"
+        "drvFull92('FULL_' + 456, function() {\n"
+        "  Object.defineProperty(Object.prototype, '5', {\n"
+        "    configurable: true,\n"
+        "    get: function() { escCtorFull = this; return 43; }\n"
+        "  });\n"
+        "});\n"
+        "delete Object.prototype['5'];\n"
+        "for (var j = 0; j < 8; j++) drvOther92('STOMPED_' + j);\n"
+        "globalThis.__u92_esc = [escCtorUnder, escCtorFull];\n"
+        "out.push('ctor=' + escCtorUnder[0] + ':' + escCtorFull[0] + ':' + escCtorFull[2]);\n"
         "out.join(' || ');\n";
 
     char ref_buf[2048];
@@ -10953,6 +10981,7 @@ static int test_u92_elide_mapped_args_and_fncall_peeling(void)
             return 1;
         }
         JSValue rv = JS_Eval(ctx, src, strlen(src), "<u92>", JS_EVAL_TYPE_GLOBAL);
+        JS_RunGC(rt);
         int bad = 0;
         if (JS_IsException(rv)) {
             JSValue exc = JS_GetException(ctx);
