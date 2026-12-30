@@ -339,6 +339,22 @@ static void qjs_wjit_free_func(JSRuntime *rt, JSFunctionBytecode *b)
         jrt->free_slots[jrt->free_count++] = slot;
 }
 
+static void qjs_wjit_reset_func(JSRuntime *rt, JSFunctionBytecode *b)
+{
+    if (qjs_wjit_call_depth > 0u && b->wjit_state >= QJS_WJIT_L1) {
+        QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
+        uint16_t slot = b->wjit_slot;
+        b->wjit_state = QJS_WJIT_COLD;
+        b->wjit_slot = 0;
+        if (jrt && slot < jrt->funcs_used && jrt->funcs[slot]) {
+            jrt->funcs[slot]->b = NULL;
+            jrt->has_deferred_retire = 1u;
+        }
+        return;
+    }
+    qjs_wjit_free_func(rt, b);
+}
+
 static void qjs_wjit_retire_func(JSRuntime *rt, JSFunctionBytecode *b)
 {
     if (qjs_wjit_call_depth > 0u && b->wjit_state >= QJS_WJIT_L1) {
@@ -407,20 +423,20 @@ void qjs_wjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
     QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(ctx->rt);
     if (!jrt || !jrt->has_elided_args_code)
         return;
-    if (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]) &&
-        JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]) != p &&
-        qjs_wjit_object_proto_has_no_user_accessors(ctx))
+    if (p->class_id != JS_CLASS_OBJECT)
         return;
     bool any_left = false;
     for (uint32_t i = 0; i < jrt->funcs_used; i++) {
         QJSWjitFunc *fn = jrt->funcs[i];
         if (!fn || fn->elide_args_loc < 0 || !fn->b)
             continue;
-        if (fn->b->realm != ctx) {
+        JSContext *fctx = fn->b->realm;
+        if (fctx && JS_IsObject(fctx->class_proto[JS_CLASS_OBJECT]) &&
+            JS_VALUE_GET_OBJ(fctx->class_proto[JS_CLASS_OBJECT]) != p) {
             any_left = true;
             continue;
         }
-        qjs_wjit_retire_func(ctx->rt, fn->b);
+        qjs_wjit_reset_func(ctx->rt, fn->b);
     }
     if (!any_left)
         jrt->has_elided_args_code = 0u;
@@ -1728,7 +1744,8 @@ static void qjs_wjit_check_elide_args(QJSWjitBuildCtx *cc)
         uint8_t op = bc[pos];
         uint8_t sz = qjs_wjit_bc_size[op];
         if (op == OP_fclosure || op == OP_fclosure8 || op == OP_eval || op == OP_apply_eval ||
-            op == OP_rest || op == OP_catch || op == OP_gosub)
+            op == OP_rest || op == OP_catch || op == OP_gosub || op == OP_define_class ||
+            op == OP_define_class_computed)
             return;
         if (op == OP_special_object) {
             uint8_t sk = bc[pos + 1u];

@@ -1016,14 +1016,8 @@ void qjs_tjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
         jc->disabled = 1;
         tjit_sync_code_call_entries(jrt, jc);
         JSFunctionBytecode *cb = (JSFunctionBytecode *)jc->owner_bc;
-        if (cb) {
-            if (!tjit_bc_on_active_stack(rt, cb)) {
-                tjit_detach_and_retire_or_free_code(rt, cb, jc, 0);
-            } else {
-                tjit_unbind_code_frame_kind(cb, jc);
-                jrt->bc_free_epoch++;
-            }
-        }
+        if (cb)
+            tjit_detach_and_retire_or_free_code(rt, cb, jc, 0);
     }
     jrt->has_elided_args_code = 0;
 }
