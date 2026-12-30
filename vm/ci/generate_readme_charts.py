@@ -10,6 +10,7 @@ import argparse
 from html import escape
 import json
 from pathlib import Path
+import re
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -825,13 +826,34 @@ def build_how_it_works_svg(theme: str) -> str:
     return "\n".join(lines)
 
 
+_VERSION_RE = re.compile(
+    r"^v?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)-turbo\.(?P<seq>\d+)"
+    r"(?:-(?P<pre>(?:alpha|beta|rc)\.\d+))?$"
+)
+
+
+def _is_candidate_cohort(cohort: str | None, latest: str | None) -> bool:
+    """Return True only when the measured cohort is a prerelease or newer than latestVersion."""
+    if not cohort or not latest or cohort == latest:
+        return False
+    m_c = _VERSION_RE.match(cohort)
+    m_l = _VERSION_RE.match(latest)
+    if not m_c or not m_l:
+        return False
+    if m_c.group("pre"):
+        return True
+    c_key = tuple(int(m_c.group(k)) for k in ("major", "minor", "patch", "seq"))
+    l_key = tuple(int(m_l.group(k)) for k in ("major", "minor", "patch", "seq"))
+    return c_key > l_key
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="Fail if SVGs are out of date")
     args = ap.parse_args()
 
     bench = json.loads(BENCH_JSON.read_text(encoding="utf-8"))
-    candidate = bench.get("benchmarkCohort") != bench["latestVersion"]
+    candidate = _is_candidate_cohort(bench.get("benchmarkCohort"), bench.get("latestVersion"))
     wasm_path = REPO_ROOT / bench["platforms"]["wasm32-wasi"]["receipt"]
     wasm = json.loads(wasm_path.read_text(encoding="utf-8"))
     realworld = json.loads(REALWORLD_JSON.read_text(encoding="utf-8"))

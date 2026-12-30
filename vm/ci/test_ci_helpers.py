@@ -1171,6 +1171,14 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
 
     def test_readme_svg_charts_are_fresh(self) -> None:
         script = Path(__file__).resolve().parent / "generate_readme_charts.py"
+        spec = importlib.util.spec_from_file_location("qjs_generate_readme_charts", script)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertFalse(mod._is_candidate_cohort("v0.18.0-turbo.4", "v0.18.0-turbo.5"))
+        self.assertFalse(mod._is_candidate_cohort("v0.18.0-turbo.5", "v0.18.0-turbo.5"))
+        self.assertTrue(mod._is_candidate_cohort("v0.18.0-turbo.5", "v0.18.0-turbo.4"))
+        self.assertTrue(mod._is_candidate_cohort("v0.18.0-turbo.5-rc.1", "v0.18.0-turbo.5"))
         proc = subprocess.run(
             [sys.executable, "-B", str(script), "--check"],
             capture_output=True,
@@ -1178,6 +1186,11 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        native_svg = (
+            Path(__file__).resolve().parents[2]
+            / "vm/docs/architecture/common/assets/bench-native-dark.svg"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("v0.18.0-turbo.4 candidate", native_svg)
 
     def test_test262_ic_off_workflow_and_env_forwarding(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]

@@ -1,6 +1,6 @@
 # Linux x86-64 (`LINUX_X86_64`) Port Scope & Completion Gates
 
-QuickJS-Turbo `v0.18.0-turbo.4` uses QuickJS-NG `0.18.0` at `d7215b0ad3fc2c562e8317fd9bca058fd4863804`.
+QuickJS-Turbo `v0.18.0-turbo.5` uses QuickJS-NG `0.18.0` at `d7215b0ad3fc2c562e8317fd9bca058fd4863804`.
 
 ## Build Wrapper
 
