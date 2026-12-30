@@ -1090,12 +1090,11 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
 
     /* G4-4: Pre-scan call sites after elide_args so mapped-args scalar replacement unlocks borrow/inline. */
     cu->sw_visited = (uint8_t *)calloc(bc_len ? bc_len : 1u, 1);
-    tc_prescan_inline_sites(ctx, cu->rt, jrt, b, bc, bc_len, cu->tier, cu->prev_jc,
-                            cu->live_var_refs, cu->is_coro, cu->has_loop_backedge,
-                            cu->loop_body_pcs, cu->sw_visited, &cu->tc, cu->inl_plans, &cu->sp_h,
-                            &cu->sp_valid, &cu->inl_plan_cnt, &cu->max_inl_slots,
-                            &cu->total_inl_bc, &cu->call_ic_base, &cu->call_ic_cnt,
-                            &cu->ctor_ic_base, &cu->ctor_ic_cnt);
+    tc_prescan_inline_sites(
+        ctx, cu->rt, jrt, b, bc, bc_len, cu->tier, cu->prev_jc, cu->live_var_refs, cu->is_coro,
+        cu->has_loop_backedge, cu->loop_body_pcs, cu->sw_visited, &cu->tc, cu->inl_plans, &cu->sp_h,
+        &cu->sp_valid, &cu->inl_plan_cnt, &cu->max_inl_slots, &cu->total_inl_bc, &cu->call_ic_base,
+        &cu->call_ic_cnt, &cu->ctor_ic_base, &cu->ctor_ic_cnt);
 
     /* G8-4: Pre-allocate target labels for fused `OP_iterator_next + OP_await + OP_iterator_get_value_done`! */
     if (cu->is_coro) {

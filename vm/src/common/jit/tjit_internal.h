@@ -85,7 +85,7 @@ static inline int tjit_object_proto_has_no_user_accessors(JSContext *ctx)
         if (prs[i].atom == JS_ATOM_NULL)
             continue;
         uint8_t tm = prs[i].flags & JS_PROP_TMASK;
-        if (tm == JS_PROP_NORMAL)
+        if (tm == JS_PROP_NORMAL || tm == JS_PROP_AUTOINIT)
             continue;
         if (prs[i].atom == JS_ATOM___proto__ && tm == JS_PROP_GETSET) {
             JSObject *g = op->prop[i].u.getset.getter;

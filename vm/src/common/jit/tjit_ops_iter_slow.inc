@@ -1798,9 +1798,20 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int packed_al
             JSProperty *pr = NULL;
             JSShapeProperty *prs = find_own_property(&pr, op, atom);
             if (prs) {
-                if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
+                uint8_t tm = prs->flags & JS_PROP_TMASK;
+                if (tm == JS_PROP_GETSET) {
                     res = pr->u.getset.getter ? JS_DupValue(ctx, ctx->class_proto[JS_CLASS_OBJECT])
                                               : JS_UNDEFINED;
+                } else if (tm == JS_PROP_AUTOINIT) {
+                    res = JS_GetProperty(ctx, ctx->class_proto[JS_CLASS_OBJECT], atom);
+                    JS_FreeAtom(ctx, atom);
+                    JS_FreeValue(ctx, idx_val);
+                    if (unlikely(JS_IsException(res))) {
+                        sp[-1] = JS_UNDEFINED;
+                        return 1;
+                    }
+                    sp[-1] = res;
+                    return 0;
                 } else {
                     res = JS_DupValue(ctx, pr->u.value);
                 }
@@ -1812,8 +1823,8 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int packed_al
         }
         JS_FreeValue(ctx, idx_val);
         if (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]))
-            qjs_tjit_invalidate_elided_args(
-                ctx, JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]));
+            qjs_tjit_invalidate_elided_args(ctx,
+                                            JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]));
         JSValue aobj = is_mapped ? js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf, 0)
                                  : js_build_arguments(ctx, st->argc, st->argv);
         if (unlikely(JS_IsException(aobj))) {

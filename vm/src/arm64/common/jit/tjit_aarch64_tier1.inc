@@ -65,14 +65,11 @@ static inline int a64_is_boundary(const uint8_t *boundaries, uint32_t pos)
     return (boundaries[pos >> 3] & (1u << (pos & 7u))) != 0;
 }
 
-static void a64_detect_elide_rest_and_args(JSContext *ctx, const JSFunctionBytecode *b,
-                                           const uint8_t *bc, uint32_t bc_len,
-                                           const uint8_t *boundaries, int is_coro,
-                                           int force_no_spec, int has_loop_backedge,
-                                           int has_fclosure, int has_catch, int has_op_rest,
-                                           uint32_t args_special_cnt, int raw_arg_mut,
-                                           int *p_has_mapped_args, int *p_has_arg_mut,
-                                           A64ElidePlan *out)
+static void a64_detect_elide_rest_and_args(
+    JSContext *ctx, const JSFunctionBytecode *b, const uint8_t *bc, uint32_t bc_len,
+    const uint8_t *boundaries, int is_coro, int force_no_spec, int has_loop_backedge,
+    int has_fclosure, int has_catch, int has_op_rest, uint32_t args_special_cnt, int raw_arg_mut,
+    int *p_has_mapped_args, int *p_has_arg_mut, A64ElidePlan *out)
 {
     memset(out, 0, sizeof(*out));
     out->elide_rest_loc = -1;
@@ -1911,12 +1908,11 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = a64_add_cold(
-                    cu, A64_COLD_HELPER0_U32, p2, cont,
-                    (void *)(uintptr_t)tjit_slow_elided_args_get,
-                    (uint32_t)cu->elide.elide_args_loc |
-                        ((uint32_t)cu->elide.elide_args_is_mapped << 16),
-                    0, NULL);
+                int32_t slow = a64_add_cold(cu, A64_COLD_HELPER0_U32, p2, cont,
+                                            (void *)(uintptr_t)tjit_slow_elided_args_get,
+                                            (uint32_t)cu->elide.elide_args_loc |
+                                                ((uint32_t)cu->elide.elide_args_is_mapped << 16),
+                                            0, NULL);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;

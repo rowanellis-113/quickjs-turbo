@@ -5467,12 +5467,11 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = a64_t2_add_cold(
-                    cu, A64_T2_COLD_HELPER0_U32, p2, p2 + 1u, cont,
-                    (void *)(uintptr_t)tjit_slow_elided_args_get,
-                    (uint32_t)cu->elide.elide_args_loc |
-                        ((uint32_t)cu->elide.elide_args_is_mapped << 16),
-                    0, NULL);
+                int32_t slow = a64_t2_add_cold(cu, A64_T2_COLD_HELPER0_U32, p2, p2 + 1u, cont,
+                                               (void *)(uintptr_t)tjit_slow_elided_args_get,
+                                               (uint32_t)cu->elide.elide_args_loc |
+                                                   ((uint32_t)cu->elide.elide_args_is_mapped << 16),
+                                               0, NULL);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;

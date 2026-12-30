@@ -2,7 +2,7 @@
   "schema": 1,
   "target": "Linux AArch64 LE LP64/glibc/GCC",
   "source_owners": {
-    "src/common/property/property-ic.h": "89731f7e7d7c3bab66e8cd22afff7d8f563c78a0be8990f7a1e166a7bbb40864",
+    "src/common/property/property-ic.h": "0a75da380e4838549371b078201004b11581c2c4686c281456b33a7ce2cf58cd",
     "src/common/property/property-ic.inc": "c25336ef8182cf204d3dc894a9184f68b102e9aa20d55aae4022b455f2b45bfe",
     "src/common/property/property-ic-lifetime.inc": "262710363c6c314e89c7b40faf38587b01f7e9f6dd7167634a61374b2ad6dafd",
     "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",

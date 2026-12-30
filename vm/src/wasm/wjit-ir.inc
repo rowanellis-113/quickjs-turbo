@@ -125,6 +125,8 @@ typedef enum QJSWjitOp {
     WJIT_OP_ARRAY_FROM,    /* dst = [regs[s1 .. s1+imm-1]] */
     WJIT_OP_FCLOSURE,      /* dst = js_closure(cpool[imm]) */
     WJIT_OP_SPECIAL_OBJ,   /* dst = special_object(kind=imm) */
+    WJIT_OP_ARGS_LENGTH,   /* dst = elided arguments.length (s1=aloc_reg, imm=packed_aloc) */
+    WJIT_OP_ARGS_GET,      /* dst = elided arguments[s1] (s2=aloc_reg, imm=packed_aloc) */
     WJIT_OP_TO_OBJECT,     /* dst = ToObject(s1) */
     WJIT_OP_CHECK_OBJ,     /* check_object(s1) */
     WJIT_OP_TO_PROPKEY,    /* dst = ToPropertyKey(s1) */
@@ -193,7 +195,10 @@ typedef struct QJSWjitFunc {
     uint8_t structured_ok;
     uint8_t has_var_refs;
     uint8_t backedges;
-    uint8_t l2_state; /* 0=eligible, 1=deferred_large_loop, 2=declined_oversize */
+    uint8_t l2_state;          /* 0=eligible, 1=deferred_large_loop, 2=declined_oversize */
+    int16_t elide_args_loc;    /* >= 0 if local var `elide_args_loc` is scalar-replaced arguments */
+    uint16_t elide_args_end;   /* bc offset right after skipped OP_special_object+OP_put_loc */
+    uint8_t elide_args_mapped; /* 1 = mapped arguments, 0 = unmapped/strict arguments */
     uint16_t deopt_count;
     uint32_t l1_work;
     uint32_t l2_promote_work;
@@ -211,10 +216,13 @@ typedef struct QJSWasmJitRuntime {
     uint32_t free_count;
     uint8_t *emit_buf;
     uint32_t emit_cap;
+    uint8_t has_elided_args_code;
+    uint8_t has_deferred_retire;
 } QJSWasmJitRuntime;
 
 static QJS_WASM_TLS QJSWasmJitRuntime *qjs_wjit_rt_head = NULL;
 static QJS_WASM_TLS QJSWasmJitRuntime *qjs_wjit_rt_mru = NULL;
+static QJS_WASM_TLS uint32_t qjs_wjit_call_depth = 0;
 static QJS_WASM_TLS int32_t qjs_wjit_host_compile_cb = 0;
 static QJS_WASM_TLS int8_t qjs_wjit_env_mode = -1; /* -1=uninit, 0=off, 1=auto, 2=force_l1 */
 static QJS_WASM_TLS uint8_t qjs_wjit_env_need_refresh = 0;
@@ -333,8 +341,111 @@ static void qjs_wjit_free_func(JSRuntime *rt, JSFunctionBytecode *b)
 
 static void qjs_wjit_retire_func(JSRuntime *rt, JSFunctionBytecode *b)
 {
+    if (qjs_wjit_call_depth > 0u && b->wjit_state >= QJS_WJIT_L1) {
+        QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
+        uint16_t slot = b->wjit_slot;
+        b->wjit_state = QJS_WJIT_DECLINED;
+        b->wjit_slot = 0;
+        if (jrt && slot < jrt->funcs_used && jrt->funcs[slot]) {
+            jrt->funcs[slot]->b = NULL;
+            jrt->has_deferred_retire = 1u;
+        }
+        return;
+    }
     qjs_wjit_free_func(rt, b);
     b->wjit_state = QJS_WJIT_DECLINED;
+}
+
+static void qjs_wjit_sweep_deferred_retires(QJSWasmJitRuntime *jrt)
+{
+    if (!jrt || !jrt->has_deferred_retire || qjs_wjit_call_depth > 0u)
+        return;
+    jrt->has_deferred_retire = 0u;
+    for (uint32_t i = 0; i < jrt->funcs_used; i++) {
+        QJSWjitFunc *fn = jrt->funcs[i];
+        if (fn && fn->b == NULL) {
+            jrt->funcs[i] = NULL;
+            if (fn->l2_table_idx > 0)
+                qjs_wjit_release_l2_slot(fn->l2_table_idx);
+            free(fn);
+            if (jrt->free_slots && jrt->free_count < jrt->funcs_cap)
+                jrt->free_slots[jrt->free_count++] = (uint16_t)i;
+        }
+    }
+}
+
+static inline bool qjs_wjit_object_proto_has_no_user_accessors(JSContext *ctx)
+{
+    if (unlikely(!ctx || !JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])))
+        return false;
+    JSObject *op = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
+    if (unlikely(op->is_exotic || !op->shape || op->shape->proto != NULL))
+        return false;
+    JSShape *sh = op->shape;
+    JSShapeProperty *prs = get_shape_prop(sh);
+    for (int i = 0; i < sh->prop_count; i++) {
+        if (prs[i].atom == JS_ATOM_NULL)
+            continue;
+        uint8_t tm = prs[i].flags & JS_PROP_TMASK;
+        if (tm == JS_PROP_NORMAL || tm == JS_PROP_AUTOINIT)
+            continue;
+        if (prs[i].atom == JS_ATOM___proto__ && tm == JS_PROP_GETSET) {
+            JSObject *g = op->prop[i].u.getset.getter;
+            if (!g || (g->class_id == JS_CLASS_C_FUNCTION && g->u.cfunc.cproto == JS_CFUNC_getter &&
+                       g->u.cfunc.c_function.getter == js_object_get___proto__))
+                continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+void qjs_wjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
+{
+    if (!ctx || !p)
+        return;
+    QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(ctx->rt);
+    if (!jrt || !jrt->has_elided_args_code)
+        return;
+    if (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]) &&
+        JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]) != p &&
+        qjs_wjit_object_proto_has_no_user_accessors(ctx))
+        return;
+    bool any_left = false;
+    for (uint32_t i = 0; i < jrt->funcs_used; i++) {
+        QJSWjitFunc *fn = jrt->funcs[i];
+        if (!fn || fn->elide_args_loc < 0 || !fn->b)
+            continue;
+        if (fn->b->realm != ctx) {
+            any_left = true;
+            continue;
+        }
+        qjs_wjit_retire_func(ctx->rt, fn->b);
+    }
+    if (!any_left)
+        jrt->has_elided_args_code = 0u;
+}
+
+static bool qjs_wjit_materialize_elided_args(QJSWasmFrame *wf, const QJSWjitFunc *fn,
+                                             uint32_t pc_off)
+{
+    if (!fn || fn->elide_args_loc < 0 || pc_off < fn->elide_args_end)
+        return true;
+    int32_t aloc = fn->elide_args_loc;
+    JSFunctionBytecode *b = wf->b;
+    if (aloc >= b->var_count || !wf->var_buf)
+        return true;
+    if (JS_VALUE_GET_TAG(wf->var_buf[aloc]) == JS_TAG_OBJECT)
+        return true;
+    JSValue aobj = fn->elide_args_mapped
+                       ? js_build_mapped_arguments(wf->ctx, wf->argc, wf->argv, wf->sf,
+                                                   min_int(wf->argc, b->arg_count))
+                       : js_build_arguments(wf->ctx, wf->argc, wf->argv);
+    if (unlikely(JS_IsException(aobj)))
+        return false;
+    qjs_wasm_free_fast(wf->ctx, wf->var_buf[aloc]);
+    wf->var_buf[aloc] = aobj;
+    return true;
 }
 
 void qjs_wjit_purge_idle_runtime(JSRuntime *rt);
@@ -473,6 +584,18 @@ static __attribute__((noinline)) int32_t qjs_wjit_h_poll(QJSWasmFrame *wf, uint3
 #ifdef QJS_DEBUGGER
     QJSDebugFrame tmp_df;
     bool pushed_df = false;
+    if (unlikely(qjs_debug_session_active(wf->rt))) {
+        QJSWasmJitRuntime *djrt = qjs_wjit_find_rt(wf->rt);
+        if (djrt && b->wjit_state >= QJS_WJIT_L1 && b->wjit_slot < djrt->funcs_used) {
+            const QJSWjitFunc *dfn = djrt->funcs[b->wjit_slot];
+            if (dfn && dfn->elide_args_loc >= 0) {
+                if (!qjs_wjit_materialize_elided_args(wf, dfn, pc_off & 0x7fffffffu)) {
+                    wf->cur_pc = b->byte_code_buf + (pc_off & 0x7fffffffu);
+                    return QJS_WJIT_RET_EXC;
+                }
+            }
+        }
+    }
     if (unlikely(qjs_debug_session_active(wf->rt)) &&
         qjs_dbg_find_debug_frame(wf->rt, wf->sf) == NULL) {
         uint8_t ro =
@@ -653,6 +776,101 @@ static __attribute__((noinline)) JSValue qjs_wjit_h_unop(QJSWasmFrame *wf, uint3
             return ho ? qjs_wasm_dup_fast(JS_MKPTR(JS_TAG_OBJECT, ho)) : JS_UNDEFINED;
         }
         return JS_ThrowInternalError(ctx, "unsupported special_object %u", imm);
+    }
+    case WJIT_OP_ARGS_LENGTH: {
+        if (likely(JS_VALUE_GET_TAG(a) == JS_TAG_OBJECT))
+            return JS_GetProperty(ctx, a, JS_ATOM_length);
+        return qjs_wasm_box_int(wf->argc);
+    }
+    case WJIT_OP_ARGS_GET: {
+        uint32_t aloc = imm & 0xffffu;
+        bool is_mapped = ((imm >> 16) & 1u) != 0;
+        bool borrowed = (flags & QJS_WJIT_F_BORROW_S1) != 0;
+        bool has_cached = (aloc < (uint32_t)b->var_count && wf->var_buf &&
+                           JS_VALUE_GET_TAG(wf->var_buf[aloc]) == JS_TAG_OBJECT);
+        if (!has_cached) {
+            if (JS_VALUE_GET_TAG(a) == JS_TAG_INT) {
+                int32_t k = JS_VALUE_GET_INT(a);
+                if ((uint32_t)k < (uint32_t)wf->argc)
+                    return qjs_wasm_dup_fast(wf->argv[k]);
+            }
+            JSAtom atom = JS_ValueToAtom(ctx, a);
+            if (!borrowed)
+                qjs_wasm_free_fast(ctx, a);
+            if (unlikely(atom == JS_ATOM_NULL))
+                return JS_EXCEPTION;
+            if (likely(qjs_wjit_object_proto_has_no_user_accessors(ctx))) {
+                JSValue res = JS_UNDEFINED;
+                if (__JS_AtomIsTaggedInt(atom)) {
+                    uint32_t k = __JS_AtomToUInt32(atom);
+                    if (k < (uint32_t)wf->argc) {
+                        res = qjs_wasm_dup_fast(wf->argv[k]);
+                        JS_FreeAtom(ctx, atom);
+                        return res;
+                    }
+                } else if (atom == JS_ATOM_length) {
+                    JS_FreeAtom(ctx, atom);
+                    return qjs_wasm_box_int(wf->argc);
+                } else if (atom == JS_ATOM_callee) {
+                    JS_FreeAtom(ctx, atom);
+                    if (is_mapped)
+                        return qjs_wasm_dup_fast(wf->func_obj);
+                    return JS_ThrowTypeError(ctx, "invalid property access");
+                } else if (atom == JS_ATOM_Symbol_iterator) {
+                    JS_FreeAtom(ctx, atom);
+                    return qjs_wasm_dup_fast(ctx->array_proto_values);
+                }
+                JSObject *op = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
+                JSProperty *pr = NULL;
+                JSShapeProperty *prs = find_own_property(&pr, op, atom);
+                if (prs) {
+                    uint8_t tm = prs->flags & JS_PROP_TMASK;
+                    if (tm == JS_PROP_GETSET) {
+                        res = pr->u.getset.getter
+                                  ? qjs_wasm_dup_fast(ctx->class_proto[JS_CLASS_OBJECT])
+                                  : JS_UNDEFINED;
+                    } else if (tm == JS_PROP_AUTOINIT) {
+                        res = JS_GetProperty(ctx, ctx->class_proto[JS_CLASS_OBJECT], atom);
+                        JS_FreeAtom(ctx, atom);
+                        return res;
+                    } else {
+                        res = qjs_wasm_dup_fast(pr->u.value);
+                    }
+                }
+                JS_FreeAtom(ctx, atom);
+                return res;
+            }
+            if (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]))
+                qjs_wjit_invalidate_elided_args(
+                    ctx, JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]));
+            JSValue aobj = is_mapped ? js_build_mapped_arguments(ctx, wf->argc, wf->argv, wf->sf,
+                                                                 min_int(wf->argc, b->arg_count))
+                                     : js_build_arguments(ctx, wf->argc, wf->argv);
+            if (unlikely(JS_IsException(aobj))) {
+                JS_FreeAtom(ctx, atom);
+                return JS_EXCEPTION;
+            }
+            bool cached = false;
+            if (aloc < (uint32_t)b->var_count && wf->var_buf) {
+                qjs_wasm_free_fast(ctx, wf->var_buf[aloc]);
+                wf->var_buf[aloc] = aobj;
+                cached = true;
+            }
+            JSValue res = JS_GetProperty(ctx, aobj, atom);
+            JS_FreeAtom(ctx, atom);
+            if (!cached)
+                qjs_wasm_free_fast(ctx, aobj);
+            return res;
+        }
+        JSValue aobj = wf->var_buf[aloc];
+        JSAtom atom = JS_ValueToAtom(ctx, a);
+        if (!borrowed)
+            qjs_wasm_free_fast(ctx, a);
+        if (unlikely(atom == JS_ATOM_NULL))
+            return JS_EXCEPTION;
+        JSValue res = JS_GetProperty(ctx, aobj, atom);
+        JS_FreeAtom(ctx, atom);
+        return res;
     }
     case WJIT_OP_PUT_LOC_CHK:
         if (!(flags & QJS_WJIT_F_BORROW_S1))
@@ -919,12 +1137,34 @@ static __attribute__((noinline)) JSValue qjs_wjit_h_call(QJSWasmFrame *wf, uint3
         JSObject *p = JS_VALUE_GET_OBJ(fn);
         uint32_t cid = p->class_id;
         if (cid == JS_CLASS_C_FUNCTION && likely(ctx->interrupt_counter > 1)) {
+            if (p->u.cfunc.cproto == JS_CFUNC_generic &&
+                p->u.cfunc.c_function.generic == js_function_call &&
+                JS_VALUE_GET_TAG(call_this) == JS_TAG_OBJECT && qjs_wasm_debug_inactive(rt)) {
+                JSObject *tp = JS_VALUE_GET_OBJ(call_this);
+                if (likely(tp->class_id == JS_CLASS_BYTECODE_FUNCTION)) {
+                    JSFunctionBytecode *tcb = tp->u.func.function_bytecode;
+                    if (likely(tcb->func_kind == JS_FUNC_NORMAL)) {
+                        fn = call_this;
+                        p = tp;
+                        cid = JS_CLASS_BYTECODE_FUNCTION;
+                        if (call_argc > 0) {
+                            call_this = cargv[0];
+                            cargv++;
+                            call_argc--;
+                        } else {
+                            call_this = JS_UNDEFINED;
+                        }
+                        goto wjit_call_bc_fn;
+                    }
+                }
+            }
             ctx->interrupt_counter--;
             rv = js_call_c_function(ctx, fn, call_this, (int)call_argc,
                                     call_argc ? vc(cargv) : NULL, 0);
             goto finish_call;
         }
         if (likely(cid == JS_CLASS_BYTECODE_FUNCTION)) {
+        wjit_call_bc_fn:;
             JSFunctionBytecode *cb = p->u.func.function_bytecode;
             if (unlikely(!cb->byte_code_buf && cb->lazy_state)) {
                 if (unlikely(qjs_lazy_materialize_func(ctx, cb) < 0))
@@ -1103,6 +1343,10 @@ typedef struct QJSWjitBuildCtx {
     uint8_t stack_base;
     uint8_t total_regs;
     uint8_t has_var_refs;
+    int16_t elide_args_loc;
+    uint16_t elide_args_start;
+    uint16_t elide_args_end;
+    uint8_t elide_args_mapped;
 
     int16_t pc_to_bb[QJS_WJIT_MAX_BC_LEN + 1];
     int16_t pc_depth[QJS_WJIT_MAX_BC_LEN + 1];
@@ -1193,7 +1437,13 @@ static void qjs_wjit_flush_vstack_prefix(QJSWjitBuildCtx *cc, uint8_t limit, uin
     for (uint8_t k = 0; k < limit; k++) {
         uint8_t sreg = cc->stack_base + k;
         uint8_t cur = cc->vstack[k].reg;
-        if (cc->vstack[k].is_borrowed) {
+        if (cc->vstack[k].is_borrowed == 2u) {
+            if (cur != sreg) {
+                qjs_wjit_emit_inst(cc, WJIT_OP_CONST_TAG, sreg, 0, 0, JS_TAG_UNDEFINED, pc_off, 0,
+                                   0, 0);
+                cc->vstack[k].reg = sreg;
+            }
+        } else if (cc->vstack[k].is_borrowed) {
             qjs_wjit_emit_inst(cc, WJIT_OP_MOV_DUP, sreg, cur, 0, 0, pc_off, 0, 0, 0);
             cc->vstack[k].reg = sreg;
             cc->vstack[k].is_borrowed = 0;
@@ -1328,11 +1578,280 @@ static bool qjs_wjit_is_declined_op(const uint8_t *bc, uint32_t pos)
     case OP_using_dispose_end:
     case OP_using_check:
         return true;
-    case OP_special_object:
-        return bc[pos + 1] == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS;
     default:
         return false;
     }
+}
+
+static bool qjs_wjit_is_pure_ea_index_op(uint8_t op)
+{
+    if (op >= OP_push_minus1 && op <= OP_push_7)
+        return true;
+    if ((op >= OP_get_loc0 && op <= OP_get_loc3) || op == OP_get_loc8 || op == OP_get_loc ||
+        (op >= OP_put_loc0 && op <= OP_put_loc3) || op == OP_put_loc8 || op == OP_put_loc ||
+        (op >= OP_set_loc0 && op <= OP_set_loc3) || op == OP_set_loc8 || op == OP_set_loc ||
+        (op >= OP_get_arg0 && op <= OP_get_arg3) || op == OP_get_arg || op == OP_get_loc_check ||
+        op == OP_inc_loc || op == OP_dec_loc || op == OP_add_loc)
+        return true;
+    switch (op) {
+    case OP_undefined:
+    case OP_null:
+    case OP_push_false:
+    case OP_push_true:
+    case OP_push_i8:
+    case OP_push_i16:
+    case OP_push_i32:
+    case OP_push_const8:
+    case OP_push_const:
+    case OP_plus:
+    case OP_neg:
+    case OP_inc:
+    case OP_dec:
+    case OP_post_inc:
+    case OP_post_dec:
+    case OP_not:
+    case OP_add:
+    case OP_sub:
+    case OP_mul:
+    case OP_div:
+    case OP_mod:
+    case OP_shl:
+    case OP_sar:
+    case OP_shr:
+    case OP_and:
+    case OP_or:
+    case OP_xor:
+    case OP_get_length:
+    case OP_get_field:
+    case OP_get_array_el:
+    case OP_dup:
+    case OP_drop:
+    case OP_swap:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Detect non-escaping read-only `arguments` (both strict and mapped) that only flows into
+ * `arguments.length` and `arguments[idx]` within the same basic block. */
+static void qjs_wjit_check_elide_args(QJSWjitBuildCtx *cc)
+{
+    JSFunctionBytecode *b = cc->b;
+    const uint8_t *bc = cc->bc;
+    uint32_t bc_len = cc->bc_len;
+    if (!qjs_wjit_object_proto_has_no_user_accessors(b->realm))
+        return;
+    if (cc->bb_count == 0)
+        return;
+
+    /* Scan BB 0 prologue for optional leading OP_set_loc_uninitialized followed by
+     * OP_special_object(ARGUMENTS | MAPPED_ARGUMENTS) + OP_put_loc*. */
+    uint32_t bb0_end = cc->bbs[0].bc_end;
+    uint32_t rstart = 0;
+    uint32_t uninit_mask = 0;
+    bool uninit_hi = false;
+    while (rstart < bb0_end) {
+        if (rstart > 0 && cc->is_leader[rstart])
+            return;
+        uint8_t op0 = bc[rstart];
+        if (op0 == OP_set_loc_uninitialized && rstart + 3u <= bb0_end) {
+            uint16_t uloc = get_u16(bc + rstart + 1);
+            if (uloc < 32u)
+                uninit_mask |= (1u << uloc);
+            else
+                uninit_hi = true;
+            rstart += 3u;
+            continue;
+        }
+        if (op0 == OP_push_this && rstart + 2u <= bb0_end && !cc->is_leader[rstart + 1u]) {
+            uint8_t pl_op = bc[rstart + 1u];
+            if (pl_op >= OP_put_loc0 && pl_op <= OP_put_loc3) {
+                uninit_mask |= (1u << (uint32_t)(pl_op - OP_put_loc0));
+                rstart += 2u;
+                continue;
+            }
+            if (pl_op == OP_put_loc8 && rstart + 3u <= bb0_end) {
+                uint32_t uloc = bc[rstart + 2u];
+                if (uloc < 32u)
+                    uninit_mask |= (1u << uloc);
+                else
+                    uninit_hi = true;
+                rstart += 3u;
+                continue;
+            }
+            if (pl_op == OP_put_loc && rstart + 4u <= bb0_end) {
+                uint32_t uloc = get_u16(bc + rstart + 2u);
+                if (uloc < 32u)
+                    uninit_mask |= (1u << uloc);
+                else
+                    uninit_hi = true;
+                rstart += 4u;
+                continue;
+            }
+        }
+        break;
+    }
+    if (rstart + 3u > bb0_end || bc[rstart] != OP_special_object || cc->is_leader[rstart + 2u])
+        return;
+    uint8_t sarg = bc[rstart + 1u];
+    if (sarg != OP_SPECIAL_OBJECT_ARGUMENTS && sarg != OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS)
+        return;
+    bool is_mapped = (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS);
+    uint8_t pop0 = bc[rstart + 2u];
+    int32_t aloc = -1;
+    uint32_t put_end = 0;
+    if (pop0 >= OP_put_loc0 && pop0 <= OP_put_loc3) {
+        aloc = (int32_t)(pop0 - OP_put_loc0);
+        put_end = rstart + 3u;
+    } else if (pop0 == OP_put_loc8 && rstart + 4u <= bb0_end) {
+        aloc = (int32_t)bc[rstart + 3u];
+        put_end = rstart + 4u;
+    } else if (pop0 == OP_put_loc && rstart + 5u <= bb0_end) {
+        aloc = (int32_t)get_u16(bc + rstart + 3u);
+        put_end = rstart + 5u;
+    }
+    if (aloc < 0 || aloc >= (int32_t)cc->var_count)
+        return;
+    if (uninit_hi || (aloc < 32 && (uninit_mask & (1u << (uint32_t)aloc))))
+        return;
+    if (b->vardefs && b->vardefs[b->arg_count + aloc].is_captured)
+        return;
+    for (uint32_t kb = rstart + 1u; kb < put_end; kb++) {
+        if (cc->is_leader[kb])
+            return;
+    }
+
+    /* Global disqualifier scan across all bytecode. */
+    uint32_t args_special_cnt = 0;
+    for (uint32_t pos = 0; pos < bc_len;) {
+        uint8_t op = bc[pos];
+        uint8_t sz = qjs_wjit_bc_size[op];
+        if (op == OP_fclosure || op == OP_fclosure8 || op == OP_eval || op == OP_apply_eval ||
+            op == OP_rest || op == OP_catch || op == OP_gosub)
+            return;
+        if (op == OP_special_object) {
+            uint8_t sk = bc[pos + 1u];
+            if (sk == OP_SPECIAL_OBJECT_ARGUMENTS || sk == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
+                args_special_cnt++;
+                if (args_special_cnt > 1u || pos != rstart)
+                    return;
+            }
+        }
+        if (is_mapped && ((op >= OP_put_arg0 && op <= OP_put_arg3) || op == OP_put_arg ||
+                          (op >= OP_set_arg0 && op <= OP_set_arg3) || op == OP_set_arg))
+            return;
+        if (op == OP_get_loc0_loc1 && aloc <= 1)
+            return;
+        if (pos != rstart + 2u) {
+            int32_t wloc = -1;
+            if (op >= OP_put_loc0 && op <= OP_put_loc3)
+                wloc = op - OP_put_loc0;
+            else if (op == OP_put_loc8 || op == OP_set_loc8 || op == OP_inc_loc ||
+                     op == OP_dec_loc || op == OP_add_loc)
+                wloc = bc[pos + 1u];
+            else if (op >= OP_set_loc0 && op <= OP_set_loc3)
+                wloc = op - OP_set_loc0;
+            else if (op == OP_put_loc || op == OP_set_loc || op == OP_set_loc_uninitialized ||
+                     op == OP_close_loc || op == OP_get_loc_check || op == OP_put_loc_check ||
+                     op == OP_put_loc_check_init)
+                wloc = get_u16(bc + pos + 1u);
+            if (wloc == aloc)
+                return;
+        }
+        pos += sz;
+    }
+
+    /* Per-BB abstract stack verification: `arguments` local may ONLY flow into
+     * `OP_get_length`, `OP_get_field(length)`, or receiver of `OP_get_array_el`
+     * within the same basic block, without crossing any deopt/call/debugger op. */
+    uint8_t is_ea[QJS_WJIT_MAX_REGS];
+    for (uint16_t bi = 0; bi < cc->bb_count; bi++) {
+        uint32_t start = cc->bbs[bi].bc_start;
+        uint32_t end = cc->bbs[bi].bc_end;
+        if (cc->pc_depth[start] < 0)
+            continue;
+        int32_t sp = cc->bbs[bi].entry_depth;
+        if (sp < 0 || sp >= QJS_WJIT_MAX_REGS)
+            return;
+        memset(is_ea, 0, (size_t)sp);
+        uint32_t ea_live = 0;
+        for (uint32_t pos = start; pos < end;) {
+            if (pos == rstart) {
+                pos = put_end;
+                continue;
+            }
+            uint8_t op = bc[pos];
+            uint8_t sz = qjs_wjit_bc_size[op];
+            int32_t rloc = -1;
+            if (op >= OP_get_loc0 && op <= OP_get_loc3)
+                rloc = op - OP_get_loc0;
+            else if (op == OP_get_loc8)
+                rloc = bc[pos + 1u];
+            else if (op == OP_get_loc)
+                rloc = get_u16(bc + pos + 1u);
+            if (rloc == aloc) {
+                if (pos < put_end || sp >= QJS_WJIT_MAX_REGS)
+                    return;
+                is_ea[sp++] = 1u;
+                ea_live++;
+                pos += sz;
+                continue;
+            }
+            if (op == OP_get_length ||
+                (op == OP_get_field && get_u32(bc + pos + 1u) == JS_ATOM_length)) {
+                if (sp < 1)
+                    return;
+                if (is_ea[sp - 1]) {
+                    is_ea[sp - 1] = 0u;
+                    ea_live--;
+                }
+                pos += sz;
+                continue;
+            }
+            if (op == OP_get_array_el) {
+                if (sp < 2 || is_ea[sp - 1])
+                    return;
+                if (is_ea[sp - 2]) {
+                    is_ea[sp - 2] = 0u;
+                    ea_live--;
+                }
+                sp--;
+                pos += sz;
+                continue;
+            }
+            if (ea_live > 0u && !qjs_wjit_is_pure_ea_index_op(op))
+                return;
+            int32_t np = qjs_wjit_bc_npop[op];
+            int32_t nps = qjs_wjit_bc_npush[op];
+            uint8_t fmt = qjs_wjit_bc_fmt[op];
+            if (fmt == WJIT_FMT_NPOP)
+                np += (int32_t)get_u16(bc + pos + 1u);
+            else if (fmt == WJIT_FMT_NPOP_U16)
+                np += (int32_t)get_u16(bc + pos + 1u);
+            else if (fmt == WJIT_FMT_NPOPX)
+                np += (int32_t)(op - OP_call0);
+            if (sp < np)
+                return;
+            for (int32_t k = sp - np; k < sp; k++) {
+                if (is_ea[k])
+                    return;
+            }
+            sp = sp - np + nps;
+            if (sp < 0 || sp > QJS_WJIT_MAX_REGS)
+                return;
+            for (int32_t k = sp - nps; k < sp; k++)
+                is_ea[k] = 0u;
+            pos += sz;
+        }
+        if (ea_live != 0u)
+            return;
+    }
+
+    cc->elide_args_loc = (int16_t)aloc;
+    cc->elide_args_start = (uint16_t)rstart;
+    cc->elide_args_end = (uint16_t)put_end;
+    cc->elide_args_mapped = is_mapped ? 1u : 0u;
 }
 
 /* Peek if bytecode at `next_pos` (within the same basic block `[pos..bb_end)`)
@@ -1417,6 +1936,10 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
     cc->stack_base = (uint8_t)(b->arg_count + b->var_count);
     cc->total_regs = (uint8_t)total_regs;
     cc->has_var_refs = (b->var_ref_count != 0) ? 1u : 0u;
+    cc->elide_args_loc = -1;
+    cc->elide_args_start = 0;
+    cc->elide_args_end = 0;
+    cc->elide_args_mapped = 0;
 
     for (uint32_t i = 0; i <= cc->bc_len; i++) {
         cc->pc_to_bb[i] = -1;
@@ -1431,6 +1954,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
     uint32_t backedges = 0;
     uint32_t heavy_ops = 0;
     uint32_t insn_count = 0;
+    bool has_mapped_args = false;
     for (uint32_t pos = 0; pos < cc->bc_len;) {
         is_insn_start[pos] = 1;
         insn_count++;
@@ -1440,6 +1964,8 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             free(cc);
             return NULL;
         }
+        if (op == OP_special_object && cc->bc[pos + 1] == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS)
+            has_mapped_args = true;
         if ((op >= OP_call0 && op <= OP_call3) || op == OP_call || op == OP_call_method ||
             op == OP_call_constructor || op == OP_apply || op == OP_object || op == OP_array_from ||
             op == OP_fclosure8 || op == OP_fclosure) {
@@ -1459,27 +1985,6 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                 is_leader[pos + sz] = 1;
         }
         pos += sz;
-    }
-
-    /* Layer-aware profitability gate:
-     * `qjs_wasm_hot_loop` runs call- and allocation-heavy OOP graphs stacklessly with zero Wasm
-     * `call`/`call_indirect` transitions. Promote compute/IC/array loop kernels (`backedges > 0`
-     * with zero helper-yielding `heavy_ops`, or in Layer 2 high compute-to-call ratio >= 32:1),
-     * while `QJS_WASM_JIT_ALL=1` forces 100% compilation for differential stress verification. */
-    bool force_all = qjs_wjit_is_force_all();
-    if (!force_all) {
-        bool has_l2 = (qjs_wjit_host_compile_cb > 0 && qjs_wjit_mode() == 1);
-        bool profitable = false;
-        if (backedges > 0u) {
-            profitable =
-                (heavy_ops == 0u) || (has_l2 && backedges >= 2u && insn_count >= heavy_ops * 32u);
-        } else if (has_l2 && heavy_ops == 0u && insn_count >= 96u && insn_count <= 220u) {
-            profitable = true;
-        }
-        if (!profitable) {
-            free(cc);
-            return NULL;
-        }
     }
 
     /* Build sorted basic block table and verify all leaders land on valid instructions. */
@@ -1585,6 +2090,37 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
         }
     }
 
+    /* Step 2.5: Detect zero-allocation read-only `arguments` scalar replacement & profitability. */
+    qjs_wjit_check_elide_args(cc);
+    if (has_mapped_args && cc->elide_args_loc < 0) {
+        free(cc);
+        return NULL;
+    }
+
+    /* Layer-aware profitability gate:
+     * `qjs_wasm_hot_loop` runs call- and allocation-heavy OOP graphs stacklessly with zero Wasm
+     * `call`/`call_indirect` transitions. Promote compute/IC/array loop kernels (`backedges > 0`
+     * with zero helper-yielding `heavy_ops`, or in Layer 2 high compute-to-call ratio >= 32:1),
+     * OR functions where `elide_args` eliminates per-call `arguments` object allocation,
+     * while `QJS_WASM_JIT_ALL=1` forces 100% compilation for differential stress verification. */
+    bool force_all = qjs_wjit_is_force_all();
+    if (!force_all) {
+        bool has_l2 = (qjs_wjit_host_compile_cb > 0 && qjs_wjit_mode() == 1);
+        bool profitable = false;
+        if (cc->elide_args_loc >= 0 && insn_count <= 512u) {
+            profitable = true;
+        } else if (backedges > 0u) {
+            profitable =
+                (heavy_ops == 0u) || (has_l2 && backedges >= 2u && insn_count >= heavy_ops * 32u);
+        } else if (has_l2 && heavy_ops == 0u && insn_count >= 96u && insn_count <= 220u) {
+            profitable = true;
+        }
+        if (!profitable) {
+            free(cc);
+            return NULL;
+        }
+    }
+
     /* Step 3: Verify structured loop-tree nesting property for Layer 2 zero-br_table codegen.
      * Note: expand outer loop ranges iteratively if an inner branch jumps past outer latch
      * and loops back, then verify single-entry & proper nesting. */
@@ -1663,6 +2199,10 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
         uint32_t pos = start;
         bool bb_terminated = false;
         while (pos < end && !cc->overflow) {
+            if (cc->elide_args_loc >= 0 && pos == cc->elide_args_start) {
+                pos = cc->elide_args_end;
+                continue;
+            }
             uint8_t op = cc->bc[pos];
             uint32_t sz = qjs_wjit_bc_size[op];
 
@@ -1801,7 +2341,11 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                     break;
                 }
                 uint8_t lreg = cc->arg_count + (uint8_t)idx;
-                if (!cc->has_var_refs) {
+                if (cc->elide_args_loc >= 0 && (int32_t)idx == cc->elide_args_loc) {
+                    uint8_t k = cc->cur_sp++;
+                    cc->vstack[k].reg = lreg;
+                    cc->vstack[k].is_borrowed = 2u;
+                } else if (!cc->has_var_refs) {
                     qjs_wjit_push_borrowed(cc, lreg);
                 } else {
                     uint8_t dreg = cc->stack_base + cc->cur_sp;
@@ -2480,6 +3024,27 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             }
             case OP_get_field: {
                 uint32_t atom = get_u32(cc->bc + pos + 1);
+                if (cc->elide_args_loc >= 0 && atom == JS_ATOM_length && cc->cur_sp >= 1u &&
+                    cc->vstack[cc->cur_sp - 1u].is_borrowed == 2u) {
+                    cc->cur_sp--;
+                    uint8_t areg = cc->arg_count + (uint8_t)cc->elide_args_loc;
+                    uint32_t packed =
+                        (uint32_t)cc->elide_args_loc | ((uint32_t)cc->elide_args_mapped << 16);
+                    uint8_t dreg = cc->stack_base + cc->cur_sp;
+                    uint32_t flen = 0;
+                    if (qjs_wjit_try_fuse_put_loc(cc, pos + sz, end, &dreg, &flen)) {
+                        qjs_wjit_emit_inst(cc, WJIT_OP_ARGS_LENGTH,
+                                           (uint8_t)(dreg | QJS_WJIT_REG_OVERWR), areg, 0, packed,
+                                           pos, cc->cur_sp, QJS_WJIT_F_DST_OLD, 0);
+                        pos += sz + flen;
+                    } else {
+                        qjs_wjit_emit_inst(cc, WJIT_OP_ARGS_LENGTH, dreg, areg, 0, packed, pos,
+                                           cc->cur_sp, 0, 0);
+                        qjs_wjit_push_owned(cc, dreg);
+                        pos += sz;
+                    }
+                    break;
+                }
                 uint8_t b1 = 0;
                 uint8_t oreg = qjs_wjit_pop_borrow_ok(cc, &b1);
                 uint8_t fl = b1 ? QJS_WJIT_F_BORROW_S1 : 0u;
@@ -2537,6 +3102,28 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
             case OP_get_array_el: {
                 uint8_t b2 = 0, b1 = 0;
                 uint8_t ireg = qjs_wjit_pop_borrow_ok(cc, &b2);
+                if (cc->elide_args_loc >= 0 && cc->cur_sp >= 1u &&
+                    cc->vstack[cc->cur_sp - 1u].is_borrowed == 2u) {
+                    cc->cur_sp--;
+                    uint8_t areg = cc->arg_count + (uint8_t)cc->elide_args_loc;
+                    uint32_t packed =
+                        (uint32_t)cc->elide_args_loc | ((uint32_t)cc->elide_args_mapped << 16);
+                    uint8_t fl = b2 ? QJS_WJIT_F_BORROW_S1 : 0u;
+                    uint8_t dreg = cc->stack_base + cc->cur_sp;
+                    uint32_t flen = 0;
+                    if (qjs_wjit_try_fuse_put_loc(cc, pos + sz, end, &dreg, &flen)) {
+                        qjs_wjit_emit_inst(
+                            cc, WJIT_OP_ARGS_GET, (uint8_t)(dreg | QJS_WJIT_REG_OVERWR), ireg, areg,
+                            packed, pos, cc->cur_sp, (uint8_t)(fl | QJS_WJIT_F_DST_OLD), 0);
+                        pos += sz + flen;
+                    } else {
+                        qjs_wjit_emit_inst(cc, WJIT_OP_ARGS_GET, dreg, ireg, areg, packed, pos,
+                                           cc->cur_sp, fl, 0);
+                        qjs_wjit_push_owned(cc, dreg);
+                        pos += sz;
+                    }
+                    break;
+                }
                 uint8_t oreg = qjs_wjit_pop_borrow_ok(cc, &b1);
                 uint8_t fl =
                     (uint8_t)((b1 ? QJS_WJIT_F_BORROW_S1 : 0u) | (b2 ? QJS_WJIT_F_BORROW_S2 : 0u));
@@ -2594,6 +3181,27 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                 break;
             }
             case OP_get_length: {
+                if (cc->elide_args_loc >= 0 && cc->cur_sp >= 1u &&
+                    cc->vstack[cc->cur_sp - 1u].is_borrowed == 2u) {
+                    cc->cur_sp--;
+                    uint8_t areg = cc->arg_count + (uint8_t)cc->elide_args_loc;
+                    uint32_t packed =
+                        (uint32_t)cc->elide_args_loc | ((uint32_t)cc->elide_args_mapped << 16);
+                    uint8_t dreg = cc->stack_base + cc->cur_sp;
+                    uint32_t flen = 0;
+                    if (qjs_wjit_try_fuse_put_loc(cc, pos + sz, end, &dreg, &flen)) {
+                        qjs_wjit_emit_inst(cc, WJIT_OP_ARGS_LENGTH,
+                                           (uint8_t)(dreg | QJS_WJIT_REG_OVERWR), areg, 0, packed,
+                                           pos, cc->cur_sp, QJS_WJIT_F_DST_OLD, 0);
+                        pos += sz + flen;
+                    } else {
+                        qjs_wjit_emit_inst(cc, WJIT_OP_ARGS_LENGTH, dreg, areg, 0, packed, pos,
+                                           cc->cur_sp, 0, 0);
+                        qjs_wjit_push_owned(cc, dreg);
+                        pos += sz;
+                    }
+                    break;
+                }
                 uint8_t b1 = 0;
                 uint8_t oreg = qjs_wjit_pop_borrow_ok(cc, &b1);
                 uint8_t fl = b1 ? QJS_WJIT_F_BORROW_S1 : 0u;
@@ -2793,6 +3401,12 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
                     free(cc);
                     return NULL;
                 }
+                for (uint8_t k = 0; k < cc->cur_sp; k++) {
+                    if (cc->vstack[k].is_borrowed == 2u) {
+                        free(cc);
+                        return NULL;
+                    }
+                }
                 qjs_wjit_flush_vstack(cc, pos);
                 qjs_wjit_emit_inst(cc, WJIT_OP_DEOPT, 0, 0, 0, pos, pos, cc->cur_sp, 0, 0);
                 bb_terminated = true;
@@ -2849,6 +3463,9 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
     fn->has_var_refs = cc->has_var_refs;
     fn->backedges = (backedges > 255u) ? 255u : (uint8_t)backedges;
     fn->l2_state = 0;
+    fn->elide_args_loc = cc->elide_args_loc;
+    fn->elide_args_end = cc->elide_args_end;
+    fn->elide_args_mapped = cc->elide_args_mapped;
     fn->deopt_count = 0;
     fn->l1_work = 0;
     fn->l2_promote_work = 131072u;
@@ -3795,6 +4412,39 @@ static __attribute__((noinline)) int qjs_wjit_exec_l1(QJSWasmFrame *wf, const QJ
             return QJS_WJIT_RET_HELPER;
         }
 
+        case WJIT_OP_ARGS_LENGTH: {
+            JSValue aobj = regs[ins.s1 & QJS_WJIT_REG_MASK];
+            if (likely(JS_VALUE_GET_TAG(aobj) != JS_TAG_OBJECT)) {
+                L1_STORE_DST(ins.dst, (JSValue)(uint32_t)wf->argc, next_pc);
+                pc = next_pc;
+                continue;
+            }
+            st->ir_pc = pc;
+            st->action = WJIT_L1_ACT_UNOP;
+            st->aux0 = WJIT_OP_ARGS_LENGTH;
+            st->aux1 = ins.imm;
+            st->val0 = aobj;
+            st->dst_reg = ins.dst & QJS_WJIT_REG_MASK;
+            st->dst_overwr = (ins.dst & QJS_WJIT_REG_OVERWR) ? 1 : 0;
+            return QJS_WJIT_RET_HELPER;
+        }
+        case WJIT_OP_ARGS_GET: {
+            JSValue aobj = regs[ins.s2 & QJS_WJIT_REG_MASK];
+            JSValue iv = regs[ins.s1 & QJS_WJIT_REG_MASK];
+            if (likely(JS_VALUE_GET_TAG(aobj) != JS_TAG_OBJECT && (iv >> 32) == 0)) {
+                uint32_t idx = (uint32_t)(int32_t)iv;
+                if (likely(idx < (uint32_t)wf->argc)) {
+                    JSValue val = wf->argv[idx];
+                    if (val >= QJS_WASM_RC_MIN_VAL)
+                        JS_REF_COUNT(JS_VALUE_GET_PTR(val))++;
+                    L1_STORE_DST(ins.dst, val, next_pc);
+                    pc = next_pc;
+                    continue;
+                }
+            }
+            goto yield_unop;
+        }
+
         /* Calls & Array literal */
         case WJIT_OP_ARRAY_FROM:
         case WJIT_OP_CALL:
@@ -4088,10 +4738,12 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
             for (uint32_t k = 0; k < d; k++)
                 wf->stack_buf[k] = st.regs[fn->stack_base + k];
             wf->cur_sp = wf->stack_buf + d;
-            wf->cur_pc = wf->b->byte_code_buf + QJS_WJIT_PCMAP_PC(pm);
+            uint32_t dpc = QJS_WJIT_PCMAP_PC(pm);
+            wf->cur_pc = wf->b->byte_code_buf + dpc;
+            bool mat_ok = qjs_wjit_materialize_elided_args(wf, fn, dpc);
             if (unlikely(retire))
                 qjs_wjit_retire_func(wf->rt, wf->b);
-            return QJS_WJIT_RET_DEOPT;
+            return mat_ok ? QJS_WJIT_RET_DEOPT : QJS_WJIT_RET_EXC;
         }
 
         /* Handle helper call outside leaf loop */
@@ -4120,10 +4772,12 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
                 for (uint32_t k = 0; k < d; k++)
                     wf->stack_buf[k] = st.regs[fn->stack_base + k];
                 wf->cur_sp = wf->stack_buf + d;
-                wf->cur_pc = wf->b->byte_code_buf + QJS_WJIT_PCMAP_PC(pm);
+                uint32_t dpc = QJS_WJIT_PCMAP_PC(pm);
+                wf->cur_pc = wf->b->byte_code_buf + dpc;
+                bool mat_ok = qjs_wjit_materialize_elided_args(wf, fn, dpc);
                 if (unlikely(retire))
                     qjs_wjit_retire_func(wf->rt, wf->b);
-                return (int)prc;
+                return mat_ok ? (int)prc : QJS_WJIT_RET_EXC;
             }
 #ifdef QJS_DEBUGGER
             qjs_wjit_load_from_frame(wf, fn, st.regs);
@@ -4149,6 +4803,8 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
                     wf->stack_buf[k] = st.regs[fn->stack_base + k];
                 wf->cur_sp = wf->stack_buf + d_dbg;
                 wf->cur_pc = wf->b->byte_code_buf + st.aux0 + 1u;
+                if (!qjs_wjit_materialize_elided_args(wf, fn, st.aux0 + 1u))
+                    return QJS_WJIT_RET_EXC;
                 return QJS_WJIT_RET_DEBUG_DEOPT;
             }
             qjs_wjit_load_from_frame(wf, fn, st.regs);
@@ -4165,6 +4821,9 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
         if (fn->has_var_refs)
 #endif
             qjs_wjit_sync_to_frame(wf, fn, st.regs);
+        else if (fn->elide_args_loc >= 0 && st.action == WJIT_L1_ACT_UNOP &&
+                 (st.aux0 & 0xffu) == WJIT_OP_ARGS_GET)
+            wf->var_buf[fn->elide_args_loc] = st.regs[fn->arg_count + fn->elide_args_loc];
 
         if (st.action == WJIT_L1_ACT_CLOSE_LOC) {
             qjs_wjit_h_close_loc(wf, st.aux0);
@@ -4202,7 +4861,10 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
                         for (uint32_t k = 0; k < d_t; k++)
                             wf->stack_buf[k] = st.regs[fn->stack_base + k];
                         wf->cur_sp = wf->stack_buf + d_t;
-                        wf->cur_pc = wf->b->byte_code_buf + QJS_WJIT_PCMAP_PC(pm_t);
+                        uint32_t dpc_t = QJS_WJIT_PCMAP_PC(pm_t);
+                        wf->cur_pc = wf->b->byte_code_buf + dpc_t;
+                        if (!qjs_wjit_materialize_elided_args(wf, fn, dpc_t))
+                            return QJS_WJIT_RET_EXC;
                         return (int)prc;
                     }
 #ifdef QJS_DEBUGGER
@@ -4244,7 +4906,10 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
                         for (uint32_t k = 0; k < d_t; k++)
                             wf->stack_buf[k] = st.regs[fn->stack_base + k];
                         wf->cur_sp = wf->stack_buf + d_t;
-                        wf->cur_pc = wf->b->byte_code_buf + QJS_WJIT_PCMAP_PC(pm_t);
+                        uint32_t dpc_t = QJS_WJIT_PCMAP_PC(pm_t);
+                        wf->cur_pc = wf->b->byte_code_buf + dpc_t;
+                        if (!qjs_wjit_materialize_elided_args(wf, fn, dpc_t))
+                            return QJS_WJIT_RET_EXC;
                         return (int)prc;
                     }
 #ifdef QJS_DEBUGGER
@@ -4316,6 +4981,9 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
         if (fn->has_var_refs)
 #endif
             qjs_wjit_load_from_frame(wf, fn, st.regs);
+        else if (fn->elide_args_loc >= 0 && st.action == WJIT_L1_ACT_UNOP &&
+                 (st.aux0 & 0xffu) == WJIT_OP_ARGS_GET)
+            st.regs[fn->arg_count + fn->elide_args_loc] = wf->var_buf[fn->elide_args_loc];
         if (unlikely(JS_IsException(res)))
             goto l1_exc;
         if (st.dst_reg != 0xffu) {
@@ -4337,6 +5005,8 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
                 wf->stack_buf[k] = st.regs[fn->stack_base + k];
             wf->cur_sp = wf->stack_buf + next_d;
             wf->cur_pc = wf->b->byte_code_buf + next_bc;
+            if (!qjs_wjit_materialize_elided_args(wf, fn, next_bc))
+                return QJS_WJIT_RET_EXC;
             return QJS_WJIT_RET_DEBUG_DEOPT;
         }
 #endif

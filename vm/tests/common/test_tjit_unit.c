@@ -10805,7 +10805,12 @@ static int test_u92_elide_mapped_args_and_fncall_peeling(void)
         "};\n"
         "var midRes = midPolluteStrict(midKey, 10);\n"
         "delete Object.prototype['5'];\n"
-        "out.push([preSync, postSync, postStrict, preEsc, postEsc, midRes].join('|'));\n"
+        "function autoInitProtoArg(k) {\n"
+        "  return arguments[k] === Object.prototype.toString;\n"
+        "}\n"
+        "var autoInitOk = 0;\n"
+        "for (var i = 0; i < 300; i++) if (autoInitProtoArg('toString')) autoInitOk++;\n"
+        "out.push([preSync, postSync, postStrict, preEsc, postEsc, midRes, autoInitOk].join('|'));\n"
         /* 7) Refcounted primitive thisArg (dynamic string, Symbol, heap BigInt) via cf_h_fncall */
         "function strictRefThis(n) {\n"
         "  'use strict';\n"

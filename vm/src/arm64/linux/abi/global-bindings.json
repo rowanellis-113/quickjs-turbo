@@ -8,7 +8,7 @@
     "src/common/call/reference-config.inc": "cb82244dd9e6840b9d16ffdbc8f379b1053dcfdcc5c39fbed01310b9500f9c78",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
     "src/common/property/global-binding-cell.inc": "eac1a7a68d2b35a34d6644ded44aff11e515fe99ce9fdc68767b33ead24c262d",
-    "src/common/property/property-ic.h": "89731f7e7d7c3bab66e8cd22afff7d8f563c78a0be8990f7a1e166a7bbb40864",
+    "src/common/property/property-ic.h": "0a75da380e4838549371b078201004b11581c2c4686c281456b33a7ce2cf58cd",
     "src/common/property/property-ic.inc": "c25336ef8182cf204d3dc894a9184f68b102e9aa20d55aae4022b455f2b45bfe",
     "src/common/property/property-ic-lifetime.inc": "262710363c6c314e89c7b40faf38587b01f7e9f6dd7167634a61374b2ad6dafd",
     "asm/arm64/common/register-global-bindings.inc": "772f7a0632c778b90a0eb361bcf7972dbfaf5ef6fbca86ed2a156283bf4ee96b"
