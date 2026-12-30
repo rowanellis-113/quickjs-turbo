@@ -585,67 +585,6 @@ def fixed_rsp_unwind(coff, objdump, path, function_name):
     )
 
 
-def compile_extra(source, build, out):
-    compiler = module(source, "atod")
-    old = compiler.win_argv
-
-    def checkpoint_argv(command):
-        args = [x for x in old(command) if not x.startswith("-g")]
-        return [args[0], "-I" + str(source), "-I" + str(build), *args[1:], "-g0"]
-
-    compiler.win_argv = checkpoint_argv
-    compiler.compile_extra(
-        source,
-        build,
-        out,
-        generator=lambda src, target: generate(src, build, target),
-        filename="quickjs-interpreter-iterator-checkpoint.c",
-        late_name=".qjsitcp",
-    )
-    adapter = module(source, "object-adapter")
-    coff = adapter.Coff(out.read_bytes())
-    record = out.with_suffix(".compile.json")
-    j = json.loads(record.read_text())
-    backup = out.with_name(out.name + ".compiler-unwind")
-    assert not backup.exists()
-    backup.write_bytes(out.read_bytes())
-    repair = [
-        fixed_rsp_unwind(coff, Path(j["compiler_command"][0]).parent / "objdump.exe", out, n)
-        for n in ("JS_FrameIteratorCheckpointSlow", "JS_FrameIteratorCheckpointPush")
-    ]
-    for rec in coff.section_records:
-        for i in range(rec["count"]):
-            off, sym, kind = struct.unpack_from("<IIH", coff.data, rec["reloc"] + 10 * i)
-            assert kind != 1, ("No new ADDR64 relocation", off, coff.all_symbols[sym]["name"])
-    for sn, (sec, rec) in enumerate(zip(coff.sections, coff.section_records), 1):
-        name = sec["name"]
-        if name.startswith("/"):
-            at = int(name[1:])
-            name = coff.strings[at : coff.strings.index(0, at)].decode()
-        if not name.startswith(".pdata"):
-            continue
-        at = len(coff.strings)
-        coff.strings += b".qjsicfn$0\0"
-        coff.data[rec["pos"] : rec["pos"] + 8] = ("/" + str(at)).encode().ljust(8, b"\0")
-        for index, symbol in coff.all_symbols.items():
-            if (
-                symbol["section"] == sn
-                and symbol["name"] == name
-                and symbol["storage"] == 3
-                and symbol["type"] == 0
-            ):
-                struct.pack_into("<II", coff.data, coff.table + index * coff.stride, 0, at)
-    out.write_bytes(coff.finish())
-    j.update(
-        object_sha256=sha(out),
-        no_absolute64_relocations=True,
-        pdata_policy="After retained iteration/fast/slow ranges.",
-        fixed_rsp_unwind=repair,
-        compiler_object_sha256=sha(backup),
-    )
-    record.write_text(json.dumps(j, indent=2) + "\n")
-
-
 def route(source, paths, objdump):
     parent = module(source, "iterator")
     targets = {
@@ -662,19 +601,3 @@ def route(source, paths, objdump):
             excluded_sections=(".qjsitcp",),
             conditional=True,
         )
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--source", type=Path, required=True)
-    ap.add_argument("--build", type=Path)
-    ap.add_argument("--out", type=Path)
-    ap.add_argument("--compile", action="store_true")
-    ap.add_argument("--objdump", type=Path)
-    ap.add_argument("--route", nargs="*", type=Path)
-    a = ap.parse_args()
-    if a.compile:
-        compile_extra(a.source, a.build, a.out)
-    else:
-        assert a.route and a.objdump
-        route(a.source, a.route, a.objdump)

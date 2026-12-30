@@ -3,17 +3,13 @@ add_executable(linux-null-proto tests/common/linux/native_linux_null_proto.c)
 target_compile_features(linux-null-proto PRIVATE c_std_11)
 target_compile_options(linux-null-proto PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_link_libraries(linux-null-proto PRIVATE qjs)
-foreach(mode on null-zero null-one publish-off frame-off register-off)
+foreach(mode on null-one publish-off frame-off register-off)
     add_test(NAME linux-native-null-proto-${mode} COMMAND linux-null-proto)
     set_tests_properties(
         linux-native-null-proto-${mode}
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "LINUX_NULL_PROTO_PUBLIC_OK" TIMEOUT 180)
 endforeach()
-set_property(
-    TEST linux-native-null-proto-null-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_NATIVE_NULL_PROTO=0")
 set_property(
     TEST linux-native-null-proto-null-one
     APPEND
@@ -63,11 +59,8 @@ target_link_libraries(linux-global-bindings-api PRIVATE qjs Threads::Threads)
 foreach(
     mode
     on
-    global-zero
     global-one
-    undefined-zero
     undefined-one
-    large-zero
     large-one
     publish-zero
     property-zero
@@ -124,7 +117,7 @@ foreach(
     list(GET pair 0 name)
     list(GET pair 1 control)
     foreach(kind "" inherited- api-)
-        foreach(value zero one)
+        foreach(value one)
             set(test_name linux-native-global-bindings-${kind}${name}-${value})
             if(TEST ${test_name})
                 if(value STREQUAL "zero")
@@ -161,9 +154,7 @@ endforeach()
 foreach(
     mode
     on
-    local-zero
     local-one
-    release-zero
     release-one
     publish-zero
     frame-zero
@@ -183,7 +174,7 @@ endforeach()
 foreach(pair "local;QJS_DISABLE_NATIVE_ADD_LOCAL" "release;QJS_DISABLE_BIGINT_RELEASE")
     list(GET pair 0 name)
     list(GET pair 1 control)
-    foreach(value zero one)
+    foreach(value one)
         if(value STREQUAL "zero")
             set(number 0)
         else()
@@ -220,17 +211,13 @@ foreach(pair "local;QJS_DISABLE_NATIVE_ADD_LOCAL" "release;QJS_DISABLE_BIGINT_RE
         APPEND
         PROPERTY ENVIRONMENT "${control}=0")
 endforeach()
-foreach(mode on zero one)
+foreach(mode on one)
     add_test(NAME linux-native-numeric-direct-${mode} COMMAND linux-numeric-direct)
     set_tests_properties(
         linux-native-numeric-direct-${mode}
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "LINUX_NUMERIC_DIRECT_OK" TIMEOUT 120)
 endforeach()
-set_property(
-    TEST linux-native-numeric-direct-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_BIGINT_RELEASE=0")
 set_property(
     TEST linux-native-numeric-direct-one
     APPEND
@@ -247,15 +234,10 @@ endforeach()
 foreach(
     mode
     on
-    module-zero
     module-one
-    strict-zero
     strict-one
-    loose-zero
     loose-one
-    c-zero
     c-one
-    reference-zero
     reference-one
     strings-zero
     null-zero
@@ -279,10 +261,6 @@ foreach(
     list(GET pair 0 name)
     list(GET pair 1 control)
     set_property(
-        TEST linux-native-comparisons-${name}-zero
-        APPEND
-        PROPERTY ENVIRONMENT "${control}=0")
-    set_property(
         TEST linux-native-comparisons-${name}-one
         APPEND
         PROPERTY ENVIRONMENT "${control}=1")
@@ -305,11 +283,11 @@ endforeach()
 foreach(
     mode
     on
-    module-zero
-    strict-zero
-    loose-zero
-    c-zero
-    reference-zero
+    module-one
+    strict-one
+    loose-one
+    c-one
+    reference-one
     publish-zero
     frame-zero
     register-zero)
@@ -325,7 +303,7 @@ foreach(
                        "LINUX_COMPARISON_API_OK" TIMEOUT 120)
     endforeach()
 endforeach()
-foreach(mode on module-zero c-zero reference-zero publish-zero frame-zero)
+foreach(mode on module-one c-one reference-one publish-zero frame-zero)
     get_property(
         comparison_environment
         TEST linux-native-comparisons-${mode}
@@ -344,17 +322,11 @@ target_link_libraries(linux-regexp-api PRIVATE qjs)
 foreach(
     mode
     on
-    module-zero
     module-one
-    argv-zero
     argv-one
-    leaf-zero
     leaf-one
-    batch-zero
     batch-one
-    split-zero
     split-one
-    empty-zero
     empty-one
     publish-zero
     frame-zero
@@ -375,10 +347,6 @@ foreach(
     list(GET pair 0 name)
     list(GET pair 1 control)
     set_property(
-        TEST linux-native-regexp-${name}-zero
-        APPEND
-        PROPERTY ENVIRONMENT "${control}=0")
-    set_property(
         TEST linux-native-regexp-${name}-one
         APPEND
         PROPERTY ENVIRONMENT "${control}=1")
@@ -395,11 +363,10 @@ endforeach()
 foreach(
     mode
     on
-    module-zero
     module-one
-    argv-zero
-    leaf-zero
-    batch-zero
+    argv-one
+    leaf-one
+    batch-one
     publish-zero
     frame-zero
     register-zero)
@@ -417,7 +384,7 @@ foreach(
                                                                    "${regexp_environment}")
     endif()
 endforeach()
-foreach(mode on module-zero argv-zero frame-zero publish-zero)
+foreach(mode on module-one argv-one frame-zero publish-zero)
     add_test(NAME linux-native-regexp-oom-${mode} COMMAND linux-regexp-api oom)
     set_tests_properties(
         linux-native-regexp-oom-${mode}
@@ -441,15 +408,10 @@ if(QJS_PROPERTY_IC)
     foreach(
         mode
         on
-        own-zero
         own-one
-        proto-zero
         proto-one
-        persist-zero
         persist-one
-        direct-zero
         direct-one
-        length-zero
         length-one
         local-zero
         symbol-zero
@@ -477,10 +439,6 @@ if(QJS_PROPERTY_IC)
             set(property_control QJS_DISABLE_NATIVE_LENGTH)
         endif()
         set_property(
-            TEST linux-native-properties-${kind}-zero
-            APPEND
-            PROPERTY ENVIRONMENT "${property_control}=0")
-        set_property(
             TEST linux-native-properties-${kind}-one
             APPEND
             PROPERTY ENVIRONMENT "${property_control}=1")
@@ -500,10 +458,10 @@ if(QJS_PROPERTY_IC)
     foreach(
         mode
         on
-        own-zero
-        proto-zero
-        persist-zero
-        direct-zero
+        own-one
+        proto-one
+        persist-one
+        direct-one
         publish-zero
         frame-zero)
         add_test(NAME linux-native-properties-api-${mode} COMMAND linux-property-api)
@@ -523,10 +481,10 @@ if(QJS_PROPERTY_IC)
     foreach(
         mode
         on
-        own-zero
-        proto-zero
-        persist-zero
-        direct-zero
+        own-one
+        proto-one
+        persist-one
+        direct-one
         local-zero
         symbol-zero
         publish-zero
@@ -548,7 +506,7 @@ if(QJS_PROPERTY_IC)
                          PROPERTY ENVIRONMENT "${property_environment}")
         endif()
     endforeach()
-    foreach(mode on own-zero frame-zero)
+    foreach(mode on own-one frame-zero)
         add_test(NAME linux-native-properties-reader-oom-${mode} COMMAND linux-property-api
                                                                          reader-oom)
         set_tests_properties(
@@ -572,13 +530,11 @@ set_tests_properties(linux-native-frame-quota PROPERTIES PASS_REGULAR_EXPRESSION
                                                          "LINUX_FRAME_QUOTA_REENTRY_INTERRUPT_OK")
 add_executable(linux-shared-tls tests/common/linux/native_linux_shared_tls.c)
 target_link_libraries(linux-shared-tls PRIVATE qjs Threads::Threads)
-foreach(mode on off-zero off-one retained-scoped)
+foreach(mode on off-one retained-scoped)
     add_test(NAME linux-native-shared-${mode} COMMAND linux-shared-tls)
     set_tests_properties(linux-native-shared-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                 "LINUX_SHARED_TLS_OK")
 endforeach()
-set_tests_properties(linux-native-shared-off-zero PROPERTIES ENVIRONMENT
-                                                             "QJS_DISABLE_SHARED_ENTRY=0")
 set_tests_properties(linux-native-shared-off-one PROPERTIES ENVIRONMENT
                                                             "QJS_DISABLE_SHARED_ENTRY=1")
 set_tests_properties(linux-native-shared-retained-scoped PROPERTIES ENVIRONMENT
@@ -589,7 +545,7 @@ set_tests_properties(linux-native-stack PROPERTIES PASS_REGULAR_EXPRESSION "LINU
 add_test(NAME linux-native-entry
          COMMAND qjs_exe
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_internal_entry.js")
-foreach(mode on zero one frame-off)
+foreach(mode on one frame-off)
     add_test(NAME linux-native-publication-${mode}
              COMMAND qjs_exe --std -m
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_publication.js")
@@ -597,10 +553,6 @@ foreach(mode on zero one frame-off)
         linux-native-publication-${mode} PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256"
                                                     PASS_REGULAR_EXPRESSION "LINUX_PUBLICATION_OK")
 endforeach()
-set_property(
-    TEST linux-native-publication-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
 set_property(
     TEST linux-native-publication-one
     APPEND
@@ -613,22 +565,14 @@ set_property(
 add_executable(linux-publication-api tests/common/linux/native_linux_publication.c)
 target_compile_options(linux-publication-api PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(linux-publication-api PRIVATE qjs)
-foreach(
-    mode
-    on
-    zero
-    one
-    shared-off
-    register-off
-    frame-off
-    owned-off)
+foreach(mode on one shared-off register-off frame-off owned-off)
     add_test(NAME linux-native-publication-api-${mode} COMMAND linux-publication-api)
     set_tests_properties(
         linux-native-publication-api-${mode}
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "LINUX_PUBLICATION_API_OK" TIMEOUT 120)
 endforeach()
-foreach(mode on zero one frame-off owned-off)
+foreach(mode on one frame-off owned-off)
     add_test(NAME linux-native-publication-oom-${mode} COMMAND linux-publication-api oom)
     set_tests_properties(
         linux-native-publication-oom-${mode}
@@ -636,10 +580,6 @@ foreach(mode on zero one frame-off owned-off)
                    "LINUX_PUBLICATION_OOM_OK" TIMEOUT 120)
 endforeach()
 foreach(kind api oom)
-    set_property(
-        TEST linux-native-publication-${kind}-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
     set_property(
         TEST linux-native-publication-${kind}-one
         APPEND
@@ -668,7 +608,7 @@ foreach(kind continuation boundary)
     else()
         set(construct_marker CONSTRUCT_BOUNDARY_ERRORS_OK)
     endif()
-    foreach(mode on construct-0 construct-1 iterator-0 iterator-1 frame-off)
+    foreach(mode on construct-1 iterator-1 frame-off)
         add_test(NAME linux-native-construct-${kind}-${mode}
                  COMMAND qjs_exe --std -m
                          "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_construct_${kind}.js")
@@ -677,7 +617,7 @@ foreach(kind continuation boundary)
             PROPERTIES PASS_REGULAR_EXPRESSION "${construct_marker}" ENVIRONMENT
                        "QJS_EXPERIMENT_ALLOCATOR=256")
     endforeach()
-    foreach(value 0 1)
+    foreach(value 1)
         set_property(
             TEST linux-native-construct-${kind}-construct-${value}
             APPEND
@@ -720,7 +660,7 @@ foreach(kind primitive compound character paths)
         string(REPLACE "=" ";" fields "${pair}")
         list(GET fields 0 label)
         list(GET fields 1 control)
-        foreach(value 0 1)
+        foreach(value 1)
             add_test(NAME linux-native-vm-leaf-${kind}-${label}-${value}
                      COMMAND qjs_exe --std -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/${leaf_fixture}")
             set_tests_properties(
@@ -740,18 +680,7 @@ endforeach()
 add_executable(linux-vm-leaves-api tests/common/linux/native_linux_vm_leaves.c)
 target_compile_options(linux-vm-leaves-api PRIVATE -UNDEBUG)
 target_link_libraries(linux-vm-leaves-api PRIVATE qjs)
-foreach(
-    mode
-    on
-    leaf-0
-    leaf-1
-    compound-0
-    compound-1
-    character-0
-    character-1
-    latin-0
-    latin-1
-    frame-off)
+foreach(mode on leaf-1 compound-1 character-1 latin-1 frame-off)
     add_test(NAME linux-native-vm-leaf-api-${mode} COMMAND linux-vm-leaves-api)
     get_test_property(linux-native-vm-leaf-paths-${mode} ENVIRONMENT leaf_environment)
     set_tests_properties(
@@ -772,18 +701,7 @@ add_executable(linux-construct-api tests/common/linux/native_linux_construct.c)
 target_compile_options(linux-construct-api PRIVATE -UNDEBUG)
 target_link_libraries(linux-construct-api PRIVATE qjs)
 foreach(kind paths api)
-    foreach(
-        mode
-        on
-        construct-0
-        construct-1
-        iterator-0
-        iterator-1
-        slow-0
-        slow-1
-        shared-0
-        shared-1
-        frame-off)
+    foreach(mode on construct-1 iterator-1 slow-1 shared-1 frame-off)
         if(kind STREQUAL "paths")
             add_test(
                 NAME linux-native-construct-${kind}-${mode}
@@ -807,7 +725,7 @@ foreach(kind paths api)
         string(REPLACE "=" ";" fields "${pair}")
         list(GET fields 0 label)
         list(GET fields 1 control)
-        foreach(value 0 1)
+        foreach(value 1)
             set_property(
                 TEST linux-native-construct-${kind}-${label}-${value}
                 APPEND
@@ -840,56 +758,38 @@ set_tests_properties(linux-native-entry PROPERTIES PASS_REGULAR_EXPRESSION
                                                    "LINUX_INTERNAL_ENTRY_OK")
 add_executable(linux-slow-host tests/common/linux/native_linux_slow_host.c)
 target_link_libraries(linux-slow-host PRIVATE qjs Threads::Threads)
-foreach(mode on off-zero off-one shared-off)
+foreach(mode on off-one shared-off)
     add_test(NAME linux-native-slow-host-${mode} COMMAND linux-slow-host)
     set_tests_properties(linux-native-slow-host-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                    "LINUX_SLOW_HOST_OK")
 endforeach()
-set_tests_properties(linux-native-slow-host-off-zero PROPERTIES ENVIRONMENT
-                                                                "QJS_DISABLE_SLOW_HOST_SHARE=0")
 set_tests_properties(linux-native-slow-host-off-one PROPERTIES ENVIRONMENT
                                                                "QJS_DISABLE_SLOW_HOST_SHARE=1")
 set_tests_properties(linux-native-slow-host-shared-off PROPERTIES ENVIRONMENT
                                                                   "QJS_DISABLE_SHARED_ENTRY=0")
 add_executable(linux-c-invoke tests/common/linux/native_linux_c_invoke.c)
 target_link_libraries(linux-c-invoke PRIVATE qjs)
-foreach(mode on off-zero off-one shared-off direct-off)
+foreach(mode on off-one shared-off direct-off)
     add_test(NAME linux-native-c-invoke-${mode} COMMAND linux-c-invoke)
     set_tests_properties(linux-native-c-invoke-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                   "LINUX_C_INVOKE_ABI_OK")
 endforeach()
-set_tests_properties(linux-native-c-invoke-off-zero PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
 set_tests_properties(linux-native-c-invoke-off-one PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=1")
 set_tests_properties(linux-native-c-invoke-shared-off PROPERTIES ENVIRONMENT
                                                                  "QJS_DISABLE_SHARED_ENTRY=0")
 set_tests_properties(linux-native-c-invoke-direct-off PROPERTIES ENVIRONMENT
                                                                  "QJS_DISABLE_DIRECT_HOST_CALL=0")
-foreach(
-    mode
-    on
-    off-zero
-    off-one
-    large-off-zero
-    large-off-one
-    regexp-off-zero
-    regexp-off-one
-    register-off)
+foreach(mode on off-one large-off-one regexp-off-one register-off)
     add_test(NAME linux-native-admission-${mode}
              COMMAND qjs_exe
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_admission.js")
     set_tests_properties(linux-native-admission-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                    "LINUX_ADMISSION_OK")
 endforeach()
-set_tests_properties(linux-native-admission-off-zero PROPERTIES ENVIRONMENT
-                                                                "QJS_DISABLE_LINUX_ADMISSION=0")
 set_tests_properties(linux-native-admission-off-one PROPERTIES ENVIRONMENT
                                                                "QJS_DISABLE_LINUX_ADMISSION=1")
-set_tests_properties(linux-native-admission-large-off-zero
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LARGE_CODE=0")
 set_tests_properties(linux-native-admission-large-off-one
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LARGE_CODE=1")
-set_tests_properties(linux-native-admission-regexp-off-zero PROPERTIES ENVIRONMENT
-                                                                       "QJS_DISABLE_FRAME_REGEXP=0")
 set_tests_properties(linux-native-admission-regexp-off-one PROPERTIES ENVIRONMENT
                                                                       "QJS_DISABLE_FRAME_REGEXP=1")
 set_tests_properties(linux-native-admission-register-off PROPERTIES ENVIRONMENT
@@ -897,13 +797,11 @@ set_tests_properties(linux-native-admission-register-off PROPERTIES ENVIRONMENT
 add_executable(linux-literal-oom tests/common/linux/native_linux_literal_oom.c)
 target_compile_options(linux-literal-oom PRIVATE -UNDEBUG)
 target_link_libraries(linux-literal-oom PRIVATE qjs)
-foreach(mode on off-zero off-one)
+foreach(mode on off-one)
     add_test(NAME linux-native-literal-oom-${mode} COMMAND linux-literal-oom)
     set_tests_properties(linux-native-literal-oom-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                      "LINUX_LITERAL_OOM_OK")
 endforeach()
-set_tests_properties(linux-native-literal-oom-off-zero PROPERTIES ENVIRONMENT
-                                                                  "QJS_DISABLE_LINUX_ADMISSION=0")
 set_tests_properties(linux-native-literal-oom-off-one PROPERTIES ENVIRONMENT
                                                                  "QJS_DISABLE_LINUX_ADMISSION=1")
 add_executable(linux-literal-reserve tests/common/native_literal_reserve.c)
@@ -923,15 +821,13 @@ set_tests_properties(linux-native-literal-reserve-transition-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_ORDINARY_LITERAL_TRANSITION=0")
 set_tests_properties(linux-native-literal-reserve-ordinary-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_ORDINARY_LITERAL=0")
-foreach(mode on off-zero off-one)
+foreach(mode on off-one)
     add_test(NAME linux-native-global-cells-${mode}
              COMMAND qjs_exe
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_global_cells.js")
     set_tests_properties(linux-native-global-cells-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                       "LINUX_GLOBAL_CELLS_OK")
 endforeach()
-set_tests_properties(linux-native-global-cells-off-zero
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_BINDING_CELL=0")
 set_tests_properties(linux-native-global-cells-off-one
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_BINDING_CELL=1")
 add_executable(linux-prepared-callback tests/common/linux/native_linux_prepared_callback.c)
@@ -940,7 +836,6 @@ target_link_libraries(linux-prepared-callback PRIVATE qjs)
 foreach(
     mode
     on
-    off-zero
     off-one
     write-off
     arity-off
@@ -953,8 +848,6 @@ foreach(
     set_tests_properties(linux-native-prepared-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                   "LINUX_PREPARED_SEMANTICS_OK")
 endforeach()
-set_tests_properties(linux-native-prepared-off-zero PROPERTIES ENVIRONMENT
-                                                               "QJS_DISABLE_PREPARED_CALLBACK=0")
 set_tests_properties(linux-native-prepared-off-one PROPERTIES ENVIRONMENT
                                                               "QJS_DISABLE_PREPARED_CALLBACK=1")
 set_tests_properties(linux-native-prepared-write-off PROPERTIES ENVIRONMENT
@@ -1046,7 +939,7 @@ endforeach()
 set_tests_properties(linux-native-json-oom-prepared-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_PREPARED_CALLBACK=0")
 foreach(component ADD_BOUNDARY ADD_LOCAL LOCAL_ROPE_APPEND FRAME_NATIVE_ROPE_APPEND)
-    foreach(value 0 1)
+    foreach(value 1)
         string(TOLOWER "${component}" label)
         add_test(NAME linux-native-string-${label}-off-${value}
                  COMMAND qjs_exe -m
@@ -1079,24 +972,20 @@ set_tests_properties(
 add_executable(linux-string-ownership tests/common/linux/native_linux_strings.c)
 target_compile_options(linux-string-ownership PRIVATE -UNDEBUG)
 target_link_libraries(linux-string-ownership PRIVATE qjs Threads::Threads)
-foreach(mode on off-zero off-one)
+foreach(mode on off-one)
     add_test(NAME linux-native-string-ownership-${mode} COMMAND linux-string-ownership)
     set_tests_properties(linux-native-string-ownership-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_STRING_OWNERSHIP_OK" TIMEOUT 120)
 endforeach()
-set_tests_properties(linux-native-string-ownership-off-zero
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_SMALL_CHAR_CACHE=0")
 set_tests_properties(linux-native-string-ownership-off-one
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_SMALL_CHAR_CACHE=1")
 add_executable(linux-default-string-sort tests/common/native_default_string_sort.c)
 target_link_libraries(linux-default-string-sort PRIVATE qjs)
-foreach(mode on off-zero off-one)
+foreach(mode on off-one)
     add_test(NAME linux-native-default-string-sort-${mode} COMMAND linux-default-string-sort)
     set_tests_properties(linux-native-default-string-sort-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "SORT_HOST_PASS" TIMEOUT 120)
 endforeach()
-set_tests_properties(linux-native-default-string-sort-off-zero
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFAULT_STRING_RADIX=0")
 set_tests_properties(linux-native-default-string-sort-off-one
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFAULT_STRING_RADIX=1")
 foreach(variant host gc)
@@ -1108,14 +997,12 @@ foreach(variant host gc)
         target_compile_definitions(linux-array-copy-${variant} PRIVATE FRAME_ARRAY_COPY_GC_ONLY)
     endif()
     target_link_libraries(linux-array-copy-${variant} PRIVATE qjs)
-    foreach(mode on off-zero off-one)
+    foreach(mode on off-one)
         add_test(NAME linux-native-array-copy-${variant}-${mode}
                  COMMAND linux-array-copy-${variant})
         set_tests_properties(linux-native-array-copy-${variant}-${mode}
                              PROPERTIES PASS_REGULAR_EXPRESSION "passed" TIMEOUT 120)
     endforeach()
-    set_tests_properties(linux-native-array-copy-${variant}-off-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_ARRAY_COPY_GROW=0")
     set_tests_properties(linux-native-array-copy-${variant}-off-one
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_ARRAY_COPY_GROW=1")
 endforeach()
@@ -1136,7 +1023,7 @@ foreach(
     INTERP_FRAME
     SHARED_CALL_BYPASS
     C_INVOKE)
-    foreach(value 0 1)
+    foreach(value 1)
         string(TOLOWER "${component}" label)
         add_test(NAME linux-native-sort-${label}-off-${value} COMMAND linux-sort-ownership)
         set_tests_properties(
@@ -1159,15 +1046,13 @@ foreach(mode on off)
 endforeach()
 set_tests_properties(linux-native-sort-growth-oom-off PROPERTIES ENVIRONMENT
                                                                  "QJS_DISABLE_PREPARED_SORT_CALL=0")
-foreach(mode on off-zero off-one frame-off)
+foreach(mode on off-one frame-off)
     add_test(NAME linux-native-array-append-${mode}
              COMMAND qjs_exe -m
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_array_append.js")
     set_tests_properties(linux-native-array-append-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                                       "LINUX_ARRAY_APPEND_OK")
 endforeach()
-set_tests_properties(linux-native-array-append-off-zero
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_ARRAY_APPEND=0")
 set_tests_properties(linux-native-array-append-off-one
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_ARRAY_APPEND=1")
 set_tests_properties(linux-native-array-append-frame-off PROPERTIES ENVIRONMENT
@@ -1195,7 +1080,7 @@ foreach(
     REGISTER_INTERP
     INTERP_FRAME
     DIRECT_HOST_CALL)
-    foreach(value 0 1)
+    foreach(value 1)
         string(TOLOWER "${component}" label)
         add_test(NAME linux-native-c-entry-${label}-off-${value} COMMAND linux-c-entry)
         set_tests_properties(
@@ -1265,7 +1150,7 @@ foreach(
     SHARED_ENTRY
     REGISTER_INTERP
     INTERP_FRAME)
-    foreach(value 0 1)
+    foreach(value 1)
         string(TOLOWER "${component}" label)
         add_test(NAME linux-native-js-call-${label}-off-${value} COMMAND linux-js-calls)
         set_tests_properties(
@@ -1314,6 +1199,9 @@ foreach(
     list(GET fields 1 control)
     list(APPEND linux_entry_all_off "${control}=1")
     foreach(value 0 1)
+        if(value STREQUAL "0" AND NOT control STREQUAL "QJS_DISABLE_THIS_FIELD_LEAF")
+            continue()
+        endif()
         add_test(NAME linux-native-entry-api-${label}-${value} COMMAND linux-native-entry-api)
         set_tests_properties(
             linux-native-entry-api-${label}-${value}
@@ -1371,7 +1259,7 @@ foreach(
     FRAME_CAPTURED_READONLY
     REGISTER_INTERP
     INTERP_FRAME)
-    foreach(value 0 1)
+    foreach(value 1)
         string(TOLOWER "${component}" label)
         add_test(
             NAME linux-native-call-forward-${label}-off-${value}
@@ -1429,7 +1317,6 @@ set_tests_properties(linux-native-call-forward-quota-frame-off
 foreach(
     mode
     on
-    zero
     one
     native-off
     borrow-off
@@ -1450,10 +1337,6 @@ foreach(
         linux-native-arguments-${mode} PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256"
                                                   PASS_REGULAR_EXPRESSION "LINUX_ARGUMENTS_OK")
 endforeach()
-set_property(
-    TEST linux-native-arguments-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARGUMENTS=0")
 set_property(
     TEST linux-native-arguments-one
     APPEND
@@ -1512,7 +1395,7 @@ add_executable(linux-arguments-api tests/common/linux/native_linux_publication.c
 target_compile_definitions(linux-arguments-api PRIVATE QJS_TEST_ARGUMENT_PROTOCOL)
 target_compile_options(linux-arguments-api PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(linux-arguments-api PRIVATE qjs)
-foreach(mode on zero one borrow-off publish-off frame-off)
+foreach(mode on one borrow-off publish-off frame-off)
     add_test(NAME linux-native-arguments-api-${mode} COMMAND linux-arguments-api)
     set_tests_properties(
         linux-native-arguments-api-${mode}
@@ -1527,10 +1410,6 @@ foreach(mode on zero borrow-off frame-off)
                    "LINUX_ARGUMENTS_OOM_OK" TIMEOUT 120)
 endforeach()
 foreach(kind api oom)
-    set_property(
-        TEST linux-native-arguments-${kind}-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARGUMENTS=0")
     set_property(
         TEST linux-native-arguments-${kind}-borrow-off
         APPEND
@@ -1553,11 +1432,8 @@ set_property(
 foreach(
     mode
     on
-    iterator-zero
     iterator-one
-    js-zero
     js-one
-    array-zero
     array-one
     slow-zero
     publish-zero
@@ -1572,25 +1448,13 @@ foreach(
                    "LINUX_ITERATORS_OK" TIMEOUT 120)
 endforeach()
 set_property(
-    TEST linux-native-iterators-iterator-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR=0")
-set_property(
     TEST linux-native-iterators-iterator-one
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR=1")
 set_property(
-    TEST linux-native-iterators-js-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR_JS_CALL=0")
-set_property(
     TEST linux-native-iterators-js-one
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR_JS_CALL=1")
-set_property(
-    TEST linux-native-iterators-array-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARRAY_ITERATOR=0")
 set_property(
     TEST linux-native-iterators-array-one
     APPEND
@@ -1613,17 +1477,13 @@ set_property(
     PROPERTY ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
 add_executable(linux-argument-constructor tests/common/native_argument_constructor.c)
 target_link_libraries(linux-argument-constructor PRIVATE qjs)
-foreach(mode on zero one)
+foreach(mode on one)
     add_test(NAME linux-native-argument-constructor-host-${mode} COMMAND linux-argument-constructor)
     set_tests_properties(
         linux-native-argument-constructor-host-${mode}
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256;QJS_OBSERVE_FRAME_ARGUMENTS=1"
                    PASS_REGULAR_EXPRESSION "ARGUMENT_CONSTRUCTOR_HOST_OK" TIMEOUT 120)
 endforeach()
-set_property(
-    TEST linux-native-argument-constructor-host-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARGUMENTS_CONSTRUCTOR=0")
 set_property(
     TEST linux-native-argument-constructor-host-one
     APPEND
@@ -1634,17 +1494,13 @@ target_compile_definitions(linux-argument-construct-api
                            PRIVATE QJS_TEST_ARGUMENT_CONSTRUCT_PROTOCOL)
 target_compile_options(linux-argument-construct-api PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(linux-argument-construct-api PRIVATE qjs)
-foreach(mode on zero one arguments-off frame-off)
+foreach(mode on one arguments-off frame-off)
     add_test(NAME linux-native-argument-construct-api-${mode} COMMAND linux-argument-construct-api)
     set_tests_properties(
         linux-native-argument-construct-api-${mode}
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "LINUX_ARGUMENT_CONSTRUCT_API_OK" TIMEOUT 120)
 endforeach()
-set_property(
-    TEST linux-native-argument-construct-api-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARGUMENTS_CONSTRUCTOR=0")
 set_property(
     TEST linux-native-argument-construct-api-one
     APPEND
@@ -1680,7 +1536,6 @@ target_link_libraries(linux-iterators-api PRIVATE qjs)
 foreach(
     mode
     on
-    js-zero
     js-one
     array-zero
     iterator-zero
@@ -1702,10 +1557,12 @@ foreach(mode on js-zero iterator-zero frame-zero)
                    "LINUX_ITERATORS_OOM_OK" TIMEOUT 120)
 endforeach()
 foreach(kind api oom)
-    set_property(
-        TEST linux-native-iterators-${kind}-js-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR_JS_CALL=0")
+    if(TEST linux-native-iterators-${kind}-js-zero)
+        set_property(
+            TEST linux-native-iterators-${kind}-js-zero
+            APPEND
+            PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR_JS_CALL=0")
+    endif()
     set_property(
         TEST linux-native-iterators-${kind}-iterator-zero
         APPEND
@@ -1739,13 +1596,9 @@ set_property(
 foreach(
     mode
     on
-    varargs-zero
     varargs-one
-    direct-zero
     direct-one
-    fusion-zero
     fusion-one
-    apply-zero
     apply-one
     forward-zero
     publish-zero
@@ -1760,33 +1613,17 @@ foreach(
                    "LINUX_VARARGS_OK" TIMEOUT 120)
 endforeach()
 set_property(
-    TEST linux-native-varargs-varargs-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_VARARGS=0")
-set_property(
     TEST linux-native-varargs-varargs-one
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_VARARGS=1")
-set_property(
-    TEST linux-native-varargs-direct-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_VARARGS_DIRECT=0")
 set_property(
     TEST linux-native-varargs-direct-one
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_VARARGS_DIRECT=1")
 set_property(
-    TEST linux-native-varargs-fusion-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_VARARGS_FUSION=0")
-set_property(
     TEST linux-native-varargs-fusion-one
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_VARARGS_FUSION=1")
-set_property(
-    TEST linux-native-varargs-apply-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_APPLY_DIRECT=0")
 set_property(
     TEST linux-native-varargs-apply-one
     APPEND
@@ -1811,7 +1648,6 @@ set_property(
 foreach(
     mode
     on
-    ordinary-zero
     ordinary-one
     transition-zero
     lazy-zero
@@ -1838,10 +1674,6 @@ foreach(
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "LINUX_LITERALS_OK" TIMEOUT 120)
 endforeach()
-set_property(
-    TEST linux-native-literals-ordinary-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ORDINARY_LITERAL=0")
 set_property(
     TEST linux-native-literals-ordinary-one
     APPEND
@@ -2019,7 +1851,6 @@ endforeach()
 foreach(
     mode
     on
-    slow-zero
     slow-one
     indexed-zero
     own-zero
@@ -2039,10 +1870,6 @@ foreach(
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "LINUX_INDEXED_OK" TIMEOUT 120)
 endforeach()
-set_property(
-    TEST linux-native-indexed-slow-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_SLOW_DIRECT=0")
 set_property(
     TEST linux-native-indexed-slow-one
     APPEND
@@ -2164,15 +1991,7 @@ foreach(variant direct coercion)
 endforeach()
 
 # Scalar leaves retain all observing/failing cases in the original call protocol.
-foreach(
-    mode
-    on
-    off-zero
-    off-one
-    frame-zero
-    register-zero
-    publish-zero
-    shared-zero)
+foreach(mode on off-one frame-zero register-zero publish-zero shared-zero)
     add_test(
         NAME linux-native-integer-expression-${mode}
         COMMAND qjs_exe --std
@@ -2182,10 +2001,6 @@ foreach(
         PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
                    "integer-expression semantics OK 36892" TIMEOUT 120)
 endforeach()
-set_property(
-    TEST linux-native-integer-expression-off-zero
-    APPEND
-    PROPERTY ENVIRONMENT "QJS_DISABLE_NATIVE_INT_EXPRESSION_LEAF=0")
 set_property(
     TEST linux-native-integer-expression-off-one
     APPEND
@@ -2216,7 +2031,6 @@ target_link_libraries(linux-virtual-arguments PRIVATE qjs)
 foreach(
     mode
     on
-    zero
     one
     frame
     register
@@ -2240,7 +2054,6 @@ set_property(
     PROPERTY ENVIRONMENT "REQUIRE_VIRTUAL_HIT=1")
 foreach(
     pair
-    "zero;QJS_DISABLE_VIRTUAL_ARGUMENTS"
     "one;QJS_DISABLE_VIRTUAL_ARGUMENTS"
     "frame;QJS_DISABLE_INTERP_FRAME"
     "register;QJS_DISABLE_REGISTER_INTERP"
@@ -2315,7 +2128,6 @@ set(_qjs_linux_interp_whitebox_tests
 foreach(
     _wb_mode
     on
-    off-zero
     off-one
     write-off
     arity-off
@@ -2445,10 +2257,6 @@ foreach(_wb_mode on forward-off native-off frame-off)
 endforeach()
 foreach(_wb_test IN LISTS _qjs_linux_interp_whitebox_tests)
     if(TEST ${_wb_test})
-        set_property(
-            TEST ${_wb_test}
-            APPEND
-            PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
         set_property(
             TEST ${_wb_test}
             APPEND

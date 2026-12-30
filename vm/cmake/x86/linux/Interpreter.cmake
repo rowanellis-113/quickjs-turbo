@@ -103,6 +103,8 @@ file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/*.inc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/*.json")
+list(FILTER qjs_linux_generator_inputs EXCLUDE REGEX "/src/(common|x86/common)/jit/.*\\.(inc|h)$")
+list(APPEND qjs_linux_generator_inputs "${CMAKE_CURRENT_SOURCE_DIR}/src/common/jit/tjit_arena.h")
 file(GLOB qjs_linux_assembly_inputs CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/linux/*.inc")
 add_custom_command(
@@ -192,10 +194,10 @@ add_custom_command(
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/common/array_own.S"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/mingw64/mingw-string_index_entry.S"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/common/value/instanceof.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/win64/mingw64/mingw-arguments.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/win64/mingw64/mingw-argument-constructor.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/win64/mingw64/mingw-apply-forward.c"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/win64/mingw64/mingw-ordinary_literal.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/kernel/ordinary-arguments.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/kernel/argument-constructor.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/kernel/apply-forward.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/common/kernel/ordinary-literal.c"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/mingw64/mingw-ordinary_literal_entry.S"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/mingw64/mingw-arguments_entry.S"
             "${CMAKE_CURRENT_SOURCE_DIR}/asm/x86/win64/mingw64/mingw-arguments_access.S"

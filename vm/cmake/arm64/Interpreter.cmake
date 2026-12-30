@@ -56,10 +56,7 @@ file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/kernel/*.inc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/common/linux/*.inc"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/linux/*.inc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/jit/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/jit/*.inc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/common/jit/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/common/jit/*.inc")
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/jit/tjit_arena.h")
 add_custom_command(
     OUTPUT "${qjs_arm_vm_core}"
            "${qjs_arm_vm_dir}/interpreter-aarch64-number-dataflow.S"

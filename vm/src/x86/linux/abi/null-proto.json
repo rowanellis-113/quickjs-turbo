@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "owners": {
-    "tools/x86/common/codegen/null-proto.py": "3cfd1c3a79b12e297e2390bad7c99dbf423b9c81a8e9be5eac77cfa9483aeaaf",
-    "tools/x86/common/codegen/null-arena.py": "71b72072d0042860f0f0105a89bcc70db6d02ab42b512a610635bcee41530193",
+    "tools/x86/common/codegen/null-proto.py": "1e0783e567193d2743e33c889402cab19e9641238c5e1f274fd6387f00aabea3",
+    "tools/x86/common/codegen/null-arena.py": "c1dc257fab18863bf7656f2dd4c5998c16c8f658fefe9d007870849db3db7df2",
     "asm/x86/win64/mingw64/mingw-arguments_entry.S": "9052280733e3715cb9870aea7e336ca0e68c2103ac0c794b7d6a93195c403a3a"
   },
   "scope": "Complete default GNU native null-prototype admission,VM and warm allocator;actual Linux source types and SysV aggregate ABI"

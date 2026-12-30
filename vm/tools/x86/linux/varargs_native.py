@@ -19,8 +19,8 @@ from c_workers import module, replace_one
 OWNERS = (
     "tools/x86/common/codegen/varargs.py",
     "tools/x86/common/codegen/call-forward.py",
-    "src/x86/win64/mingw64/mingw-apply-forward.c",
-    "src/x86/win64/mingw64/mingw-arguments.c",
+    "src/common/kernel/apply-forward.c",
+    "src/common/kernel/ordinary-arguments.c",
 )
 
 

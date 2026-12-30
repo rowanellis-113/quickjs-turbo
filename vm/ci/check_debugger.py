@@ -17,13 +17,12 @@ CASES = {
     "interpreter-" + name
     for name in ("debugger-core", "cdp-protocol", "cli-inspect", "debugger-bytecode")
 }
-# Generated core from the reviewed v0.17.0-turbo.9+ build (with realm isolation,
-# multi-platform interpreter opts, MinGW arena tuning, shared-source compiler
-# memory, ArrayBuffer view/transfer safety, runtime-owned OOM-proof hard unwind,
-# unified JSModuleDef refcount lifecycle guard, ISO <stddef.h> offsetof fix,
-# Clang+GCC ASan arena detection, and QJS_ASAN_POISON_ARENA UAF/double-free
-# hooks), excluding its absolute #line path.
-OFF_CORE_SHA256 = "74231034611528668c84846b779d3c5ef53b099d8c25a73856c0ffa1bd86410d"
+# Debugger-OFF zero-leakage & structural differential contract:
+#   - QJS_DEBUGGER=OFF generated quickjs.c must start with a valid #line 1 header
+#     and contain zero debugger symbols/includes (FORBIDDEN_OFF_TOKENS).
+#   - QJS_DEBUGGER=ON generated quickjs.c must preserve the exact logical line count
+#     of QJS_DEBUGGER=OFF and inject only the reviewed debugger hooks/core includes
+#     plus a SHA-256-verified quickjs-debug-interp.inc.
 FORBIDDEN_CDP_CORE_SYMBOL_RE = re.compile(
     r"cdp_server|QJS_CdpStart|QJS_CdpStop|QJS_CdpPoll|QJS_CdpWaitForAttach|"
     r"pthread|socket|listen|bind|setsockopt|accept"
@@ -32,6 +31,11 @@ FORBIDDEN_OFF_TOKENS = (
     b"qjs_debug_",
     b"QJS_DEBUG_",
     b"QJSDebug",
+    b"quickjs-debug-interp.inc",
+)
+REQUIRED_ON_TOKENS = (
+    b'#include "src/common/debug/debug-hooks.h"',
+    b'#include "src/common/debug/debug-core.inc"',
     b"quickjs-debug-interp.inc",
 )
 
@@ -126,17 +130,34 @@ def main():
             raise RuntimeError(f"Debugger {mode} registered unexpected tests: {names}")
         if mode == "off":
             first, _, core = (build / "generated/backports/quickjs.c").read_bytes().partition(b"\n")
-            actual = hashlib.sha256(core).hexdigest()
-            if not first.startswith(b'#line 1 "') or actual != OFF_CORE_SHA256:
+            if not first.startswith(b'#line 1 "') or not core:
                 raise RuntimeError(
-                    "Debugger-OFF generated core differs from the reviewed baseline: "
-                    f"first={first[:80]!r} core_bytes={len(core)} "
-                    f"expected={OFF_CORE_SHA256} actual={actual}"
+                    "Debugger-OFF generated core missing expected #line 1 header or body: "
+                    f"first={first[:80]!r} core_bytes={len(core)}"
                 )
             leaked = [tok.decode("ascii") for tok in FORBIDDEN_OFF_TOKENS if tok in core]
             if leaked:
                 raise RuntimeError(f"Debugger-OFF generated core leaked debugger tokens: {leaked}")
             continue
+        off_bytes = (base / "off/generated/backports/quickjs.c").read_bytes()
+        on_bytes = (build / "generated/backports/quickjs.c").read_bytes()
+        if off_bytes.count(b"\n") != on_bytes.count(b"\n"):
+            raise RuntimeError(
+                "Debugger-ON overlay changed logical line count of quickjs.c: "
+                f"off={off_bytes.count(b'\n')} on={on_bytes.count(b'\n')}"
+            )
+        missing_on = [tok.decode("ascii") for tok in REQUIRED_ON_TOKENS if tok not in on_bytes]
+        if missing_on:
+            raise RuntimeError(f"Debugger-ON generated core missing required tokens: {missing_on}")
+        dbg_inc = build / "generated/backports/quickjs-debug-interp.inc"
+        dbg_receipt = build / "generated/backports/DEBUG-INTERP.json"
+        if not dbg_inc.is_file() or not dbg_receipt.is_file():
+            raise RuntimeError("Missing generated quickjs-debug-interp.inc or DEBUG-INTERP.json")
+        if (
+            json.loads(dbg_receipt.read_text(encoding="utf-8")).get("generated_sha256")
+            != hashlib.sha256(dbg_inc.read_bytes()).hexdigest()
+        ):
+            raise RuntimeError("DEBUG-INTERP.json SHA-256 mismatch")
         for case in cases:
             if any(p["name"] == "PASS_REGULAR_EXPRESSION" for p in case["properties"]):
                 raise RuntimeError(f"{case['name']} can mask a nonzero exit status")

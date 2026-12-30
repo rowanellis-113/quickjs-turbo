@@ -87,6 +87,130 @@ def native_instanceof_enabled(build):
     )
 
 
+def finish_preserving_tail(coff, raw, path):
+    end = coff.string_offset + struct.unpack_from("<I", raw, coff.string_offset)[0]
+    result = bytearray(coff.finish())
+    shift = len(result) - len(raw)
+    for rec in coff.section_records:
+        for field in (20, 24, 28):
+            at = rec["pos"] + field
+            value = struct.unpack_from("<I", raw, at)[0]
+            if value and value >= end:
+                struct.pack_into("<I", result, at, value + shift)
+    path.write_bytes(result)
+
+
+def append(gas, diagnostics, out):
+    # The old VM has fixed 256-entry opcode storage. Redirect only the eight
+    # previous invalid slots; derived Clean/Dirty tables copy these entries.
+    abi_layout = current_abi()
+    abi_fields = abi_layout["offsets"]
+    source = Path(__file__).resolve().parents[4]
+    # DEF definitions form the final bytecode table; def are temporary parser
+    # opcodes and are excluded by the shared register generator.
+    names = [
+        m[1]
+        for m in re.finditer(
+            r"^DEF\(\s*(\w+)\s*,", _frame_source_file(source, "quickjs-opcode.h").read_text(), re.M
+        )
+    ]
+    begin = gas.index("interp_table:") + 1
+    replacements = []
+    for name in OPS:
+        at = begin + names.index(name)
+        assert gas[at] == ".quad interp_slow", (name, gas[at])
+        gas[at] = ".quad JS_FrameIteratorEntry_" + name
+        replacements.append(dict(opcode=name, slot=names.index(name)))
+    code = [".intel_syntax noprefix", '.section .qjsiter,"xr"']
+    ranges = []
+    for name in OPS:
+        label = "JS_FrameIteratorEntry_" + name
+        code += [
+            ".p2align 4",
+            ".globl " + label + ", " + label + "_end",
+            ".def " + label + "; .scl 2; .type 32; .endef",
+            label + ":",
+        ]
+        if not diagnostics:
+            code += [
+                "lea r10, [rip+JS_FramePublishDirtyTable]",
+                "cmp rdi, r10",
+                "jne " + label + "_published",
+                "lea rdi, [rip+JS_FramePublishTable]",
+            ]
+        code += [
+            "mov r10, QWORD PTR [rbx+56]",
+            f"mov QWORD PTR [r10+{abi_fields['JSRuntime.current_stack_frame']}], rbp",
+        ]
+        if not diagnostics:
+            code += [label + "_published:"]
+        if diagnostics:
+            code += ["inc QWORD PTR [rbx+144+" + str(names.index(name) * 8) + "]"]
+        code += [
+            "mov QWORD PTR [rbx], rbp",
+            "mov QWORD PTR [rbx+16], r12",
+            "mov QWORD PTR [rbx+24], r13",
+            "mov rcx, rbx",
+            "call JS_FrameIteratorOp_" + name,
+            "test eax, eax",
+            "jz JS_FrameNativeLifetimeResume",
+            "mov rbp, QWORD PTR [rbx]",
+            "mov r12, QWORD PTR [rbx+16]",
+            "mov r13, QWORD PTR [rbx+24]",
+            "jmp interp_exit",
+            label + "_end:",
+        ]
+        ranges.append(label)
+    resume = "JS_FrameIteratorHostResume"
+    code += [
+        ".p2align 4",
+        ".globl " + resume + ", " + resume + "_end",
+        resume + ":",
+        "test eax, eax",
+        "jnz interp_exit",
+        "jmp JS_FrameNativeLifetimeResume",
+        resume + "_end:",
+        ".p2align 2",
+        "JS_FrameIteratorEntry_unwind:",
+        ".byte 33, 0, 0, 0",
+        ".rva JS_FrameInterp, JS_FrameInterp_end, JS_FrameInterp_unwind",
+        '.section .pdata$zzzzzzzzzzzzzziterator,"dr"',
+        ".p2align 2",
+    ]
+    for label in ranges + [resume]:
+        code += [".rva " + label + ", " + label + "_end, JS_FrameIteratorEntry_unwind"]
+    (out / "quickjs-interpreter-iterator-win64.S").write_text(
+        "\n".join(code) + "\n", encoding="utf-8"
+    )
+    # Host exceptions can now be caught inside this activation. Keep the old
+    # return PC/shape, redirect the final near JMP to inspect the slow event.
+    for stream, label in ((gas, "interp_host_exception"),):
+        at = stream.index(label + ":")
+        end = stream.index("jmp interp_exit", at)
+        assert end - at in (5, 6, 7)
+        stream[end] = "jmp " + resume
+    publish = out / "quickjs-interpreter-publish-win64.S"
+    if not diagnostics:
+        text = publish.read_text(encoding="utf-8")
+        needle = "dirty_interp_host_exception:\nmov rcx, rbx\ncall JS_FramePublishBefore_FrameInterpSlow\nmov rbp, QWORD PTR [rbx]\nmov r12, QWORD PTR [rbx+16]\nmov r13, QWORD PTR [rbx+24]\njmp interp_exit"
+        assert text.count(needle) == 1
+        text = text.replace(needle, needle.rsplit("\n", 1)[0] + "\njmp " + resume)
+        publish.write_text(text, encoding="utf-8")
+    (out / "quickjs-interpreter-iterator-asm.json").write_text(
+        json.dumps(
+            dict(
+                opcode_slots=replacements,
+                host_exception_resume=True,
+                frame_bytes=128,
+                no_old_instruction_size_change=True,
+            ),
+            indent=2,
+        )
+        + "\n"
+    )
+    module(source, "iterator-fast").append(out, diagnostics)
+
+
 def generate(source, build, out, native_instanceof=False):
     original = _frame_source_text(source, "quickjs-interpreter-loop.h")
     opcode_bodies, exception_loop = bodies(source)
@@ -308,396 +432,3 @@ exception:
         )
         + "\n"
     )
-
-
-def finish_preserving_tail(coff, raw, path):
-    end = coff.string_offset + struct.unpack_from("<I", raw, coff.string_offset)[0]
-    result = bytearray(coff.finish())
-    shift = len(result) - len(raw)
-    for rec in coff.section_records:
-        for field in (20, 24, 28):
-            at = rec["pos"] + field
-            value = struct.unpack_from("<I", raw, at)[0]
-            if value and value >= end:
-                struct.pack_into("<I", result, at, value + shift)
-    path.write_bytes(result)
-
-
-def compile_extra(source, build, out):
-    compiler = module(source, "atod")
-    old_argv = compiler.win_argv
-    compiler.win_argv = lambda command: [x for x in old_argv(command) if not x.startswith("-g")] + [
-        "-g0"
-    ]
-    native_instanceof = native_instanceof_enabled(build)
-    compiler.compile_extra(
-        source,
-        build,
-        out,
-        generator=lambda src, target: generate(
-            src, build, target, native_instanceof=native_instanceof
-        ),
-        filename="quickjs-interpreter-iterator.c",
-        late_name=".qjsiter",
-    )
-
-
-def append(gas, diagnostics, out):
-    # The old VM has fixed 256-entry opcode storage. Redirect only the eight
-    # previous invalid slots; derived Clean/Dirty tables copy these entries.
-    abi_layout = current_abi()
-    abi_fields = abi_layout["offsets"]
-    source = Path(__file__).resolve().parents[4]
-    # DEF definitions form the final bytecode table; def are temporary parser
-    # opcodes and are excluded by the shared register generator.
-    names = [
-        m[1]
-        for m in re.finditer(
-            r"^DEF\(\s*(\w+)\s*,", _frame_source_file(source, "quickjs-opcode.h").read_text(), re.M
-        )
-    ]
-    begin = gas.index("interp_table:") + 1
-    replacements = []
-    for name in OPS:
-        at = begin + names.index(name)
-        assert gas[at] == ".quad interp_slow", (name, gas[at])
-        gas[at] = ".quad JS_FrameIteratorEntry_" + name
-        replacements.append(dict(opcode=name, slot=names.index(name)))
-    code = [".intel_syntax noprefix", '.section .qjsiter,"xr"']
-    ranges = []
-    for name in OPS:
-        label = "JS_FrameIteratorEntry_" + name
-        code += [
-            ".p2align 4",
-            ".globl " + label + ", " + label + "_end",
-            ".def " + label + "; .scl 2; .type 32; .endef",
-            label + ":",
-        ]
-        if not diagnostics:
-            code += [
-                "lea r10, [rip+JS_FramePublishDirtyTable]",
-                "cmp rdi, r10",
-                "jne " + label + "_published",
-                "lea rdi, [rip+JS_FramePublishTable]",
-            ]
-        code += [
-            "mov r10, QWORD PTR [rbx+56]",
-            f"mov QWORD PTR [r10+{abi_fields['JSRuntime.current_stack_frame']}], rbp",
-        ]
-        if not diagnostics:
-            code += [label + "_published:"]
-        if diagnostics:
-            code += ["inc QWORD PTR [rbx+144+" + str(names.index(name) * 8) + "]"]
-        code += [
-            "mov QWORD PTR [rbx], rbp",
-            "mov QWORD PTR [rbx+16], r12",
-            "mov QWORD PTR [rbx+24], r13",
-            "mov rcx, rbx",
-            "call JS_FrameIteratorOp_" + name,
-            "test eax, eax",
-            "jz JS_FrameNativeLifetimeResume",
-            "mov rbp, QWORD PTR [rbx]",
-            "mov r12, QWORD PTR [rbx+16]",
-            "mov r13, QWORD PTR [rbx+24]",
-            "jmp interp_exit",
-            label + "_end:",
-        ]
-        ranges.append(label)
-    resume = "JS_FrameIteratorHostResume"
-    code += [
-        ".p2align 4",
-        ".globl " + resume + ", " + resume + "_end",
-        resume + ":",
-        "test eax, eax",
-        "jnz interp_exit",
-        "jmp JS_FrameNativeLifetimeResume",
-        resume + "_end:",
-        ".p2align 2",
-        "JS_FrameIteratorEntry_unwind:",
-        ".byte 33, 0, 0, 0",
-        ".rva JS_FrameInterp, JS_FrameInterp_end, JS_FrameInterp_unwind",
-        '.section .pdata$zzzzzzzzzzzzzziterator,"dr"',
-        ".p2align 2",
-    ]
-    for label in ranges + [resume]:
-        code += [".rva " + label + ", " + label + "_end, JS_FrameIteratorEntry_unwind"]
-    (out / "quickjs-interpreter-iterator-win64.S").write_text(
-        "\n".join(code) + "\n", encoding="utf-8"
-    )
-    # Host exceptions can now be caught inside this activation. Keep the old
-    # return PC/shape, redirect the final near JMP to inspect the slow event.
-    for stream, label in ((gas, "interp_host_exception"),):
-        at = stream.index(label + ":")
-        end = stream.index("jmp interp_exit", at)
-        assert end - at in (5, 6, 7)
-        stream[end] = "jmp " + resume
-    publish = out / "quickjs-interpreter-publish-win64.S"
-    if not diagnostics:
-        text = publish.read_text(encoding="utf-8")
-        needle = "dirty_interp_host_exception:\nmov rcx, rbx\ncall JS_FramePublishBefore_FrameInterpSlow\nmov rbp, QWORD PTR [rbx]\nmov r12, QWORD PTR [rbx+16]\nmov r13, QWORD PTR [rbx+24]\njmp interp_exit"
-        assert text.count(needle) == 1
-        text = text.replace(needle, needle.rsplit("\n", 1)[0] + "\njmp " + resume)
-        publish.write_text(text, encoding="utf-8")
-    (out / "quickjs-interpreter-iterator-asm.json").write_text(
-        json.dumps(
-            dict(
-                opcode_slots=replacements,
-                host_exception_resume=True,
-                frame_bytes=128,
-                no_old_instruction_size_change=True,
-            ),
-            indent=2,
-        )
-        + "\n"
-    )
-    module(source, "iterator-fast").append(out, diagnostics)
-
-
-def route(
-    path,
-    source,
-    objdump,
-    targets=None,
-    label="iterator",
-    excluded_sections=(),
-    caller=None,
-    conditional=False,
-):
-    adapter = module(source, "object-adapter")
-    raw = path.read_bytes()
-    coff = adapter.Coff(raw)
-    routes = []
-    if caller:
-        entry = coff.symbols[caller]
-        end = min(
-            x["value"]
-            for x in coff.all_symbols.values()
-            if x["section"] == entry["section"] and x["type"] == 32 and x["value"] > entry["value"]
-        )
-
-        def accepted(section, pc):
-            return section == entry["section"] and entry["value"] <= pc < end
-    else:
-
-        def accepted(section, pc):
-            return True
-
-    targets = targets or {
-        "JS_FrameValidateNativeNull": "JS_FrameIteratorValidateSelect",
-        "JS_FrameInterpSlow": "JS_FrameIteratorSlowSelect",
-    }
-    external = {n: coff.external(t) for n, t in targets.items()}
-    section_names = []
-    for section in coff.sections:
-        name = section["name"]
-        if name.startswith("/"):
-            start = int(name[1:])
-            name = coff.strings[start : coff.strings.index(0, start)].decode()
-        section_names.append(name)
-    executable = [
-        n
-        for n, r in zip(section_names, coff.section_records)
-        if r["flags"] & 0x20000000 and n not in excluded_sections
-    ]
-    listing = subprocess.check_output(
-        [
-            str(objdump),
-            "-D",
-            "-w",
-            "-Mintel",
-            *[a for n in dict.fromkeys(executable) for a in ("-j", n)],
-            str(path),
-        ],
-        text=True,
-    )
-    # COFF contributions can share a name after island merging. objdump emits
-    # them separately in object order; a name.index() would decode later text
-    # against the first contribution's relocation offsets.
-    occurrences = {}
-    section_order = []
-    for line in listing.splitlines():
-        m = re.match(r"Disassembly of section (.+):", line)
-        if not m:
-            continue
-        name = m[1]
-        occurrence = occurrences.get(name, 0)
-        matches = [i + 1 for i, n in enumerate(section_names) if n == name]
-        assert occurrence < len(matches), (name, occurrence, matches)
-        section_order.append(matches[occurrence])
-        occurrences[name] = occurrence + 1
-    decoded = {}
-    current_section = None
-    section_cursor = 0
-    for line in listing.splitlines():
-        m = re.match(r"Disassembly of section (.+):", line)
-        if m:
-            current_section = section_order[section_cursor]
-            section_cursor += 1
-            continue
-        m = re.match(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2}\s+)+)\s*(.*?)\s*$", line)
-        if not m or not current_section:
-            continue
-        pc, data = int(m[1], 16), bytes.fromhex(m[2])
-        branch = (len(data) == 5 and data[0] in (0xE8, 0xE9)) or (
-            conditional and len(data) == 6 and data[0] == 0x0F and 0x80 <= data[1] <= 0x8F
-        )
-        if branch and accepted(current_section, pc):
-            decoded[current_section, pc + len(data) - 4] = data
-    # External calls have existing relocation operands. Do not rename the
-    # inherited Slow definition: the selector's ordinary path still uses it.
-    relocated = set()
-    for sn, rec in enumerate(coff.section_records, 1):
-        if not rec["flags"] & 0x20000000 or section_names[sn - 1] in excluded_sections:
-            continue
-        assert rec["count"] < 65535
-        for i in range(rec["count"]):
-            at = rec["reloc"] + i * 10
-            off, sym, kind = struct.unpack_from("<IIH", raw, at)
-            target_symbol = coff.all_symbols[sym]
-            name = target_symbol["name"]
-            if kind != 4 or (sn, off) not in decoded:
-                continue
-            addend = struct.unpack_from("<i", raw, rec["raw"] + off)[0]
-            if name not in targets:
-                # MinGW commonly relocates a call to a section symbol plus a
-                # function addend, including calls within .qjsvm$z itself.
-                matches = [
-                    n
-                    for n in targets
-                    if n in coff.symbols
-                    and coff.symbols[n]["section"] == target_symbol["section"]
-                    and coff.symbols[n]["value"] == target_symbol["value"] + addend
-                ]
-                if not matches:
-                    continue
-                assert len(matches) == 1
-                name = matches[0]
-            if name in targets:
-                struct.pack_into("<I", coff.data, at + 4, external[name])
-                coff.data[rec["raw"] + off : rec["raw"] + off + 4] = bytes(4)
-                relocated.add((sn, off))
-                routes.append(
-                    dict(
-                        section=sn,
-                        offset=off,
-                        target=targets[name],
-                        old=name,
-                        kind="existing-rel32",
-                        old_symbol=target_symbol["name"],
-                        old_addend=addend,
-                    )
-                )
-    # GCC has already resolved same-section local calls. Decode instructions;
-    # an E8/E9 inside an immediate or data is never a call operand.
-    current_section = None
-    section_cursor = 0
-    for line in listing.splitlines():
-        m = re.match(r"Disassembly of section (.+):", line)
-        if m:
-            current_section = section_order[section_cursor]
-            section_cursor += 1
-            continue
-        m = re.match(r"^\s*([0-9a-f]+):\s+((?:[0-9a-f]{2}\s+)+)\s*(.*?)\s*$", line)
-        if not m or not current_section:
-            continue
-        pc, data = int(m[1], 16), bytes.fromhex(m[2])
-        branch = (len(data) == 5 and data[0] in (0xE8, 0xE9)) or (
-            conditional and len(data) == 6 and data[0] == 0x0F and 0x80 <= data[1] <= 0x8F
-        )
-        if not branch or not accepted(current_section, pc):
-            continue
-        operand = pc + len(data) - 4
-        if (current_section, operand) in relocated:
-            continue
-        destination = pc + len(data) + struct.unpack_from("<i", data, len(data) - 4)[0]
-        for name in targets:
-            symbol = coff.symbols.get(name)
-            if symbol and symbol["section"] == current_section and symbol["value"] == destination:
-                rec = coff.section_records[current_section - 1]
-                coff.data[rec["raw"] + operand : rec["raw"] + operand + 4] = bytes(4)
-                coff.extra_relocations.setdefault(current_section, []).append(
-                    struct.pack("<IIH", operand, external[name], 4)
-                )
-                routes.append(
-                    dict(
-                        section=current_section,
-                        offset=operand,
-                        target=targets[name],
-                        old=name,
-                        kind="decoded-rel32",
-                    )
-                )
-    if not routes:
-        return
-    # finish() appends decoded relocation arrays; move old post-string arrays
-    # by just the symbol/string growth, rather than the complete new tail size.
-    end = coff.string_offset + struct.unpack_from("<I", raw, coff.string_offset)[0]
-    result = bytearray(coff.finish())
-    shift = (
-        len(coff.aliases) * coff.stride
-        + len(coff.strings)
-        - struct.unpack_from("<I", raw, coff.string_offset)[0]
-    )
-    for rec in coff.section_records:
-        for field in (20, 24, 28):
-            at = rec["pos"] + field
-            value = struct.unpack_from("<I", raw, at)[0]
-            if (
-                value
-                and value >= end
-                and (
-                    field != 24
-                    or rec not in [coff.section_records[n - 1] for n in coff.extra_relocations]
-                )
-            ):
-                struct.pack_into("<I", result, at, value + shift)
-    backup = path.with_name(path.name + ".before-" + label)
-    if backup.exists():
-        # A fresh generated object can contain routable calls while snapshots
-        # of the previous compiler epoch remain. Preserve the prior evidence
-        # before replacing this stage's input snapshot; never reuse its hash.
-        evidence = path.with_name(path.name + "." + label + ".json")
-        previous = json.loads(evidence.read_text())
-        assert previous["status"] == "passed" and sha(backup) == previous["before_sha256"]
-        history = path.with_name(path.name + ".route-history") / (
-            label + "-" + previous["after_sha256"] + "-" + str(time.time_ns())
-        )
-        history.mkdir(parents=True, exist_ok=False)
-        for item in (backup, evidence):
-            assert item.resolve().parent == path.resolve().parent
-            shutil.copyfile(item, history / item.name)
-            assert sha(item) == sha(history / item.name)
-    backup.write_bytes(raw)
-    path.write_bytes(result)
-    path.with_name(path.name + "." + label + ".json").write_text(
-        json.dumps(
-            dict(
-                status="passed",
-                before_sha256=sha(backup),
-                after_sha256=sha(path),
-                routes=routes,
-                excluded_sections=list(excluded_sections),
-                caller=caller,
-                policy="Only decoded CALL/JMP destination operands and their COFF relocation targets.",
-            ),
-            indent=2,
-        )
-        + "\n"
-    )
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--source", type=Path, required=True)
-    ap.add_argument("--build", type=Path)
-    ap.add_argument("--out", type=Path)
-    ap.add_argument("--compile", action="store_true")
-    ap.add_argument("--route", nargs="*", type=Path)
-    ap.add_argument("--objdump", type=Path)
-    args = ap.parse_args()
-    if args.compile:
-        compile_extra(args.source, args.build, args.out)
-    else:
-        assert args.route and args.objdump
-        for path in args.route:
-            route(path, args.source, args.objdump)
