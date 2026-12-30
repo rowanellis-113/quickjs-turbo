@@ -3153,7 +3153,7 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
                 uint32_t dpc = (uint32_t)(wf->cur_pc - b->byte_code_buf);
                 if (!qjs_wjit_materialize_elided_args(wf, fn, dpc))
                     rc = QJS_WJIT_RET_EXC;
-                if (rc == QJS_WJIT_RET_DEOPT &&
+                if (rc == QJS_WJIT_RET_DEOPT && fn->b == b &&
                     unlikely(++fn->deopt_count > 64u && !qjs_wjit_is_force_all()))
                     qjs_wjit_retire_func(wf->rt, b);
             }

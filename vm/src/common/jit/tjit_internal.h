@@ -1628,6 +1628,12 @@ static inline __maybe_unused void tjit_emit_call_free_vals(TJitBuf *c, TJitRunti
 #endif
 static inline void tjit_dec_or_free_val(JSContext *ctx, JSValue v);
 static int tjit_try_fast_free_completed_gen_ex(JSRuntime *rt, JSObject *p, int already_unlinked);
+typedef struct TJitHeapVrefsNode {
+    struct TJitHeapVrefsNode *next;
+    JSStackFrame *sf;
+    JSVarRef *vrefs[];
+} TJitHeapVrefsNode;
+
 static void tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf);
 static void tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj);
 static void tjit_asm_close_vrefs(JSContext *ctx, JSStackFrame *sf);

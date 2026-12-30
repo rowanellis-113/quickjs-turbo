@@ -450,8 +450,10 @@ static void a64_detect_elide_rest_and_args(
                     out->elide_args_end = put_end;
                     if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
                         out->elide_args_is_mapped = 1;
-                        *p_has_mapped_args = 0;
-                        *p_has_arg_mut = 0;
+                        if (b->arg_count == 0) {
+                            *p_has_mapped_args = 0;
+                            *p_has_arg_mut = 0;
+                        }
                     }
                 }
             }
@@ -636,12 +638,10 @@ static inline void a64_call_stub_ptr(TJitBuf *c, const TJitRuntime *jrt, const u
  *              1 = Tier-1 (64B save: + X26, loads X24=cpool, X26=b)
  *              2 = Tier-2 with pinned loops (160B save: + X26..X28, D8..D15)
  *   reserve_t2_inl: 1 when Tier-2 has inline call sites ([SP + 160..463] = A64_T2_INL_*) */
-static int a64_emit_folded_direct_frame_common(TJitBuf *c, TJitRuntime *jrt,
-                                               const JSFunctionBytecode *b, int save_kind,
-                                               int reserve_t2_inl, int uses_this, int has_fclosure,
-                                               int no_ref_locs, int has_arg_mut,
-                                               int32_t body_start_lbl, int32_t *out_entry_lbl,
-                                               int32_t *out_epilogue_lbl, int32_t *out_cst_off)
+static int a64_emit_folded_direct_frame_common(
+    TJitBuf *c, TJitRuntime *jrt, const JSFunctionBytecode *b, int save_kind, int reserve_t2_inl,
+    int uses_this, int has_fclosure, int has_mapped_elide, int no_ref_locs, int has_arg_mut,
+    int32_t body_start_lbl, int32_t *out_entry_lbl, int32_t *out_epilogue_lbl, int32_t *out_cst_off)
 {
     if (!jrt || b->stack_size > 32 || b->var_count > 64 || b->arg_count > 8)
         return 0;
@@ -866,6 +866,13 @@ static int a64_emit_folded_direct_frame_common(TJitBuf *c, TJitRuntime *jrt,
                 a64_ldr64(c, A64_X13, A64_X12, k * 8);
                 a64_cbnz_lbl(c, 1, A64_X13, go_tail);
             }
+            tb_bind_label(c, sf_ok);
+        } else if (has_mapped_elide && b->arg_count > 0) {
+            int32_t sf_ok = tb_new_label(c);
+            a64_ldr64(c, A64_X12, A64_TJIT_ST, (int64_t)offsetof(TJitState, sf));
+            a64_cbz_lbl(c, 1, A64_X12, sf_ok);
+            a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSStackFrame, var_refs));
+            a64_cbnz_lbl(c, 1, A64_X12, go_tail);
             tb_bind_label(c, sf_ok);
         }
 
@@ -1897,10 +1904,19 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 uint32_t p1 = next_pos;
                 int op1 = bc[p1];
                 if (op1 == OP_get_length) {
+                    int32_t cont = tb_new_label(c);
+                    int32_t slow = a64_add_cold(cu, A64_COLD_HELPER0_U32, p1, cont,
+                                                (void *)(uintptr_t)tjit_slow_elided_args_length,
+                                                (uint32_t)cu->elide.elide_args_loc, 0, NULL);
+                    a64_ldr32(c, A64_X4, A64_TJIT_LOC,
+                              (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                    a64_cmn_ri(c, 0, A64_X4, 1); /* JS_TAG_OBJECT == -1 */
+                    a64_b_cond_lbl(c, A64_CC_EQ, slow);
                     a64_ldr32(c, A64_X0, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                     a64_sxtw(c, A64_X0, A64_X0);
                     a64_stp_jsval(c, A64_X0, A64_XZR, A64_TJIT_SP, 0);
                     a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                    tb_bind_label(c, cont);
                     pos = p1 + 1u;
                     continue;
                 }
@@ -4745,9 +4761,9 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
              (cu->has_loop_backedge || (cu->jc->call_ic_cnt <= 2u && jrt->compiled_funcs < 64u)));
         if (want_inl) {
             cu->has_folded_entry = a64_emit_folded_direct_frame_common(
-                c, jrt, b, 1, 0, cu->uses_this, cu->has_fclosure, pre_nr, cu->has_arg_mut,
-                cu->body_start_lbl, &cu->folded_entry_lbl, &cu->folded_epilogue_lbl,
-                &cu->folded_cst_off);
+                c, jrt, b, 1, 0, cu->uses_this, cu->has_fclosure, cu->elide.elide_args_is_mapped,
+                pre_nr, cu->has_arg_mut, cu->body_start_lbl, &cu->folded_entry_lbl,
+                &cu->folded_epilogue_lbl, &cu->folded_cst_off);
         } else {
             int bkt = tjit_pick_folded_bucket(b->stack_size, b->arg_count, b->var_count, need_vr);
             if (bkt >= 0 && tjit_a64_ensure_folded_prologues(jrt) &&

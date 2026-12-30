@@ -425,6 +425,8 @@ void qjs_wjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
         return;
     if (p->class_id != JS_CLASS_OBJECT)
         return;
+    if (p->shape && p->shape->proto != NULL)
+        return;
     bool any_left = false;
     for (uint32_t i = 0; i < jrt->funcs_used; i++) {
         QJSWjitFunc *fn = jrt->funcs[i];
@@ -1653,6 +1655,10 @@ static bool qjs_wjit_is_pure_ea_index_op(uint8_t op)
  * `arguments.length` and `arguments[idx]` within the same basic block. */
 static void qjs_wjit_check_elide_args(QJSWjitBuildCtx *cc)
 {
+#ifndef QJS_PROPERTY_IC
+    (void)cc;
+    return;
+#else
     JSFunctionBytecode *b = cc->b;
     const uint8_t *bc = cc->bc;
     uint32_t bc_len = cc->bc_len;
@@ -1869,6 +1875,7 @@ static void qjs_wjit_check_elide_args(QJSWjitBuildCtx *cc)
     cc->elide_args_start = (uint16_t)rstart;
     cc->elide_args_end = (uint16_t)put_end;
     cc->elide_args_mapped = is_mapped ? 1u : 0u;
+#endif
 }
 
 /* Peek if bytecode at `next_pos` (within the same basic block `[pos..bb_end)`)

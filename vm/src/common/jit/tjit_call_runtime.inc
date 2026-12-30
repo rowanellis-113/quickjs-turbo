@@ -181,7 +181,7 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
         /* Unwind operand stack (including IfAbruptCloseIterator) while frame & var_buf are live */
         tjit_unwind_stack_vals(callee_ctx, cst.sp, stack_buf);
     }
-    if (unlikely(vrc != 0))
+    if (unlikely(sf.var_ref_count != 0))
         tjit_close_var_refs_fast(rt, &sf);
     rt->current_stack_frame = sf.prev_frame;
     if (vc) {

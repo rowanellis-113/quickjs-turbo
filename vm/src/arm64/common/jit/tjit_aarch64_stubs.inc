@@ -5694,6 +5694,9 @@ static uint8_t *tjit_a64_ensure_folded_ret_tail_stub(TJitRuntime *jrt)
         int32_t vr_lp = tb_new_label(c), vr_call = tb_new_label(c);
         a64_ldr64(c, A64_X14, A64_X12, (int64_t)offsetof(JSStackFrame, var_refs));
         a64_cbz_lbl(c, 1, A64_X14, sf_unl);
+        a64_sub_ri(c, 1, A64_X15, A64_X12, 64);
+        a64_cmp_rr(c, 1, A64_X14, A64_X15);
+        a64_b_cond_lbl(c, A64_CC_NE, vr_call);
         tb_bind_label(c, vr_lp);
         a64_ldr64(c, A64_X15, A64_X14, 0);
         a64_cbnz_lbl(c, 1, A64_X15, vr_call);
@@ -5930,6 +5933,9 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
         a64_cbz_lbl(c, 0, A64_X13, sf_unl);
         a64_ldr64(c, A64_X14, A64_X12, (int64_t)offsetof(JSStackFrame, var_refs));
         a64_cbz_lbl(c, 1, A64_X14, sf_unl);
+        a64_sub_ri(c, 1, A64_X15, A64_X12, 64);
+        a64_cmp_rr(c, 1, A64_X14, A64_X15);
+        a64_b_cond_lbl(c, A64_CC_NE, go_tail);
         tb_bind_label(c, vr_lp);
         a64_ldr64(c, A64_X15, A64_X14, 0);
         a64_cbnz_lbl(c, 1, A64_X15, go_tail);

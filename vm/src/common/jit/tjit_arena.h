@@ -498,6 +498,7 @@ typedef struct TJitRuntime {
     uint64_t arr_oob_epoch;
     uint32_t gc_low_yield_streak;
     uint8_t has_elided_args_code;
+    void *heap_vrefs_list;
 #define TJIT_ARR_POOL_MAX 8192u
 #define TJIT_CORO_INST_CACHE_SIZE 32u
     uint32_t arr_pool_n;

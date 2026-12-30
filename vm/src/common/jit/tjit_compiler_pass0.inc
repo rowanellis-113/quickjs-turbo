@@ -1073,8 +1073,10 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                     cu->elide_args_end = put_end;
                     if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
                         cu->elide_args_is_mapped = 1;
-                        cu->tc.has_mapped_args = 0;
-                        cu->has_arg_mut = 0;
+                        if (b->arg_count == 0) {
+                            cu->tc.has_mapped_args = 0;
+                            cu->has_arg_mut = 0;
+                        }
                         if (cu->tc.aliased_loc_mask == 0 && !cu->tc.has_high_loc_alias &&
                             cu->tc.aliased_arg_mask == 0 && !cu->tc.has_high_arg_alias) {
                             cu->has_aliased_slots = 0;

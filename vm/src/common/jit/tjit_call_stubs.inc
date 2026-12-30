@@ -4527,6 +4527,9 @@ static __maybe_unused uint8_t *tjit_ensure_folded_ret_tail_stub(TJitRuntime *jrt
         x_mov_rm(c, X_RSI, X_RDI, offsetof(JSStackFrame, var_refs));
         x_test64_rr(c, X_RSI, X_RSI);
         x_jcc(c, X_CC_E, sf_unl);
+        x_lea(c, X_RCX, X_RDI, -64);
+        x_cmp64_rr(c, X_RSI, X_RCX);
+        x_jcc(c, X_CC_NE, vr_call);
         tb_bind(c, vr_lp);
         x_cmp64_mi32(c, X_RSI, 0, 0);
         x_jcc(c, X_CC_NE, vr_call);
@@ -4777,6 +4780,9 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
         x_mov_rm(c, X_RSI, X_RDI, offsetof(JSStackFrame, var_refs));
         x_test64_rr(c, X_RSI, X_RSI);
         x_jcc(c, X_CC_E, sf_unl);
+        x_lea(c, X_RDX, X_RDI, -64);
+        x_cmp64_rr(c, X_RSI, X_RDX);
+        x_jcc(c, X_CC_NE, go_tail);
         tb_bind(c, vr_lp);
         x_cmp64_mi32(c, X_RSI, 0, 0);
         x_jcc(c, X_CC_NE, go_tail);

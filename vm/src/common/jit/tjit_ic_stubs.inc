@@ -6346,6 +6346,9 @@ static __maybe_unused uint8_t *tjit_ensure_getter_call_stub(TJitRuntime *jrt)
     x_mov_rm(c, X_RDI, X_RSI, offsetof(JSStackFrame, var_refs));
     x_test64_rr(c, X_RDI, X_RDI);
     x_jcc(c, X_CC_E, sf_unl);
+    x_lea(c, X_RAX, X_RSI, -64);
+    x_cmp64_rr(c, X_RDI, X_RAX);
+    x_jcc(c, X_CC_NE, vrc_call);
     tb_bind(c, vrc_scan);
     x_cmp64_mi32(c, X_RDI, 0, 0);
     x_jcc(c, X_CC_NE, vrc_call);

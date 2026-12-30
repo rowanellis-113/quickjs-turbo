@@ -1009,17 +1009,24 @@ void qjs_tjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
                       p == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])));
     if (!is_oproto)
         return;
+    int any_left = 0;
     for (TJitCode *jc = jrt->code_list, *next; jc; jc = next) {
         next = jc->next_code;
         if (!(jc->flags & TJIT_FLAG_ELIDED_ARGS))
             continue;
+        JSFunctionBytecode *cb = (JSFunctionBytecode *)jc->owner_bc;
+        if (cb && cb->realm && JS_IsObject(cb->realm->class_proto[JS_CLASS_OBJECT]) &&
+            JS_VALUE_GET_OBJ(cb->realm->class_proto[JS_CLASS_OBJECT]) != p) {
+            any_left = 1;
+            continue;
+        }
         jc->disabled = 1;
         tjit_sync_code_call_entries(jrt, jc);
-        JSFunctionBytecode *cb = (JSFunctionBytecode *)jc->owner_bc;
         if (cb)
             tjit_detach_and_retire_or_free_code(rt, cb, jc, 0);
     }
-    jrt->has_elided_args_code = 0;
+    if (!any_left)
+        jrt->has_elided_args_code = 0;
 }
 
 static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
@@ -3224,6 +3231,25 @@ static __attribute__((noinline)) void tjit_try_collapse_self_vref_rc1(JSRuntime 
     }
 }
 
+static inline void tjit_free_heap_vrefs_for_sf(JSRuntime *rt, JSStackFrame *sf)
+{
+    TJitRuntime *jrt = rt->tjit_rt;
+    if (likely(!jrt || !jrt->heap_vrefs_list))
+        return;
+    TJitHeapVrefsNode **pp = (TJitHeapVrefsNode **)&jrt->heap_vrefs_list;
+    while (*pp) {
+        TJitHeapVrefsNode *n = *pp;
+        if (n->sf == sf) {
+            *pp = n->next;
+            sf->var_refs = NULL;
+            sf->var_ref_count = 0;
+            js_free_rt(rt, n);
+            return;
+        }
+        pp = &n->next;
+    }
+}
+
 /* AI2: Frame-exit `close_var_refs` hook:
  *   1. Non-escaping local `letrec` closures (`EarleyBoyer` rule_loop, `micromark` helpers) & non-escaping
  *      local Star hubs (`JS_REF_COUNT(obj) == 1` in owned `sf->var_buf` + `JS_REF_COUNT(vr) == 1 + k_self`)
@@ -3237,6 +3263,7 @@ static void tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf)
                  rt->gc_phase != JS_GC_PHASE_NONE || rt->hybrid_free_active ||
                  sf->cur_gc_obj != NULL || sf->var_refs == NULL || sf->var_ref_count == 0)) {
         close_var_refs(rt, sf);
+        tjit_free_heap_vrefs_for_sf(rt, sf);
         return;
     }
 
@@ -3322,6 +3349,7 @@ static void tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf)
     }
 
     close_var_refs(rt, sf);
+    tjit_free_heap_vrefs_for_sf(rt, sf);
 
     for (uint32_t d = 0; d < n_dead; d++) {
         JSObject *dobj = dead_objs[d];
@@ -4588,6 +4616,11 @@ static void tjit_on_runtime_free(JSRuntime *rt)
         if (rt->tjit_rt->perf_map_fp) {
             fclose((FILE *)rt->tjit_rt->perf_map_fp);
             rt->tjit_rt->perf_map_fp = NULL;
+        }
+        while (rt->tjit_rt->heap_vrefs_list) {
+            TJitHeapVrefsNode *hn = (TJitHeapVrefsNode *)rt->tjit_rt->heap_vrefs_list;
+            rt->tjit_rt->heap_vrefs_list = hn->next;
+            js_free_rt(rt, hn);
         }
         while (rt->tjit_rt->retired_code_list) {
             TJitCode *rjc = rt->tjit_rt->retired_code_list;

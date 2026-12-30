@@ -5455,14 +5455,24 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
             if (gl == cu->elide.elide_args_loc) {
                 uint32_t p1 = next_pos;
                 int op1 = bc[p1];
+                a64_t2_flush_vs(cu, pos);
                 if (op1 == OP_get_length) {
-                    uint8_t dr = a64_t2_alloc_tmp_gpr(cu, pos);
-                    a64_ldr32(c, dr, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
-                    a64_t2_push_tmp(cu, pos, A64_VS_TMP_I32, dr);
+                    int32_t cont = tb_new_label(c);
+                    int32_t slow = a64_t2_add_cold(cu, A64_T2_COLD_HELPER0_U32, p1, p1 + 1u, cont,
+                                                   (void *)(uintptr_t)tjit_slow_elided_args_length,
+                                                   (uint32_t)cu->elide.elide_args_loc, 0, NULL);
+                    a64_ldr32(c, A64_X10, A64_TJIT_LOC,
+                              (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                    a64_cmn_ri(c, 0, A64_X10, 1); /* JS_TAG_OBJECT == -1 */
+                    a64_b_cond_lbl(c, A64_CC_EQ, slow);
+                    a64_ldr32(c, A64_X0, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
+                    a64_sxtw(c, A64_X0, A64_X0);
+                    a64_stp_jsval(c, A64_X0, A64_XZR, A64_TJIT_SP, 0);
+                    a64_add_ri(c, 1, A64_TJIT_SP, A64_TJIT_SP, 16);
+                    tb_bind_label(c, cont);
                     pos = p1 + 1u;
                     continue;
                 }
-                a64_t2_flush_vs(cu, pos);
                 int isz1 = tc_opcode_size(op1);
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
@@ -11778,8 +11788,8 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         int sv_kind = (cu->loop_cnt > 0) ? 2 : 0;
         cu->has_folded_entry = a64_emit_folded_direct_frame_common(
             c, jrt, b, sv_kind, cu->has_inline_sites ? 1 : 0, cu->uses_this, cu->has_fclosure,
-            pre_nr, cu->has_arg_mut, cu->body_start_lbl, &cu->folded_entry_lbl,
-            &cu->folded_epilogue_lbl, &cu->folded_cst_off);
+            cu->elide.elide_args_is_mapped, pre_nr, cu->has_arg_mut, cu->body_start_lbl,
+            &cu->folded_entry_lbl, &cu->folded_epilogue_lbl, &cu->folded_cst_off);
     }
 
     if (cu->has_folded_entry && cu->folded_epilogue_lbl >= 0) {

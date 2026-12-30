@@ -56,11 +56,17 @@ emit_range_start:
                 uint32_t p1 = pos + gsz;
                 int op1 = bc[p1];
                 if (op1 == OP_get_length) {
+                    int32_t cont = tb_new_label(c);
+                    int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_LENGTH, p1, cont, -1,
+                                               (uint32_t)cu->elide_args_loc, 0);
+                    x_cmp32_mi(c, X_R14, (int32_t)(cu->elide_args_loc * 16 + 8), JS_TAG_OBJECT);
+                    x_jcc(c, X_CC_E, slow);
                     x_mov32_rm(c, X_RAX, X_RBX, offsetof(TJitState, argc));
                     x_movsxd(c, X_RAX, X_RAX);
                     x_xor32_rr(c, X_RDX, X_RDX);
                     x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
                     x_add64_ri(c, X_R13, 16);
+                    tb_bind(c, cont);
                     pos = p1 + 1u;
                     continue;
                 }
@@ -1482,6 +1488,14 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
                 x_cmp64_mi32(c, X_RDI, k * 8, 0);
                 x_jcc(c, X_CC_NE, go_tail);
             }
+            tb_bind(c, sf_ok);
+        } else if (cu->elide_args_is_mapped && b->arg_count > 0) {
+            int32_t sf_ok = tb_new_label(c);
+            x_mov_rm(c, X_RDI, X_RBX, offsetof(TJitState, sf));
+            x_test64_rr(c, X_RDI, X_RDI);
+            x_jcc(c, X_CC_E, sf_ok);
+            x_cmp64_mi32(c, X_RDI, offsetof(JSStackFrame, var_refs), 0);
+            x_jcc(c, X_CC_NE, go_tail);
             tb_bind(c, sf_ok);
         }
 

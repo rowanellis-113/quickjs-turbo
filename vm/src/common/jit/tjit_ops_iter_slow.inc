@@ -1738,6 +1738,38 @@ static __maybe_unused int tjit_slow_apply(TJitState *st, int magic)
 
 static inline int tjit_array_iter_intact(JSContext *ctx, TJitRuntime *jrt);
 
+static __maybe_unused JSValue tjit_build_elided_args_obj(JSContext *ctx, TJitState *st,
+                                                         int is_mapped)
+{
+    if (!is_mapped)
+        return js_build_arguments(ctx, st->argc, st->argv);
+    int mapped_cnt = min_int(st->argc, (int)st->b->arg_count);
+    int alloc_vrefs = 0;
+    TJitRuntime *jrt = ctx->rt->tjit_rt;
+    if (mapped_cnt > 0 && st->sf && st->sf->var_refs == NULL && st->b->var_ref_count > 0 &&
+        st->b->vardefs != NULL && jrt != NULL) {
+        size_t n = (size_t)st->b->var_ref_count;
+        TJitHeapVrefsNode *node = (TJitHeapVrefsNode *)js_mallocz(ctx, sizeof(TJitHeapVrefsNode) +
+                                                                           n * sizeof(JSVarRef *));
+        if (unlikely(!node))
+            return JS_EXCEPTION;
+        node->sf = st->sf;
+        node->next = (TJitHeapVrefsNode *)jrt->heap_vrefs_list;
+        jrt->heap_vrefs_list = node;
+        st->sf->var_refs = node->vrefs;
+        st->sf->var_ref_count = (uint16_t)n;
+        alloc_vrefs = 1;
+    }
+    int eff_mapped = (mapped_cnt > 0 && st->sf && st->sf->var_refs != NULL &&
+                      st->b->vardefs != NULL && mapped_cnt <= (int)st->sf->var_ref_count)
+                         ? mapped_cnt
+                         : 0;
+    JSValue aobj = js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf, eff_mapped);
+    if (unlikely(JS_IsException(aobj)) && alloc_vrefs)
+        tjit_close_var_refs_fast(ctx->rt, st->sf);
+    return aobj;
+}
+
 static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int packed_aloc)
 {
     JSContext *ctx = st->ctx;
@@ -1825,8 +1857,7 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int packed_al
         if (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]))
             qjs_tjit_invalidate_elided_args(ctx,
                                             JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]));
-        JSValue aobj = is_mapped ? js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf, 0)
-                                 : js_build_arguments(ctx, st->argc, st->argv);
+        JSValue aobj = tjit_build_elided_args_obj(ctx, st, is_mapped);
         if (unlikely(JS_IsException(aobj))) {
             JS_FreeAtom(ctx, atom);
             sp[-1] = JS_UNDEFINED;
@@ -1856,6 +1887,26 @@ static __maybe_unused int tjit_slow_elided_args_get(TJitState *st, int packed_al
         return 1;
     }
     sp[-1] = res;
+    return 0;
+}
+
+static __maybe_unused int tjit_slow_elided_args_length(TJitState *st, int packed_aloc)
+{
+    JSContext *ctx = st->ctx;
+    JSValue *sp = st->sp;
+    tjit_ensure_leaf_sf_pc(st, 1);
+    int aloc = packed_aloc & 0xffff;
+    if (likely(aloc >= 0 && aloc < st->b->var_count && st->var_buf &&
+               JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)) {
+        JSValue res = JS_GetProperty(ctx, st->var_buf[aloc], JS_ATOM_length);
+        if (unlikely(JS_IsException(res)))
+            return 1;
+        sp[0] = res;
+        st->sp = sp + 1;
+        return 0;
+    }
+    sp[0] = js_int32(st->argc);
+    st->sp = sp + 1;
     return 0;
 }
 
@@ -1953,8 +2004,7 @@ static __maybe_unused int tjit_materialize_elided_args(TJitState *st, int32_t pa
         return 1;
     if (JS_VALUE_GET_TAG(st->var_buf[aloc]) == JS_TAG_OBJECT)
         return 0;
-    JSValue aobj = is_mapped ? js_build_mapped_arguments(ctx, st->argc, st->argv, st->sf, 0)
-                             : js_build_arguments(ctx, st->argc, st->argv);
+    JSValue aobj = tjit_build_elided_args_obj(ctx, st, is_mapped);
     if (unlikely(JS_IsException(aobj)))
         return 1;
     JS_FreeValue(ctx, st->var_buf[aloc]);
