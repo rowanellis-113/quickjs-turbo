@@ -1,0 +1,258 @@
+{
+  "commit": "519b40b5670ac7618e271c2d1d8ac7c211759b82",
+  "platform": "6.6.87.2-microsoft-standard-WSL2",
+  "cpu": "AMD Ryzen 3 3300X 4-Core Processor",
+  "affinity": [
+    2
+  ],
+  "aslr": 2,
+  "compiler": "clang version 23.1.0-wasi-sdk (https://github.com/llvm/llvm-project 895aa2c896ada719451be2e3673c83da8ddf1141)",
+  "host": "wasmtime 48.0.11 (4a166e807 2026-12-04)",
+  "sha256": {
+    "turbo": "7125726ea3626233b91964bf7ef3b821648fe39a62b8b7142cabb90efb022fa4",
+    "ng": "8cf21cb6bbb16fdcadfba1ecd489056e81aa95c895ac2d9f334948963b0ad8d1"
+  },
+  "workload": {
+    "base.js": "ac383759c3cbf5f3a499ade526a4e296f7925733d8c3889b6d5840ce6867ff51",
+    "richards.js": "d86eac4108343a54ba6e10621a77b46f82f554c3b0a46e8fb4032d5cf65a2a11",
+    "deltablue.js": "74b5a95f4877701073c6efef08e4ae306562747067e292925b69cbd629a511b9",
+    "crypto.js": "d8b885eadc8be11c28f79543876beaa85bd70c71cfd5265c020005f43b59f48a",
+    "raytrace.js": "d52183ca324cdb88d9ee3e78326433fe2ca28d6436f0a6c3ec013ab67cb798eb",
+    "earley-boyer.js": "7bfa888839dee0939798d0f5da251f0ecb30fc5ea2ee52747b4adc5b0386e6ad",
+    "regexp.js": "f04a1b4817e5d687363e99d941cc78de9b29b722b46cc034d877f59a269bdfdf",
+    "splay.js": "1f875cec579d03af40d256ceaeb6823f3ef16c883652650ca51d183472a8185d",
+    "navier-stokes.js": "ce241465ffeee77b5c4f7119f522aa971fe1fe92c3aed76f7514ea43e07fec84",
+    "run.js": "11ef403ccc064bccf8230542510fdf2fce0bf09379e05badf5e01663b3d2a576"
+  },
+  "v8": [
+    {
+      "block": 1,
+      "mode": "default",
+      "score": 946.0,
+      "cases": {
+        "Richards": 498.0,
+        "DeltaBlue": 542.0,
+        "Crypto": 466.0,
+        "RayTrace": 905.0,
+        "EarleyBoyer": 1488.0,
+        "RegExp": 1157.0,
+        "Splay": 2868.0,
+        "NavierStokes": 1140.0
+      },
+      "rssKiB": 182392,
+      "wall": 42.61,
+      "user": 42.58,
+      "system": 0.16
+    },
+    {
+      "block": 1,
+      "mode": "off",
+      "score": 938.0,
+      "cases": {
+        "Richards": 423.0,
+        "DeltaBlue": 544.0,
+        "Crypto": 488.0,
+        "RayTrace": 914.0,
+        "EarleyBoyer": 1544.0,
+        "RegExp": 1174.0,
+        "Splay": 2825.0,
+        "NavierStokes": 1145.0
+      },
+      "rssKiB": 117260,
+      "wall": 40.72,
+      "user": 40.53,
+      "system": 0.1
+    },
+    {
+      "block": 1,
+      "mode": "ng",
+      "score": 689.0,
+      "cases": {
+        "Richards": 519.0,
+        "DeltaBlue": 573.0,
+        "Crypto": 432.0,
+        "RayTrace": 855.0,
+        "EarleyBoyer": 1215.0,
+        "RegExp": 202.0,
+        "Splay": 2125.0,
+        "NavierStokes": 893.0
+      },
+      "rssKiB": 150816,
+      "wall": 57.44,
+      "user": 57.28,
+      "system": 0.16
+    },
+    {
+      "block": 2,
+      "mode": "ng",
+      "score": 692.0,
+      "cases": {
+        "Richards": 498.0,
+        "DeltaBlue": 607.0,
+        "Crypto": 460.0,
+        "RayTrace": 865.0,
+        "EarleyBoyer": 1251.0,
+        "RegExp": 187.0,
+        "Splay": 2090.0,
+        "NavierStokes": 895.0
+      },
+      "rssKiB": 115764,
+      "wall": 58.32,
+      "user": 58.15,
+      "system": 0.13
+    },
+    {
+      "block": 2,
+      "mode": "off",
+      "score": 936.0,
+      "cases": {
+        "Richards": 493.0,
+        "DeltaBlue": 591.0,
+        "Crypto": 556.0,
+        "RayTrace": 911.0,
+        "EarleyBoyer": 1448.0,
+        "RegExp": 1138.0,
+        "Splay": 2151.0,
+        "NavierStokes": 1130.0
+      },
+      "rssKiB": 116852,
+      "wall": 40.22,
+      "user": 40.18,
+      "system": 0.15
+    },
+    {
+      "block": 2,
+      "mode": "default",
+      "score": 972.0,
+      "cases": {
+        "Richards": 516.0,
+        "DeltaBlue": 552.0,
+        "Crypto": 460.0,
+        "RayTrace": 936.0,
+        "EarleyBoyer": 1563.0,
+        "RegExp": 1193.0,
+        "Splay": 2903.0,
+        "NavierStokes": 1197.0
+      },
+      "rssKiB": 117448,
+      "wall": 41.72,
+      "user": 41.52,
+      "system": 0.1
+    },
+    {
+      "block": 3,
+      "mode": "default",
+      "score": 947.0,
+      "cases": {
+        "Richards": 486.0,
+        "DeltaBlue": 571.0,
+        "Crypto": 474.0,
+        "RayTrace": 815.0,
+        "EarleyBoyer": 1521.0,
+        "RegExp": 1189.0,
+        "Splay": 2817.0,
+        "NavierStokes": 1183.0
+      },
+      "rssKiB": 117192,
+      "wall": 41.19,
+      "user": 41.15,
+      "system": 0.09
+    },
+    {
+      "block": 3,
+      "mode": "off",
+      "score": 963.0,
+      "cases": {
+        "Richards": 502.0,
+        "DeltaBlue": 509.0,
+        "Crypto": 534.0,
+        "RayTrace": 900.0,
+        "EarleyBoyer": 1554.0,
+        "RegExp": 1127.0,
+        "Splay": 2917.0,
+        "NavierStokes": 1178.0
+      },
+      "rssKiB": 117312,
+      "wall": 40.66,
+      "user": 40.54,
+      "system": 0.1
+    },
+    {
+      "block": 3,
+      "mode": "ng",
+      "score": 675.0,
+      "cases": {
+        "Richards": 508.0,
+        "DeltaBlue": 584.0,
+        "Crypto": 443.0,
+        "RayTrace": 852.0,
+        "EarleyBoyer": 1259.0,
+        "RegExp": 200.0,
+        "Splay": 1757.0,
+        "NavierStokes": 872.0
+      },
+      "rssKiB": 115408,
+      "wall": 55.82,
+      "user": 55.71,
+      "system": 0.13
+    },
+    {
+      "block": 4,
+      "mode": "ng",
+      "score": 682.0,
+      "cases": {
+        "Richards": 502.0,
+        "DeltaBlue": 580.0,
+        "Crypto": 436.0,
+        "RayTrace": 852.0,
+        "EarleyBoyer": 1258.0,
+        "RegExp": 187.0,
+        "Splay": 2084.0,
+        "NavierStokes": 880.0
+      },
+      "rssKiB": 115608,
+      "wall": 57.66,
+      "user": 57.5,
+      "system": 0.09
+    },
+    {
+      "block": 4,
+      "mode": "off",
+      "score": 975.0,
+      "cases": {
+        "Richards": 505.0,
+        "DeltaBlue": 552.0,
+        "Crypto": 540.0,
+        "RayTrace": 914.0,
+        "EarleyBoyer": 1589.0,
+        "RegExp": 1108.0,
+        "Splay": 2901.0,
+        "NavierStokes": 1160.0
+      },
+      "rssKiB": 117472,
+      "wall": 40.18,
+      "user": 40.16,
+      "system": 0.12
+    },
+    {
+      "block": 4,
+      "mode": "default",
+      "score": 926.0,
+      "cases": {
+        "Richards": 476.0,
+        "DeltaBlue": 507.0,
+        "Crypto": 458.0,
+        "RayTrace": 838.0,
+        "EarleyBoyer": 1508.0,
+        "RegExp": 1177.0,
+        "Splay": 2744.0,
+        "NavierStokes": 1197.0
+      },
+      "rssKiB": 117404,
+      "wall": 42.45,
+      "user": 42.3,
+      "system": 0.13
+    }
+  ],
+  "hostSha256": "a32f0f215d7060f0ba128b8cc10c8b147664d412c520c00460863a5610902d40"
+}

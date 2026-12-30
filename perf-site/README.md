@@ -11,14 +11,20 @@ python3 -m http.server 8080 --directory perf-site
 
 ## Updating measurements
 
-1. Keep `latestVersion` in [benchmarks.json](data/benchmarks.json) aligned with `vm/VERSION` and the published SDK. Set `benchmarkCohort` and `executionMode` to the build and execution mode under test. Label candidates and record each target’s commit.
-2. Use each report for its platform panel, C→JS timings, Linux charts and README tables. Record incomplete suites as `null`. Report alternate stack limits separately. End `versionHistory` with the two Linux builds from the same session.
-3. Use package medians for [realworld-npm100.json](data/realworld-npm100.json). Preserve version labels on archived tests.
-4. Check `#abi-jit` in [`index.html`](index.html) against [`vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md`](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) so the shipped strict-W^X Baseline JIT defaults and opt-out controls stay accurate.
+Keep `latestVersion` in [benchmarks.json](data/benchmarks.json) aligned with `vm/VERSION`. The following sets have different sources.
 
-The overview pairs V8-v7 scores and peak process RSS by engine ID in `heroMetrics`. Keep both metrics from the same runs. The QBC cold-start example and compiler heap archive each have their own version labels.
+| View | Source | Scope |
+| --- | --- | --- |
+| V8-v7 with and without JIT | `releaseComparison` and [the turbo.5 report](../vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) | Same binary, fresh processes, four alternating blocks per target. Record the revision and NG version. Use `blocks` for per-launch scores and `calls` for the 32-block Linux medians. Both list default, off and NG in that order. Divide median peak KiB by 1,024 for MiB. |
+| Interpreter charts and history | `benchmarkCohort`, `executionMode`, `heroMetrics`, `platforms` and `versionHistory` | Eight-target turbo.4 archive. Keep the paired turbo.3 and turbo.4 results in the same session. |
+| 100 npm packages | [realworld-npm100.json](data/realworld-npm100.json) | Package medians and digest checks from turbo.4. |
+| Startup and compiler heap | `#memory` and `compilerMemory` | Separate turbo.3 and v0.17.0-turbo.9 experiments. |
 
-Regenerate the charts with `python3 -B vm/ci/generate_readme_charts.py`. Run `python3 -B vm/ci/check_release_peers.py` to verify the tables and rendered panels.
+Keep release scores and peak RSS together by engine ID. Never fill missing release measurements with an archived value. For WASI, name the host and record whether a compiler callback was bound. Record incomplete suites as `null` and label alternate stack limits.
+
+Check `#abi-jit` in [index.html](index.html) against the [native JIT](../vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) and [Wasm32](../vm/docs/architecture/wasm/WASM32-TURBO.md) guides.
+
+Run `python3 -B vm/ci/check_release_peers.py` to compare the documentation and both rendered target panels with raw samples. Use `python3 -B vm/ci/generate_readme_charts.py --check` to verify the archived SVGs.
 
 ## Deployment
 

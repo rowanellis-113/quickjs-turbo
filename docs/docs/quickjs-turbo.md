@@ -38,7 +38,7 @@ Choose an execution mode before starting the process. The SDK can still run scri
 | Wasm32, including `PORTABLE` | `QJS_WASM_JIT=AUTO` enables adaptive WJIT | Set `QJS_WASM_JIT=0` in the guest environment |
 | Native `PORTABLE`, iOS devices and simulators | Interpreter | No change needed |
 
-Native JIT pages alternate between writable and executable access. A host that forbids executable allocations should disable the native JIT. On Wasm32, disabling WJIT affects QuickJS-Turbo inside the guest. The WebAssembly host controls its own compiler.
+Native JIT pages alternate between writable and executable access. A host that forbids executable allocations should disable the native JIT. On Wasm32, disabling WJIT affects QuickJS-Turbo inside the guest. Standalone WASI runs the L1 register interpreter. L2 module generation requires a host compiler callback. The WebAssembly host controls its own compiler.
 
 The Android SDK now includes native TVM for `x86_64` and `arm64-v8a`. The `x86` and `armeabi-v7a` libraries use the C interpreter.
 
@@ -69,6 +69,19 @@ With a custom allocator (`JS_NewRuntime2`), opt into fast pools with `QJS_TURBO_
 - `QJS_SetImmutableSource` and `JS_WRITE_OBJ_SOURCE_OFFSETS` let bytecode refer to immutable `.rodata` or `mmap` spans. `JS_WRITE_OBJ_INLINE_PC2LINE` stores `pc2line_buf` inline with four-byte alignment.
 - `QJS_SetAllowDynamicCode` and `QJS_GetAllowDynamicCode` control dynamic compilation. `QJS_GetErrorSourceLocation` reads the engine's error location.
 - `QJS_SetGCScheduler(sync_free_budget > 0)` requires both Hybrid GC and Fast RC. `hybrid_max_deferred_objs` also applies when a single object releases many children.
+
+## Performance of turbo.5
+
+We ran [`519b40b5`](https://github.com/rowanellis-113/quickjs-turbo/commit/519b40b5670ac7618e271c2d1d8ac7c211759b82) with the default settings and with the JIT disabled in the same binary. Each score is the median of four alternating V8-v7 runs.
+
+| V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 3,231.5 | 2,067.5 | 1,007.5 | 1.56× | 3.21× |
+| WASI · Wasmtime 48 | 946.5 | 950.5 | 685.5 | 0.996× | 1.38× |
+
+On Linux, peak process RSS was 208.7 MiB with TJIT and RJIT enabled, 182.8 MiB with them disabled and 154.5 MiB for NG. The five C → JS cases took 93.20, 124.62 and 135.54 ns/call respectively across 32 blocks. The JavaScript loop is excluded.
+
+Wasmtime 48 ran the L1 path without a host bridge. The WASI results include host memory and do not measure L2. The [report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) has individual cases, score ranges, build flags and hashes. It also separates the earlier PR #64 Mac results from this release run.
 
 <a id="performance-of-turbo4"></a>
 
