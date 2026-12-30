@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo (`main` · `v0.18.0-turbo.5` upcoming; latest release `v0.18.0-turbo.4`)
+# QuickJS-Turbo (`v0.18.0-turbo.5`)
 
-QuickJS-Turbo runs QuickJS-NG `0.18.0` (`d7215b0ad3`) bytecode. On `main` (`v0.18.0-turbo.5` upcoming), Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`, `x86_64`), Windows (`x64`) and macOS (`x86-64`, `ARM64`) have native assembly TVM backends with default-on strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`). WebAssembly uses `WASM32_TURBO` (and Wasm32 `PORTABLE`) with default-on adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`). Other configurations use the `PORTABLE` C interpreter. (The published `v0.18.0-turbo.4` Release SDKs below are Tier-0 interpreter builds.)
+QuickJS-Turbo runs QuickJS-NG `0.18.0` (`d7215b0ad3`) bytecode. Linux (`x86-64`, `ARM64`), Android (`arm64-v8a`, `x86_64`), Windows (`x64`) and macOS (`x86-64`, `ARM64`) have native assembly TVM backends with default-on strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, disable via `-DQJS_BASELINE_JIT=OFF` or `QJS_BASELINE_JIT=0` for strict zero-JIT / `0 RWX`). WebAssembly uses `WASM32_TURBO` (and Wasm32 `PORTABLE`) with default-on adaptive `WASM-JIT` (`QJS_WASM_JIT=AUTO`, disable via `QJS_WASM_JIT=0`). Other configurations use the `PORTABLE` C interpreter.
 
-[Release SDKs (`v0.18.0-turbo.4`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.4.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.5`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.5.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -24,16 +24,16 @@ Check `interpreter-backend.json` after configuration or call `QJS_GetTurboInfo(r
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## Embedding `v0.18.0-turbo.4`
+## Embedding `v0.18.0-turbo.5`
 
 The SDK keeps the upstream `quickjs.h` interface. Include `quickjs-turbo.h` for the extensions below.
 
-### Upgrading from `turbo.3`
+### Upgrading from `turbo.4`
 
-- `JS_NewRuntime2` leaves fast value pools off by default. Initialize `QJSTurboOptions` with `QJS_TurboOptionsInit`, set `QJS_TURBO_OPT_FAST_POOLS_ON` in `flags` and call `JS_SetRuntimeTurboOptions`. Check `fast_value_pools_enabled` with `QJS_GetTurboInfo`.
-- A nonzero `JS_SetMemoryLimit` stops pool growth. Call `JS_PurgePropertyIC` between requests to release idle pools. Its return value counts only property cache bytes.
-- The lazy QBC reader rejects empty RegExp bytecode and invalid constant references. The wire format is unchanged. On WebAssembly, resumed generator and async methods now resolve `super` through the current function.
-- Linux x86-64 SDKs include pre-generated assembly for CET profiles 0 and 3. CMake selects the profile matching the compiler.
+- **Strict-W^X Baseline JIT & Wasm32 WJIT defaults**: Native SDKs enable `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`, `RW → RX`, `0 RWX`) by default, and Wasm32 builds enable `QJS_WASM_JIT=AUTO`. Pass `-DQJS_BASELINE_JIT=OFF` or set `QJS_BASELINE_JIT=0` at runtime for strict zero-JIT deployments (and `QJS_WASM_JIT=0` on Wasm32).
+- **Android `x86_64` TVM**: The multi-ABI Android NDK SDK now ships native `ANDROID_X86_64` alongside `ANDROID_ARM64` and `PORTABLE` (`armeabi-v7a`/`x86`).
+- **Unified QBC v2 & `qjsc` default**: `qjsc` emits unified `QBC\0` v2 for both scripts and ES modules by default; pass `--legacy-bytecode` for stock QuickJS-NG v29 eager bytecode. Use `QJS_READ_OBJ_LAZY_METHODS` to defer non-capturing class method materialization and `QJS_DefineLazyGlobal` for lazy host globals.
+- **Custom allocators & pools** (since `turbo.4`): `JS_NewRuntime2` leaves fast value pools off by default (`QJS_TURBO_OPT_FAST_POOLS_ON` opts in); a nonzero `JS_SetMemoryLimit` stops pool growth; call `JS_PurgePropertyIC` between requests to release idle pools.
 
 ### Lazy bytecode
 

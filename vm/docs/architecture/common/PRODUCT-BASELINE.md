@@ -70,6 +70,12 @@ The following measurements come from [the turbo.9 archive](../../benchmarks/turb
 
 ## Release SDKs and verification
 
+### `v0.18.0-turbo.5`
+
+- [SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release notes](../../releases/v0.18.0-turbo.5.md) · [Build and ABI checks](BUILDING.md)
+- Default-on strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, `TJIT+RJIT`) across all seven 64-bit native targets, native `ANDROID_X86_64` TVM backend, adaptive Wasm32 `WJIT`, unified QBC v2 for scripts and ES modules (`qjsc` default), and elided read-only mapped `arguments` + `Function.prototype.call` peeling (#61, #62, #64, #65, #72, #73).
+- Four-platform TJIT/WJIT receipts: [Linux x86-64](../../benchmarks/pr64/linux-x86_64.md) (`V8-v7 3,765.0`, `3.28×` NG) · [macOS ARM64 M1](../../benchmarks/pr64/macos-arm64.md) (`V8-v7 5,519.4`, `3.42×` NG) · [macOS x86-64 Intel](../../benchmarks/pr64/macos-x86_64.md) (`V8-v7 3,311.3`, `3.24×` NG) · [WASI Wasmtime](../../benchmarks/pr64/wasm32-wasi.md) (`V8-v7 1,051.0`, `1.48×` NG). The eight-platform `v0.18.0-turbo.4` cohort above remains the Tier-0 zero-JIT baseline.
+
 ### `v0.18.0-turbo.4`
 
 - [SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release notes](../../releases/v0.18.0-turbo.4.md) · [Build and ABI checks](BUILDING.md)

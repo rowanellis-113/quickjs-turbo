@@ -26,7 +26,7 @@
         <a href="#top" class="brand">
           <span class="brand-mark" aria-hidden="true">⚡</span>
           <span>QuickJS-Turbo</span>
-          <span class="brand-ver" id="header-version">v0.18.0-turbo.4</span>
+          <span class="brand-ver" id="header-version">v0.18.0-turbo.5</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#architecture">Embedding</a>
@@ -71,7 +71,7 @@
               </p>
               <div class="hero-cta">
                 <a id="hero-release-link" class="btn btn-primary"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4">Download SDKs ↗</a>
+                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5">Download SDKs ↗</a>
                 <a class="btn btn-secondary" href="#quickstart">Embed in C</a>
               </div>
             </div>
@@ -183,7 +183,7 @@
                 <div>
                   <h4 class="details-heading">Strict-W^X Baseline JIT</h4>
                   <ul class="inspector-list">
-                    <li>On <span class="mono">main</span> (<span class="mono">v0.18.0-turbo.5</span> upcoming), default-ON (<span class="mono">QJS_BASELINE_JIT=AUTO</span>) three-tier <span class="mono">TJIT</span> + SIMD <span class="mono">RJIT</span> across Linux/Windows/macOS/Android 64-bit native targets, plus adaptive <span class="mono">WJIT</span> L1+L2 on Wasm32 (published <span class="mono">v0.18.0-turbo.4</span> SDKs are Tier-0 interpreter builds).</li>
+                    <li>Since <span class="mono">v0.18.0-turbo.5</span>, default-ON (<span class="mono">QJS_BASELINE_JIT=AUTO</span>) three-tier <span class="mono">TJIT</span> + SIMD <span class="mono">RJIT</span> across Linux/Windows/macOS/Android 64-bit native targets, plus adaptive <span class="mono">WJIT</span> L1+L2 on Wasm32 (archived <span class="mono">v0.18.0-turbo.4</span> SDKs and the charts below measure the Tier-0 interpreter baseline).</li>
                     <li>Reuses native frames and property caches, switching tiers at call and loop-backedge OSR boundaries.</li>
                     <li>Flips page permissions (<span class="mono">RW → RX</span>) to preserve strict <span class="mono">0 RWX</span>; opt out via <span class="mono">-DQJS_BASELINE_JIT=OFF</span> or <span class="mono">QJS_BASELINE_JIT=0</span>.</li>
                   </ul>
@@ -425,7 +425,7 @@
         </div>
         <div class="footer-links">
           <a href="https://github.com/rowanellis-113/quickjs-turbo" target="_blank" rel="noopener">Repository</a>
-          <a id="footer-release-link" href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4" target="_blank" rel="noopener">Release v0.18.0-turbo.4</a>
+          <a id="footer-release-link" href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5" target="_blank" rel="noopener">Release v0.18.0-turbo.5</a>
           <a id="footer-audit-link" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md" target="_blank" rel="noopener">Audit Summary</a>
           <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">Test262 CI</a>
         </div>

@@ -8,10 +8,10 @@
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
 [![Stability](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/stability.yml?branch=main&label=stability)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/stability.yml)
 [![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
-[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4)
+[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Benchmarks](#benchmarks) · [Docs](docs/docs/quickjs-turbo.md)
+[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Benchmarks](#benchmarks) · [Docs](docs/docs/quickjs-turbo.md)
 
 </div>
 
@@ -33,7 +33,7 @@ On Linux x86-64, the **turbo.4 interpreter** scored 2,397.2 on V8-v7 and peaked 
 
 Peak RSS covers the whole process during V8-v7. V8-v7 scores and peak RSS are medians of four runs on a Ryzen 3 3300X (WSL2, CPU 2). All four engines ran without a JIT.
 
-[Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/) · [turbo.4 report](vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [C → JS calls](vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md#calls-from-c-into-javascript) · [Reproduce](#reproduce-benchmarks)
+[Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/) · [turbo.4 report](vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [turbo.5 TJIT/WJIT measurements](vm/docs/benchmarks/pr64/linux-x86_64.md) · [C → JS calls](vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md#calls-from-c-into-javascript) · [Reproduce](#reproduce-benchmarks)
 
 <a id="highlights"></a>
 
@@ -58,7 +58,7 @@ Retained heap on Linux x86-64 after compilation and `std.gc()`.
 
 ## Quick Start
 
-Download a [v0.18.0-turbo.4 SDK](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) for Linux, macOS, Windows or Android. Each SDK includes `libqjs`, `qjs` and `qjsc`.
+Download a [v0.18.0-turbo.5 SDK](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) for Linux, macOS, Windows or Android. Each SDK includes `libqjs`, `qjs` and `qjsc`.
 
 Point `CMAKE_PREFIX_PATH` at the unpacked SDK and link your application.
 
@@ -209,7 +209,7 @@ docker run --rm --cpuset-cpus=2 -v "${PWD}:/src" -v qjs-bench-cache:/cache \
 
 ## Documentation
 
-[Release notes](vm/docs/releases/v0.18.0-turbo.4.md) · [Production and security](vm/docs/architecture/common/PRODUCTION.md) · [Architecture index](vm/docs/architecture/common/README.md) · [Upstream manual](docs/docs/intro.md)
+[Release notes](vm/docs/releases/v0.18.0-turbo.5.md) · [Production and security](vm/docs/architecture/common/PRODUCTION.md) · [Architecture index](vm/docs/architecture/common/README.md) · [Upstream manual](docs/docs/intro.md)
 
 ---
 

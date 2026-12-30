@@ -2,7 +2,7 @@
 
 `vm/` contains the interpreter, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
-[SDKs for `v0.18.0-turbo.4`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release notes](docs/releases/v0.18.0-turbo.4.md)
+[SDKs for `v0.18.0-turbo.5`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release notes](docs/releases/v0.18.0-turbo.5.md)
 
 ## Backend selection
 
