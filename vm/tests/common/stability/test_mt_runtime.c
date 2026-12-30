@@ -158,6 +158,112 @@ static void *posix_thread_entry(void *arg)
 }
 #endif
 
+#if !defined(__wasi__)
+typedef struct {
+    JSRuntime *rt;
+    JSContext *ctx;
+    QJSLazyImage *img;
+    uint32_t entry_id;
+    int ok;
+} MigrateArg;
+
+static void run_migrate_consumer(MigrateArg *m)
+{
+    JS_UpdateStackTop(m->rt);
+    static const char call_src[] =
+        "let acc = 0; for (let i = 0; i < 30; i++) acc += migHot(i); acc;";
+    JSValue rv = JS_Eval(m->ctx, call_src, sizeof(call_src) - 1, "mig_b.js", JS_EVAL_TYPE_GLOBAL);
+    STAB_CHECK(!JS_IsException(rv));
+    int32_t got = 0;
+    STAB_CHECK(JS_ToInt32(m->ctx, &got, rv) == 0 && got == 2070);
+    JS_FreeValue(m->ctx, rv);
+
+    if (m->img) {
+        JSValue cl = QJS_NewLazyClosure(m->ctx, m->img, m->entry_id);
+        STAB_CHECK(!JS_IsException(cl));
+        JSValue cr = JS_Call(m->ctx, cl, JS_UNDEFINED, 0, NULL);
+        STAB_CHECK(!JS_IsException(cr));
+        int32_t cv = 0;
+        STAB_CHECK(JS_ToInt32(m->ctx, &cv, cr) == 0 && cv == 42);
+        JS_FreeValue(m->ctx, cr);
+        JS_FreeValue(m->ctx, cl);
+        QJS_ReleaseLazyImage(m->rt, m->img);
+        m->img = NULL;
+    }
+    JS_RunGC(m->rt);
+    m->ok = 1;
+}
+
+#if defined(_WIN32)
+static unsigned __stdcall win_migrate_entry(void *arg)
+{
+    run_migrate_consumer((MigrateArg *)arg);
+    return 0;
+}
+#else
+static void *posix_migrate_entry(void *arg)
+{
+    run_migrate_consumer((MigrateArg *)arg);
+    return NULL;
+}
+#endif
+
+static void run_cross_thread_migration_test(const uint8_t *shared_qbc, size_t shared_qbc_len,
+                                            uint32_t shared_entry_id)
+{
+    Allocator alloc;
+    memset(&alloc, 0, sizeof(alloc));
+    JSRuntime *rt = JS_NewRuntime2(&functions, &alloc);
+    STAB_CHECK(rt != NULL);
+    QJS_SetImmutableSource(rt, kSharedRoSource, sizeof(kSharedRoSource) - 1);
+    JSContext *ctx = JS_NewContext(rt);
+    STAB_CHECK(ctx != NULL);
+
+    static const char warm_src[] = "const __mre = /v=(\\d+)/;\n"
+                                   "function migHot(x) {\n"
+                                   "  const m = __mre.exec('v=' + x);\n"
+                                   "  return (m ? Number(m[1]) : 0) * 4 + 11;\n"
+                                   "}\n"
+                                   "let w = 0; for (let i = 0; i < 40; i++) w += migHot(i); w;\n";
+    JSValue wv = JS_Eval(ctx, warm_src, sizeof(warm_src) - 1, "mig_a.js", JS_EVAL_TYPE_GLOBAL);
+    STAB_CHECK(!JS_IsException(wv));
+    JS_FreeValue(ctx, wv);
+
+    QJSLazyImage *img = NULL;
+    if (shared_qbc && shared_qbc_len > 0) {
+        JSValue loaded = QJS_ReadLazyBytecode(ctx, shared_qbc, shared_qbc_len, NULL, NULL, 0);
+        STAB_CHECK(!JS_IsException(loaded));
+        img = QJS_RetainLazyImage(ctx, loaded);
+        JS_FreeValue(ctx, loaded);
+    }
+
+    MigrateArg marg;
+    marg.rt = rt;
+    marg.ctx = ctx;
+    marg.img = img;
+    marg.entry_id = shared_entry_id;
+    marg.ok = 0;
+#if defined(_WIN32)
+    HANDLE th = (HANDLE)_beginthreadex(NULL, 0, win_migrate_entry, &marg, 0, NULL);
+    STAB_CHECK(th != NULL);
+    WaitForSingleObject(th, INFINITE);
+    CloseHandle(th);
+#else
+    pthread_t th;
+    STAB_CHECK(pthread_create(&th, NULL, posix_migrate_entry, &marg) == 0);
+    STAB_CHECK(pthread_join(th, NULL) == 0);
+#endif
+    STAB_CHECK(marg.ok == 1);
+    JS_UpdateStackTop(rt);
+    JS_FreeContext(ctx);
+    JS_RunGC(rt);
+    (void)JS_PurgePropertyIC(rt);
+    JS_FreeRuntime(rt);
+    STAB_CHECK(alloc.live == 0);
+    STAB_CHECK(alloc.bytes == 0);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     int threads = 4;
@@ -241,6 +347,10 @@ int main(int argc, char **argv)
         STAB_CHECK(args[i].ok == 1);
         combined ^= args[i].checksum;
     }
+
+#if !defined(__wasi__)
+    run_cross_thread_migration_test(shared_qbc, shared_qbc_len, shared_entry_id);
+#endif
 
     free(shared_qbc);
     printf("STABILITY_MT_RUNTIME_OK threads=%d rounds=%d checksum=%016llx live=0 bytes=0\n",

@@ -570,10 +570,14 @@ endif()
 
 if(QJS_ENABLE_ASAN)
     message(STATUS "Building with ASan")
-    add_compile_options(
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
-    )
-    add_link_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    if(MSVC)
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/fsanitize=address;/Oy->")
+    else()
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+        )
+        add_link_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    endif()
 endif()
 
 if(QJS_ENABLE_MSAN)
