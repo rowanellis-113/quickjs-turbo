@@ -4,7 +4,7 @@ libdir=@QJS_TURBO_PC_LIBDIR@
 includedir=@QJS_TURBO_PC_INCLUDEDIR@
 
 Name: quickjs-turbo
-Description: High-performance zero-JIT QuickJS engine (100% quickjs.h drop-in ABI)
+Description: High-performance QuickJS engine with native ASM VM and strict-W^X Baseline JIT (100% quickjs.h drop-in ABI)
 Version: @QJS_TURBO_PC_VERSION@
 URL: https://github.com/rowanellis-113/quickjs-turbo
 Libs: -L${libdir} -lqjs@QJS_TURBO_PC_LIBS@

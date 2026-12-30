@@ -43,9 +43,20 @@ When a generator, async method or async generator resumes, the call argument can
 - **Unified Benchmark, Size & Memory Runner**:
   Run performance (`V8-v7`, `micro56`, `JetStream-11` on Wasmtime + Node `node:wasi`), binary size (`llvm-strip` → `wasm-opt --all-features -Oz` → GNU `gzip -n -9` + `qjs_wasm_hot_loop` WAT audit), and runtime memory (exact Wasm linear memory peak in 64 KiB pages + Wasmtime Peak RSS) in a single command:
   `python3 vm/tools/wasm/bench_wasm32.py --wasi-sdk "$WASI_SDK" --wasmtime "$WASMTIME" --binaryen "$BINARYEN/bin" --v8-dir /path/to/v8 --jetstream-dir /path/to/prepared-jet --out /tmp/wasm32-bench.json`
-- **Adaptive WASM-JIT (`QJS_WASM_JIT`)**: Enabled by default (`-DQJS_WASM_JIT=AUTO`, active on both `WASM32_TURBO` and `PORTABLE` Wasm32 builds; L1 Register-IR + L2 dynamic `.wasm` emitter). Runtime controls: `QJS_WASM_JIT=0|1` (kill switch), `QJS_WASM_JIT_HOT=<N>` (tier-up threshold, default `200`; `1` forces first-call tier-up), `QJS_WASM_JIT_ALL=1` (force all eligible functions).
+- **Adaptive WJIT.** `QJS_WASM_JIT=AUTO` enables WJIT on both `WASM32_TURBO` and Wasm32 `PORTABLE`. Set `QJS_WASM_JIT=0` inside the guest to disable it. The default hotness threshold is 24 (`QJS_WJIT_DEFAULT_HOT` in [wjit-ir.inc](../../../src/wasm/wjit-ir.inc)). `QJS_WASM_JIT_HOT` overrides the threshold.
 - **Runtime Fallback**:
   Set `QJS_DISABLE_INTERP_FRAME=1` (or `QJS_SetTurboDefaults`) to dispatch through the preserved `JS_CallInternalPortableFallback` without rebuilding.
+
+## WASI benchmarks for turbo.5
+
+The [release comparison](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) runs the same `WASM32_TURBO` module in Wasmtime with WJIT enabled and disabled. The standalone CLI uses L1 register IR. L2 emits new Wasm modules and needs the [host bridge](../../../src/wasm/wasi-jit-bridge.h). A host must register the compiler callback with `QJS_WasmJitBindHost` to use that path.
+
+```sh
+wasmtime --dir=. qjs.wasm --std app.js
+wasmtime --dir=. --env=QJS_WASM_JIT=0 qjs.wasm --std app.js
+```
+
+Wasmtime can compile the guest in both runs. Its process RSS includes the host engine. Compare the linear memory figures separately.
 
 ## WASI benchmarks for turbo.4
 
@@ -60,7 +71,9 @@ We measured [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/
 
 The [raw samples](../../benchmarks/turbo.4/raw/wasm32-wasi-samples.json) cover three runs per host and engine. Micro 56 excludes `sort_bench`. The [WASI report](../../benchmarks/turbo.4/wasm32-wasi.md) includes the original 57-case result.
 
-## Binary Size & Memory Footprint
+<a id="binary-size--memory-footprint"></a>
+
+## Binary Size & Memory Footprint · turbo.4
 
 | Engine | Raw | Stripped | Stripped + gzip | Optimized | Optimized + gzip |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,7 +85,9 @@ The [raw samples](../../benchmarks/turbo.4/raw/wasm32-wasi-samples.json) cover t
 
 Clang used `-O3 -DNDEBUG` and a 2 MiB stack. The size pipeline used `llvm-strip`, Binaryen 134 `wasm-opt --all-features -Oz` and `gzip -n -9`. Timings use the raw modules.
 
-## Peak memory in MiB
+<a id="peak-memory-in-mib"></a>
+
+## Peak memory in MiB · turbo.4
 
 | Workload | Turbo.4 linear | Turbo.3 linear | Turbo.4 RSS | Turbo.3 RSS |
 | --- | ---: | ---: | ---: | ---: |

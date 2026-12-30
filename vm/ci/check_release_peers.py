@@ -266,6 +266,22 @@ const ctx = vm.createContext({
   const rwDrawerBodyHtml = document.getElementById("rw-drawer-body").innerHTML;
   const rwTableBodyHtml = document.getElementById("rw-table-body").innerHTML;
 
+  for (const id of ["linux", "wasm"]) {
+    ctx.modeTarget = id;
+    vm.runInContext("renderReleaseComparison(modeTarget)", ctx);
+    const html = document.getElementById("release-results").innerHTML;
+    const flag = id === "linux" ? "QJS_BASELINE_JIT=0" : "QJS_WASM_JIT=0";
+    if (!html.includes(flag) || /NaN|undefined|Infinity/.test(html)) {
+      throw new Error(id + ": invalid JIT mode or metric");
+    }
+    for (const row of Object.values(siteData.releaseComparison[id])) {
+      for (const value of [row.score, row.peakMiB]) {
+        const display = value.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1});
+        if (!html.includes(">" + display + "<")) throw new Error(id + ": missing " + display);
+      }
+    }
+  }
+
   const panels = {};
   for (const [id, data] of Object.entries(siteData.platforms)) {
     ctx.selectedId = id;
@@ -488,6 +504,88 @@ const ctx = vm.createContext({
     )
 
 
+def verify_release_modes(root, site, tag):
+    """Keep same-binary release measurements separate from archived platform suites."""
+    modes = site["releaseComparison"]
+    check(modes["version"] == tag, "Wrong release for execution modes")
+    check(modes["ngVersion"] == site["upstream"]["version"], "Mismatched NG control")
+    report = root / modes["report"]
+    folder = report.parent
+    report_md = report.read_text(encoding="utf-8")
+    documents = [
+        root / "README.md",
+        root / "docs/docs/quickjs-turbo.md",
+        root / "vm/docs/architecture/common/PRODUCT-BASELINE.md",
+        root / "vm/docs/releases" / f"{tag}.md",
+    ]
+    order = ["default", "off", "ng"]
+    raw = {}
+    for target, title in (("linux", "Linux x86-64"), ("wasm", "WASI · Wasmtime 48")):
+        receipt = read(folder / f"{target}.json")
+        raw[target] = receipt
+        check(receipt["commit"] == modes["commit"], f"{target}: wrong release revision")
+        check(
+            [row["mode"] for row in receipt["v8"]] == (order + order[::-1]) * 2,
+            f"{target}: expected four alternating V8-v7 blocks",
+        )
+        scores = []
+        for mode in order:
+            samples = [row for row in receipt["v8"] if row["mode"] == mode]
+            values = [row["score"] for row in samples]
+            score = statistics.median(values)
+            peak = statistics.median(row["rssKiB"] for row in samples) / 1024
+            check(
+                modes[target][mode] == {"score": score, "peakMiB": peak},
+                f"{target}/{mode}: score or RSS differs from raw samples",
+            )
+            check(
+                f"| {score:,.1f} | {min(values):,.0f}–{max(values):,.0f} | {peak:.1f} |"
+                in report_md,
+                f"{target}/{mode}: stale measurements in report",
+            )
+            check(
+                [block[order.index(mode)] for block in modes["blocks"][target]] == values,
+                f"{target}/{mode}: V8-v7 block scores differ",
+            )
+            scores.append(score)
+        default, off, stock = scores
+        precision = 3 if abs(default / off - 1) < 0.01 else 2
+        row = (
+            f"| {title} | {default:,.1f} | {off:,.1f} | {stock:,.1f} | "
+            f"{default / off:.{precision}f}× | {default / stock:.2f}× |"
+        )
+        for path in documents:
+            check(row in path.read_text(encoding="utf-8"), f"{path.name}: stale {target} table")
+    check(raw["linux"]["workload"] == raw["wasm"]["workload"], "V8-v7 inputs differ")
+    repeat = read(folder / "calls-repeat.json")
+    check(repeat["sha256"] == raw["linux"]["sha256"], "Call benchmark binaries changed")
+    check(
+        [block["mode"] for block in repeat["calls"]] == (order + order[::-1]) * 16,
+        "Expected 32 alternating C to JS blocks",
+    )
+    medians = []
+    for mode in order:
+        calls = [row["ns"] for row in repeat["calls"] if row["mode"] == mode]
+        check(all(len(x) == 6 for x in calls), "Incomplete C to JS block")
+        for key, index in (
+            ("leaf", 0),
+            ("captured", 1),
+            ("reactive", 3),
+            ("getter", 4),
+            ("mount", 5),
+        ):
+            check(
+                modes["calls"][key][order.index(mode)]
+                == round(statistics.median(x[index] for x in calls), 2),
+                f"{mode}: stale {key} call time",
+            )
+        # Index 2 measures a JS loop and never crosses the C boundary per iteration.
+        medians.append(statistics.median(statistics.geometric_mean(x[:2] + x[3:]) for x in calls))
+    check(modes["calls"]["aggregate"] == [round(n, 2) for n in medians], "Stale call aggregate")
+    summary = "| Five C → JS cases | " + " | ".join(f"{n:.2f}" for n in medians) + " |"
+    check(summary in report_md, "Wrong C to JS aggregate")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     root = Path(__file__).resolve().parents[2]
@@ -499,6 +597,7 @@ def main():
     receipt = read(root / linux["receipt"])
     tag = "v" + (root / "vm/VERSION").read_text(encoding="utf-8").strip()
     cohort_tag = site.get("benchmarkCohort", tag)
+    verify_release_modes(root, site, tag)
     check(tag == site["latestVersion"], "Product and site release tags differ")
     check(cohort_tag == receipt["tag"], "Benchmark cohort and receipt tags differ")
     check(linux["baselineLabel"].split()[0] == receipt["tag"], "Linux cohort and receipt differ")
@@ -1101,7 +1200,7 @@ def main():
         },
     )
     print(
-        "Verified eight platform cohorts, real-world npm 100, peer tables, compiler memory, "
+        "Verified release modes, eight archived cohorts, npm 100, peer tables, compiler memory, "
         "history, per-workload charts and rendered perf-site DOM."
     )
 

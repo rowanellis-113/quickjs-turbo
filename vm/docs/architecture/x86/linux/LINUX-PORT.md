@@ -1,6 +1,6 @@
 # Linux x86-64 (`LINUX_X86_64`) Port Scope & Completion Gates
 
-QuickJS-Turbo `v0.18.0-turbo.4` uses QuickJS-NG `0.18.0` at `d7215b0ad3fc2c562e8317fd9bca058fd4863804`.
+QuickJS-Turbo `v0.18.0-turbo.5` uses QuickJS-NG `0.18.0` at `d7215b0ad3fc2c562e8317fd9bca058fd4863804`.
 
 ## Build Wrapper
 
@@ -12,9 +12,10 @@ QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ## Qualification Status & Boundaries
 
 - [LINUX-RELEASE.md](LINUX-RELEASE.md) links the current release and records the `turbo.4` qualification matrix.
+- [turbo.5 Linux measurements](../../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) compare the same native executable with and without JIT, including peak RSS and calls from C.
 - [linux-x86_64.md](../../../benchmarks/turbo.4/linux-x86_64.md) reports V8-v7, `micro56`, sorting, `JetStream`, and peak RSS for the `turbo.4` benchmark cohort.
 - Detailed mechanism inventory and explicit GNU boundaries live in [LINUX-MECHANISM-COVERAGE.md](LINUX-MECHANISM-COVERAGE.md) and [LINUX-MECHANISMS.json](LINUX-MECHANISMS.json); per-worker ABI notes live in `workers/LINUX-*.md`.
-- Strict `LINUX_X86_64` rejects missing GNU binutils or unsupported build flags; `AUTO` and `PORTABLE` fall back safely to C execution. No PGO or fixed base address is used; on `main` (`v0.18.0-turbo.5` upcoming), default `QJS_BASELINE_JIT=AUTO` enables the strict-W^X three-tier Baseline JIT (`TJIT+RJIT`) on top of the Tier-0 native ASM VM (pass `-DQJS_BASELINE_JIT=OFF` or set `QJS_BASELINE_JIT=0` at runtime for zero runtime codegen, matching the Tier-0 `v0.18.0-turbo.4` Release SDKs).
+- Strict `LINUX_X86_64` rejects missing GNU binutils or unsupported build flags; `AUTO` and `PORTABLE` fall back safely to C execution. No PGO or fixed base address is used; default `QJS_BASELINE_JIT=AUTO` enables the strict-W^X three-tier Baseline JIT (`TJIT+RJIT`) on top of the Tier-0 native ASM VM (pass `-DQJS_BASELINE_JIT=OFF` or set `QJS_BASELINE_JIT=0` at runtime for zero runtime codegen, matching the Tier-0 `v0.18.0-turbo.4` Release SDKs).
 
 ## Six Release Completion Gates (Release Audit Contract)
 

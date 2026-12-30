@@ -1,8 +1,8 @@
 # ⚡ Building QuickJS-Turbo (`vm/`)
 
-`vm/` contains the interpreter, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
+`vm/` contains the interpreter, JIT compilers, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
-[SDKs for `v0.18.0-turbo.4`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4) · [Release notes](docs/releases/v0.18.0-turbo.4.md)
+[SDKs for `v0.18.0-turbo.5`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release notes](docs/releases/v0.18.0-turbo.5.md)
 
 ## Backend selection
 
@@ -108,7 +108,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [current Linux benchmark](docs/benchmarks/turbo.4/linux-x86_64.md).
+See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [turbo.5 Linux benchmark](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -116,7 +116,7 @@ See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.m
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [macOS x86-64 (Intel) measurements](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [turbo.4 macOS x86-64 interpreter measurements](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 
@@ -128,7 +128,7 @@ bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos
 bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
 ```
 
-See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [macOS ARM64 (M1) measurements](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [turbo.4 macOS ARM64 interpreter measurements](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
 
 ### Linux ARM64 (`LINUX_AARCH64`)
 
@@ -165,15 +165,15 @@ cmake -S . -B build/wasi-portable -G Ninja -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/sha
 # or with C preprocessor macro: -DCMAKE_C_FLAGS="-DQJS_WASM_TAILCALL=0"
 ```
 
-See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interpreter design and the [WASI results](docs/benchmarks/turbo.4/wasm32-wasi.md) for timings, size and linear memory.
+See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interpreter design and the [turbo.4 WASI results](docs/benchmarks/turbo.4/wasm32-wasi.md) for timings, size and linear memory.
 
-## Turbo.4 benchmarks
+## Benchmarking execution modes
 
-The December 19, 2026 comparison used [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c) on macOS and [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4) on the other six targets. We used turbo.3 as the baseline.
+The [turbo.5 comparison](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) keeps the binary fixed. Run the same workload in a fresh process for each mode. On Linux, set `QJS_BASELINE_JIT=0` for the interpreter. For a WASI module, pass `--env=QJS_WASM_JIT=0` to Wasmtime. Keep backend selection and JIT selection separate. Both `WASM32_TURBO` and Wasm32 `PORTABLE` support WJIT.
 
-On Linux x86-64, turbo.4 measured 2,397.2 on V8-v7 (2.08× QuickJS-NG and 104.9% of Node.js 24 `--jitless`), 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. C→JS latency rose 3.54% against turbo.3 in 32 paired runs.
+The [benchmark runner](tools/common/bench/README.md) also supports separate builds of TJIT, TVM and PORTABLE. It defaults to NG `0.19.0`. Pass `--ng-src .` from the repository root for the pinned `0.18.0` control.
 
-[Eight-platform turbo.4 report](docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md)
+[PR #64 development builds](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md#development-builds-from-pr-64) · [Eight-platform turbo.4 archive](docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md)
 
 ## Documentation Index
 

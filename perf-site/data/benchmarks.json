@@ -1,7 +1,120 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-19",
-  "latestVersion": "v0.18.0-turbo.4",
+  "updatedAt": "2026-12-31",
+  "latestVersion": "v0.18.0-turbo.5",
+  "releaseComparison": {
+    "version": "v0.18.0-turbo.5",
+    "date": "2026-12-31",
+    "commit": "519b40b5670ac7618e271c2d1d8ac7c211759b82",
+    "report": "vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md",
+    "ngVersion": "0.18.0",
+    "linux": {
+      "default": {
+        "score": 3231.5,
+        "peakMiB": 208.671875
+      },
+      "off": {
+        "score": 2067.5,
+        "peakMiB": 182.771484375
+      },
+      "ng": {
+        "score": 1007.5,
+        "peakMiB": 154.544921875
+      }
+    },
+    "wasm": {
+      "default": {
+        "score": 946.5,
+        "peakMiB": 114.673828125
+      },
+      "off": {
+        "score": 950.5,
+        "peakMiB": 114.537109375
+      },
+      "ng": {
+        "score": 685.5,
+        "peakMiB": 112.974609375
+      }
+    },
+    "blocks": {
+      "linux": [
+        [
+          2755.0,
+          1789.0,
+          932.0
+        ],
+        [
+          3162.0,
+          2054.0,
+          1009.0
+        ],
+        [
+          3483.0,
+          2154.0,
+          1021.0
+        ],
+        [
+          3301.0,
+          2081.0,
+          1006.0
+        ]
+      ],
+      "wasm": [
+        [
+          946.0,
+          938.0,
+          689.0
+        ],
+        [
+          972.0,
+          936.0,
+          692.0
+        ],
+        [
+          947.0,
+          963.0,
+          675.0
+        ],
+        [
+          926.0,
+          975.0,
+          682.0
+        ]
+      ]
+    },
+    "calls": {
+      "leaf": [
+        13.65,
+        15.4,
+        18.2
+      ],
+      "captured": [
+        26.1,
+        28.6,
+        19.5
+      ],
+      "reactive": [
+        178.3,
+        210.5,
+        249.3
+      ],
+      "getter": [
+        249.45,
+        295.9,
+        342.65
+      ],
+      "mount": [
+        348.45,
+        927.1,
+        1273.8
+      ],
+      "aggregate": [
+        93.2,
+        124.62,
+        135.54
+      ]
+    }
+  },
   "benchmarkCohort": "v0.18.0-turbo.4",
   "executionMode": "Interpreter (no JIT)",
   "sourceRef": "main",

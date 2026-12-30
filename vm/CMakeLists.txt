@@ -1873,6 +1873,12 @@ if(QJS_ENABLE_INSTALL)
             LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
             ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     endif()
+    if(QJS_WASM_JIT_EFFECTIVE)
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasi-jit-bridge.h"
+                DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/wasi-jit-host.mjs"
+                DESTINATION ${CMAKE_INSTALL_DATADIR}/quickjs-turbo/wasm)
+    endif()
     if(QJS_DEBUGGER)
         install(
             TARGETS qjs-cdp-core qjs-cdp
