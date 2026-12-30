@@ -3409,9 +3409,20 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 int32_t fnc_post = tb_new_label(c), fnc_exc = tb_new_label(c);
 
 #ifdef QJS_DEBUGGER
-                x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
-                x_cmp64_mi32(c, X_RAX, offsetof(JSRuntime, debugger), 0);
-                x_jcc(c, X_CC_NE, fnc_fb);
+                {
+                    int32_t fnc_dok = tb_new_label(c);
+                    x_mov_rm(c, X_RAX, X_R12, offsetof(JSContext, rt));
+                    x_cmp64_mi32(c, X_RAX, offsetof(JSRuntime, debugger), 0);
+                    x_jcc(c, X_CC_E, fnc_dok);
+                    x_mov_rm(c, X_RAX, X_RAX, offsetof(JSRuntime, debugger));
+                    x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, eval_top), 0);
+                    x_jcc(c, X_CC_NE, fnc_fb);
+                    x_cmp64_mi32(c, X_RAX, offsetof(QJSDebugHostHead, active_session), 0);
+                    x_jcc(c, X_CC_E, fnc_dok);
+                    x_cmp8_mi(c, X_RAX, offsetof(QJSDebugHostHead, debug_interp_enabled), 0);
+                    x_jcc(c, X_CC_NE, fnc_fb);
+                    tb_bind(c, fnc_dok);
+                }
 #endif
                 x_movzx8_rm(c, X_RAX, X_R10, offsetof(JSObject, u.cfunc.cproto));
                 x_cmp32_ri(c, X_RAX, JS_CFUNC_generic);
@@ -3427,6 +3438,8 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_cmp32_ri(c, X_RAX, JS_CLASS_BYTECODE_FUNCTION);
                 x_jcc(c, X_CC_NE, fnc_fb);
                 x_mov_rm(c, X_R11, X_R8, offsetof(JSObject, u.func.function_bytecode));
+                x_test64_rr(c, X_R11, X_R11);
+                x_jcc(c, X_CC_E, fnc_fb);
                 x_cmp64_mr(c, X_R11, offsetof(JSFunctionBytecode, realm), X_R12);
                 x_jcc(c, X_CC_NE, fnc_fb);
                 x_mov_rm(c, X_RDI, X_R11, offsetof(JSFunctionBytecode, tjit_code));

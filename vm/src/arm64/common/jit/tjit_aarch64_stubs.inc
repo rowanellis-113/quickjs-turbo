@@ -4922,9 +4922,20 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             int32_t fnc_post = tb_new_label(c), fnc_exc = tb_new_label(c);
 
 #ifdef QJS_DEBUGGER
-            a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
-            a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, debugger));
-            a64_cbnz_lbl(c, 1, A64_X12, fnc_fb);
+            {
+                int32_t fnc_dok = tb_new_label(c);
+                a64_ldr64(c, A64_X12, A64_TJIT_CTX, (int64_t)offsetof(JSContext, rt));
+                a64_ldr64(c, A64_X12, A64_X12, (int64_t)offsetof(JSRuntime, debugger));
+                a64_cbz_lbl(c, 1, A64_X12, fnc_dok);
+                a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, eval_top));
+                a64_cbnz_lbl(c, 1, A64_X13, fnc_fb);
+                a64_ldr64(c, A64_X13, A64_X12, (int64_t)offsetof(QJSDebugHostHead, active_session));
+                a64_cbz_lbl(c, 1, A64_X13, fnc_dok);
+                a64_ldrb(c, A64_X13, A64_X12,
+                         (int64_t)offsetof(QJSDebugHostHead, debug_interp_enabled));
+                a64_cbnz_lbl(c, 0, A64_X13, fnc_fb);
+                tb_bind_label(c, fnc_dok);
+            }
 #endif
             a64_ldrb(c, A64_X12, A64_X10, (int64_t)offsetof(JSObject, u.cfunc.cproto));
             a64_cmp_ri(c, 0, A64_X12, JS_CFUNC_generic);

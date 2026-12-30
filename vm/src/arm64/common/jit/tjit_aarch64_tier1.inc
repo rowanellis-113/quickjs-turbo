@@ -65,8 +65,9 @@ static inline int a64_is_boundary(const uint8_t *boundaries, uint32_t pos)
     return (boundaries[pos >> 3] & (1u << (pos & 7u))) != 0;
 }
 
-static void a64_detect_elide_rest_and_args(const JSFunctionBytecode *b, const uint8_t *bc,
-                                           uint32_t bc_len, const uint8_t *boundaries, int is_coro,
+static void a64_detect_elide_rest_and_args(JSContext *ctx, const JSFunctionBytecode *b,
+                                           const uint8_t *bc, uint32_t bc_len,
+                                           const uint8_t *boundaries, int is_coro,
                                            int force_no_spec, int has_loop_backedge,
                                            int has_fclosure, int has_catch, int has_op_rest,
                                            uint32_t args_special_cnt, int raw_arg_mut,
@@ -331,8 +332,9 @@ static void a64_detect_elide_rest_and_args(const JSFunctionBytecode *b, const ui
 
     /* 2. Zero-allocation scalar replacement of non-escaping `arguments` (`arguments.length` + `arguments[i]`). */
     if (out->elide_rest_loc < 0 && !has_fclosure && !has_catch && !has_op_rest && !raw_arg_mut &&
-        rstart + 3u <= bc_len && bc[rstart] == OP_special_object &&
-        !a64_is_boundary(boundaries, rstart) && !a64_is_boundary(boundaries, rstart + 2u)) {
+        tjit_object_proto_has_no_user_accessors(ctx) && rstart + 3u <= bc_len &&
+        bc[rstart] == OP_special_object && !a64_is_boundary(boundaries, rstart) &&
+        !a64_is_boundary(boundaries, rstart + 2u)) {
         uint8_t sarg = bc[rstart + 1u];
         if (sarg == OP_SPECIAL_OBJECT_ARGUMENTS ||
             (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS && args_special_cnt == 1u)) {
@@ -350,7 +352,8 @@ static void a64_detect_elide_rest_and_args(const JSFunctionBytecode *b, const ui
                 put_end = rstart + 5u;
             }
             int cap_bad = 0;
-            if (aloc < 0 || prolog_loc_mask < 0 || (aloc < 30 && (prolog_loc_mask & (1 << aloc))))
+            if (aloc < 0 || aloc >= 1023 || prolog_loc_mask < 0 ||
+                (aloc < 30 && (prolog_loc_mask & (1 << aloc))))
                 cap_bad = 1;
             if (!cap_bad && b->vardefs && aloc < b->var_count &&
                 b->vardefs[b->arg_count + aloc].is_captured)
@@ -1504,7 +1507,7 @@ static int a64_pass0_scan(A64CompileCtx *cu)
     int raw_arg_mut = cu->has_arg_mut;
     if (!cu->has_arg_mut && cu->has_mapped_args)
         cu->has_arg_mut = 1;
-    a64_detect_elide_rest_and_args(cu->b, bc, bc_len, cu->boundaries, cu->is_coro,
+    a64_detect_elide_rest_and_args(cu->ctx, cu->b, bc, bc_len, cu->boundaries, cu->is_coro,
                                    cu->force_no_spec, cu->has_loop_backedge, cu->has_fclosure,
                                    cu->has_catch, cu->has_op_rest, args_special_cnt, raw_arg_mut,
                                    &cu->has_mapped_args, &cu->has_arg_mut, &cu->elide);
@@ -1908,9 +1911,12 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = a64_add_cold(cu, A64_COLD_HELPER0_U32, p2, cont,
-                                            (void *)(uintptr_t)tjit_slow_elided_args_get,
-                                            (uint32_t)cu->elide.elide_args_loc, 0, NULL);
+                int32_t slow = a64_add_cold(
+                    cu, A64_COLD_HELPER0_U32, p2, cont,
+                    (void *)(uintptr_t)tjit_slow_elided_args_get,
+                    (uint32_t)cu->elide.elide_args_loc |
+                        ((uint32_t)cu->elide.elide_args_is_mapped << 16),
+                    0, NULL);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;
@@ -1945,6 +1951,10 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 }
                 if (is_const) {
                     if (cidx >= 0 && cidx <= 65535) {
+                        a64_ldr32(c, A64_X4, A64_TJIT_LOC,
+                                  (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                        a64_cmn_ri(c, 0, A64_X4, 1); /* JS_TAG_OBJECT == -1 */
+                        a64_b_cond_lbl(c, A64_CC_EQ, slow_push);
                         a64_ldr32(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                         a64_mov_ri32(c, A64_X3, cidx);
                         a64_cmp_rr(c, 0, A64_X3, A64_X2);
@@ -1965,6 +1975,10 @@ static int a64_emit_pass1(A64CompileCtx *cu)
                 } else {
                     int breg = is_arg ? A64_TJIT_ARG : A64_TJIT_LOC;
                     a64_ldp_jsval(c, A64_X0, A64_X1, breg, (int32_t)(sidx * 16u));
+                    a64_ldr32(c, A64_X4, A64_TJIT_LOC,
+                              (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                    a64_cmn_ri(c, 0, A64_X4, 1); /* JS_TAG_OBJECT == -1 */
+                    a64_b_cond_lbl(c, A64_CC_EQ, slow_push);
                     a64_cbnz_lbl(c, 0, A64_X1, slow_push);
                     a64_ldr32(c, A64_X2, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                     a64_cmp_rr(c, 0, A64_X0, A64_X2);
@@ -5092,8 +5106,10 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
         }
     }
 
-    if (cu->elide.elide_args_is_mapped)
-        jc->flags |= TJIT_FLAG_ELIDED_MAPPED_ARGS;
+    if (cu->elide.elide_args_loc >= 0) {
+        jc->flags |= TJIT_FLAG_ELIDED_ARGS;
+        cu->jrt->has_elided_args_code = 1;
+    }
     if (!cu->is_coro && !cu->has_bailout && b->var_count <= 256 && b->stack_size <= 128 &&
         b->arg_count <= 16 && b->var_ref_count <= 32) {
         const int no_ref_locs = pre_nr;

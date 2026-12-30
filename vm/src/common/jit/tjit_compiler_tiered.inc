@@ -68,8 +68,9 @@ emit_range_start:
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = tc_add_slow(&cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1,
-                                           (uint32_t)cu->elide_args_loc, 0);
+                int32_t slow = tc_add_slow(
+                    &cu->tc, TJIT_SLOW_ELIDED_ARGS_GET, p2, cont, -1,
+                    (uint32_t)cu->elide_args_loc | ((uint32_t)cu->elide_args_is_mapped << 16), 0);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;
@@ -104,6 +105,8 @@ emit_range_start:
                 }
                 if (is_const) {
                     if (cidx >= 0 && cidx <= 65535) {
+                        x_cmp32_mi(c, X_R14, (int32_t)(cu->elide_args_loc * 16 + 8), JS_TAG_OBJECT);
+                        x_jcc(c, X_CC_E, slow_push);
                         x_cmp32_mi(c, X_RBX, offsetof(TJitState, argc), cidx);
                         x_jcc(c, X_CC_LE, slow_push);
                         x_mov_rm(c, X_RCX, X_RBX, offsetof(TJitState, argv));
@@ -123,6 +126,8 @@ emit_range_start:
                 } else {
                     int breg = is_arg ? X_R15 : X_R14;
                     x_load_jsval(c, X_RAX, X_RDX, breg, (int32_t)(sidx * 16u));
+                    x_cmp32_mi(c, X_R14, (int32_t)(cu->elide_args_loc * 16 + 8), JS_TAG_OBJECT);
+                    x_jcc(c, X_CC_E, slow_push);
                     x_test32_rr(c, X_RDX, X_RDX);
                     x_jcc(c, X_CC_NE, slow_push);
                     x_cmp32_rm(c, X_RAX, X_RBX, offsetof(TJitState, argc));
@@ -2012,8 +2017,10 @@ static int tc_finalize_and_publish_code(TJitCompileCtx *cu)
         if (!has_complex_close)
             cu->jc->flags |= TJIT_FLAG_CORO_SIMPLE_CLOSE;
     }
-    if (cu->elide_args_is_mapped)
-        cu->jc->flags |= TJIT_FLAG_ELIDED_MAPPED_ARGS;
+    if (cu->elide_args_loc >= 0) {
+        cu->jc->flags |= TJIT_FLAG_ELIDED_ARGS;
+        jrt->has_elided_args_code = 1;
+    }
     cu->jc->dcs_lane_idx = 5;
     cu->jc->pcs_lane_idx = 3;
     if (!cu->is_coro && !cu->has_bailout && b->var_count <= 256 && b->stack_size <= 128 &&

@@ -996,6 +996,38 @@ void qjs_tjit_clear_norm_shapes(JSRuntime *rt)
         memset(rt->tjit_rt->norm_sh_cache, 0, sizeof(rt->tjit_rt->norm_sh_cache));
 }
 
+void qjs_tjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
+{
+    JSRuntime *rt = ctx->rt;
+    TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
+    if (likely(!jrt || !jrt->has_elided_args_code))
+        return;
+    if (p->class_id != JS_CLASS_OBJECT)
+        return;
+    int is_oproto = (!p->shape || p->shape->proto == NULL ||
+                     (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]) &&
+                      p == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])));
+    if (!is_oproto)
+        return;
+    for (TJitCode *jc = jrt->code_list, *next; jc; jc = next) {
+        next = jc->next_code;
+        if (!(jc->flags & TJIT_FLAG_ELIDED_ARGS))
+            continue;
+        jc->disabled = 1;
+        tjit_sync_code_call_entries(jrt, jc);
+        JSFunctionBytecode *cb = (JSFunctionBytecode *)jc->owner_bc;
+        if (cb) {
+            if (!tjit_bc_on_active_stack(rt, cb)) {
+                tjit_detach_and_retire_or_free_code(rt, cb, jc, 0);
+            } else {
+                tjit_unbind_code_frame_kind(cb, jc);
+                jrt->bc_free_epoch++;
+            }
+        }
+    }
+    jrt->has_elided_args_code = 0;
+}
+
 static inline void tjit_zero_and_discard(void *ptr, size_t bytes)
 {
     if (!ptr || bytes == 0)

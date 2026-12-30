@@ -514,9 +514,10 @@ static int a64_t2_analyze(A64T2Ctx *cu)
     int raw_arg_mut = cu->has_arg_mut;
     if (!cu->has_arg_mut && cu->has_mapped_args)
         cu->has_arg_mut = 1;
-    a64_detect_elide_rest_and_args(b, bc, bc_len, cu->boundaries, 0, 0, cu->has_loop_backedge,
-                                   cu->has_fclosure, 0, cu->has_op_rest, args_special_cnt,
-                                   raw_arg_mut, &cu->has_mapped_args, &cu->has_arg_mut, &cu->elide);
+    a64_detect_elide_rest_and_args(cu->ctx, b, bc, bc_len, cu->boundaries, 0, 0,
+                                   cu->has_loop_backedge, cu->has_fclosure, 0, cu->has_op_rest,
+                                   args_special_cnt, raw_arg_mut, &cu->has_mapped_args,
+                                   &cu->has_arg_mut, &cu->elide);
     if (args_special_cnt > (uint32_t)(cu->elide.elide_args_loc >= 0 ? 1u : 0u))
         return 0;
     (void)has_high_tdz;
@@ -5466,9 +5467,12 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 uint32_t p2 = p1 + (uint32_t)isz1;
                 int32_t cont = tb_new_label(c);
                 int32_t slow_push = tb_new_label(c);
-                int32_t slow = a64_t2_add_cold(cu, A64_T2_COLD_HELPER0_U32, p2, p2 + 1u, cont,
-                                               (void *)(uintptr_t)tjit_slow_elided_args_get,
-                                               (uint32_t)cu->elide.elide_args_loc, 0, NULL);
+                int32_t slow = a64_t2_add_cold(
+                    cu, A64_T2_COLD_HELPER0_U32, p2, p2 + 1u, cont,
+                    (void *)(uintptr_t)tjit_slow_elided_args_get,
+                    (uint32_t)cu->elide.elide_args_loc |
+                        ((uint32_t)cu->elide.elide_args_is_mapped << 16),
+                    0, NULL);
                 int is_const = 0;
                 int32_t cidx = 0;
                 int is_arg = 0;
@@ -5503,6 +5507,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 }
                 if (is_const) {
                     if (cidx >= 0 && cidx <= 65535) {
+                        a64_ldr32(c, A64_X10, A64_TJIT_LOC,
+                                  (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                        a64_cmn_ri(c, 0, A64_X10, 1); /* JS_TAG_OBJECT == -1 */
+                        a64_b_cond_lbl(c, A64_CC_EQ, slow_push);
                         a64_ldr32(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                         a64_mov_ri32(c, A64_X9, cidx);
                         a64_cmp_rr(c, 0, A64_X9, A64_X8);
@@ -5523,6 +5531,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                 } else {
                     const A64T2PinSlot *ps = a64_t2_find_pin(cu, is_arg, sidx);
                     if (ps && ps->kind == A64_PIN_I32) {
+                        a64_ldr32(c, A64_X10, A64_TJIT_LOC,
+                                  (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                        a64_cmn_ri(c, 0, A64_X10, 1); /* JS_TAG_OBJECT == -1 */
+                        a64_b_cond_lbl(c, A64_CC_EQ, slow_push);
                         a64_ldr32(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                         a64_cmp_rr(c, 0, ps->reg, A64_X8);
                         a64_b_cond_lbl(c, A64_CC_HS, slow_push);
@@ -5555,6 +5567,10 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
                     } else {
                         int breg = is_arg ? A64_TJIT_ARG : A64_TJIT_LOC;
                         a64_ldp_jsval(c, A64_X0, A64_X1, breg, (int32_t)(sidx * 16u));
+                        a64_ldr32(c, A64_X10, A64_TJIT_LOC,
+                                  (int64_t)(cu->elide.elide_args_loc * 16 + 8));
+                        a64_cmn_ri(c, 0, A64_X10, 1); /* JS_TAG_OBJECT == -1 */
+                        a64_b_cond_lbl(c, A64_CC_EQ, slow_push);
                         a64_cbnz_lbl(c, 0, A64_X1, slow_push);
                         a64_ldr32(c, A64_X8, A64_TJIT_ST, (int64_t)offsetof(TJitState, argc));
                         a64_cmp_rr(c, 0, A64_X0, A64_X8);
@@ -12226,7 +12242,9 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
             if (cu->elide.elide_args_loc >= 0 && s.pc_off >= cu->elide.elide_args_end) {
                 a64_str64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, sp));
                 a64_mov_rr(c, 1, A64_X0, A64_TJIT_ST);
-                a64_mov_ri32(c, A64_X1, cu->elide.elide_args_loc);
+                a64_mov_ri32(c, A64_X1,
+                             (int32_t)((uint32_t)cu->elide.elide_args_loc |
+                                       ((uint32_t)cu->elide.elide_args_is_mapped << 16)));
                 a64_mov_ri32(c, A64_X2, (int32_t)s.pc_off);
                 a64_call_abs(c, (uint64_t)(uintptr_t)tjit_materialize_elided_args);
                 a64_cbnz_lbl(c, 0, A64_X0, cu->exit_exception_lbl);
@@ -12551,8 +12569,10 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         }
     }
 
-    if (cu->elide.elide_args_is_mapped)
-        jc->flags |= TJIT_FLAG_ELIDED_MAPPED_ARGS;
+    if (cu->elide.elide_args_loc >= 0) {
+        jc->flags |= TJIT_FLAG_ELIDED_ARGS;
+        cu->jrt->has_elided_args_code = 1;
+    }
     if (b->var_count <= 256 && b->stack_size <= 128 && b->arg_count <= 16 &&
         b->var_ref_count <= 32) {
         const int no_ref_locs = pre_nr;
