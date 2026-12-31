@@ -42,7 +42,8 @@ typedef enum QJSTurboBackend {
  * also drains cached values. Removing the limit restores the configured policy.
  * Builds without the core overlay reject FAST_POOLS_ON in both setters and
  * leave all settings unchanged. Query QJS_GetTurboInfo for the effective state.
- * At most one QJS_TURBO_OPT_FAST_POOLS_* bit may be set in a single call:
+ * At most one QJS_TURBO_OPT_FAST_POOLS_* bit and at most one QJS_TURBO_OPT_JIT_*
+ * bit may be set in a single call:
  *   - QJS_TURBO_OPT_FAST_POOLS_ON:      enable fast pools even on JS_NewRuntime2()
  *                                       custom allocators (e.g. snmalloc, mimalloc,
  *                                       jemalloc). Never invokes glibc malloc_trim(0)
@@ -53,12 +54,25 @@ typedef enum QJSTurboBackend {
  *                                       QJS_SetTurboDefaults) or restore the
  *                                       effective default policy for rt (in
  *                                       JS_SetRuntimeTurboOptions, honoring process
- *                                       defaults, env overrides, and allocator type). */
+ *                                       defaults, env overrides, and allocator type).
+ *   - QJS_TURBO_OPT_JIT_ON:             enable JIT (TJIT+RJIT or WJIT) when compiled
+ *                                       in and the native/WASM VM backend is active.
+ *   - QJS_TURBO_OPT_JIT_OFF:            disable JIT compilation (downgrade to the
+ *                                       active TVM / WASM32_TURBO interpreter without
+ *                                       allocating executable JIT pages).
+ *   - QJS_TURBO_OPT_JIT_DEFAULT:        reset process default JIT policy or restore
+ *                                       the effective default policy for rt. */
 #define QJS_TURBO_OPT_FAST_POOLS_ON (1u << 0)
 #define QJS_TURBO_OPT_FAST_POOLS_OFF (1u << 1)
 #define QJS_TURBO_OPT_FAST_POOLS_DEFAULT (1u << 2)
-#define QJS_TURBO_OPT_VALID_MASK                                                                   \
+#define QJS_TURBO_OPT_FAST_POOLS_MASK                                                              \
     (QJS_TURBO_OPT_FAST_POOLS_ON | QJS_TURBO_OPT_FAST_POOLS_OFF | QJS_TURBO_OPT_FAST_POOLS_DEFAULT)
+#define QJS_TURBO_OPT_JIT_ON (1u << 3)
+#define QJS_TURBO_OPT_JIT_OFF (1u << 4)
+#define QJS_TURBO_OPT_JIT_DEFAULT (1u << 5)
+#define QJS_TURBO_OPT_JIT_MASK                                                                     \
+    (QJS_TURBO_OPT_JIT_ON | QJS_TURBO_OPT_JIT_OFF | QJS_TURBO_OPT_JIT_DEFAULT)
+#define QJS_TURBO_OPT_VALID_MASK (QJS_TURBO_OPT_FAST_POOLS_MASK | QJS_TURBO_OPT_JIT_MASK)
 
 typedef struct QJSTurboOptions {
     uint32_t struct_size;       /* sizeof(QJSTurboOptions) or 0 */
@@ -94,7 +108,9 @@ typedef struct QJSTurboInfo {
     uint8_t fast_value_pools_enabled;
     uint32_t property_ic_warmup;     /* effective warmup threshold (0 = eager) */
     uint32_t property_ic_slab_count; /* live IC slabs in rt (0 if rt==NULL) */
-    uint32_t reserved_u32;
+    uint8_t jit_compiled; /* 1 if Baseline JIT (TJIT+RJIT) or WASM-JIT (WJIT) compiled in */
+    uint8_t jit_enabled;  /* 1 if JIT active for rt (or process default if rt==NULL) */
+    uint8_t reserved_u8[2];
     size_t property_ic_bytes; /* live bytes in IC slabs + secondary arrays in rt */
 } QJSTurboInfo;
 

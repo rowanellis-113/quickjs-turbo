@@ -29,7 +29,9 @@ TJIT_HIDDEN int lre_rjit_rt_allowed(void *opaque)
                     return 0;
             }
             TJitRuntime *jrt = rt->tjit_rt;
-            if (likely(jrt != NULL)) {
+            if (unlikely(jrt == NULL || !jrt->enabled))
+                return 0;
+            {
                 extern uint64_t lre_rjit_tls_id(void);
                 uint64_t tid = lre_rjit_tls_id();
                 if (unlikely(tid != 0ULL && jrt->rjit_owner_tls_id != tid)) {
@@ -42,7 +44,7 @@ TJIT_HIDDEN int lre_rjit_rt_allowed(void *opaque)
             return 1;
         }
     }
-    return qjs_internal_interp_frame_disabled() ? 0 : 1;
+    return (!qjs_internal_interp_frame_disabled() && !tjit_env_explicitly_disabled()) ? 1 : 0;
 }
 #endif
 
@@ -70,12 +72,14 @@ static void qjs_drain_idle_fast_pools(JSRuntime *rt)
 JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *opts)
 {
     uint32_t fp_flag;
+    uint32_t jit_flag;
     if (!rt || !qjs_turbo_valid_options(opts))
         return -1;
 
     if (opts->own_bytecode_tail != QJS_TURBO_DEFAULT)
         return -1; /* Process-wide allocator option; configure via QJS_SetTurboDefaults(). */
-    fp_flag = opts->flags & QJS_TURBO_OPT_VALID_MASK;
+    fp_flag = opts->flags & QJS_TURBO_OPT_FAST_POOLS_MASK;
+    jit_flag = opts->flags & QJS_TURBO_OPT_JIT_MASK;
     if (fp_flag != 0u && (rt->gc_phase != JS_GC_PHASE_NONE || rt->in_free
 #ifdef QJS_HYBRID_GC_OVERLAY
                           || rt->hybrid_draining_deferred
@@ -140,11 +144,13 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
         *QJS_TURBO_FRAME_STATE_PTR(rt) = desired_state;
 #endif
 #if defined(QJS_TJIT_ARCH_OK)
-        if (desired_state == 1 && !tjit_env_explicitly_disabled()) {
-            if (rt->tjit_rt)
-                rt->tjit_rt->enabled = 1;
-            else
+        if (desired_state == 1) {
+            if (rt->tjit_rt) {
+                if (!rt->tjit_rt->user_disabled)
+                    rt->tjit_rt->enabled = 1;
+            } else if (!tjit_env_explicitly_disabled()) {
                 tjit_ensure_runtime(rt);
+            }
         }
 #endif
     }
@@ -184,6 +190,52 @@ JS_EXTERN int JS_SetRuntimeTurboOptions(JSRuntime *rt, const QJSTurboOptions *op
             rt->fast_pool_ok = 0;
             qjs_drain_idle_fast_pools(rt);
         }
+    }
+
+    if (jit_flag != 0u) {
+#if defined(QJS_TJIT_ARCH_OK)
+        if (jit_flag == QJS_TURBO_OPT_JIT_OFF) {
+            if (rt->tjit_rt) {
+                rt->tjit_rt->enabled = 0;
+                rt->tjit_rt->user_disabled = 1;
+            }
+        } else if (jit_flag == QJS_TURBO_OPT_JIT_ON) {
+            if (*QJS_TURBO_FRAME_STATE_PTR(rt) != 2) {
+                TJitRuntime *jrt = rt->tjit_rt ? rt->tjit_rt : tjit_ensure_runtime_ex(rt, true);
+                if (jrt) {
+                    jrt->user_disabled = 0;
+                    jrt->enabled = 1;
+                    if (jrt->rjit_owner_tls_id == 0ULL) {
+                        extern uint64_t lre_rjit_tls_id(void);
+                        jrt->rjit_owner_tls_id = lre_rjit_tls_id();
+                    }
+                }
+            }
+        } else if (jit_flag == QJS_TURBO_OPT_JIT_DEFAULT) {
+            bool want_jit =
+                !tjit_env_explicitly_disabled() && (*QJS_TURBO_FRAME_STATE_PTR(rt) != 2);
+            if (want_jit) {
+                TJitRuntime *jrt = rt->tjit_rt ? rt->tjit_rt : tjit_ensure_runtime(rt);
+                if (jrt) {
+                    jrt->user_disabled = 0;
+                    jrt->enabled = 1;
+                }
+            } else if (rt->tjit_rt) {
+                rt->tjit_rt->user_disabled = 0;
+                rt->tjit_rt->enabled = 0;
+            }
+        }
+#elif defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+        {
+            extern void qjs_wjit_set_rt_enabled(JSRuntime * rt, int mode);
+            if (jit_flag == QJS_TURBO_OPT_JIT_OFF)
+                qjs_wjit_set_rt_enabled(rt, 0);
+            else if (jit_flag == QJS_TURBO_OPT_JIT_ON)
+                qjs_wjit_set_rt_enabled(rt, 1);
+            else if (jit_flag == QJS_TURBO_OPT_JIT_DEFAULT)
+                qjs_wjit_set_rt_enabled(rt, -1);
+        }
+#endif
     }
 
     return 0;
@@ -286,6 +338,21 @@ JS_EXTERN int QJS_GetTurboInfo(JSRuntime *rt, QJSTurboInfo *info)
     else
         local.fast_value_pools_enabled =
             (qjs_turbo_default_fast_value_pools() != QJS_TURBO_OFF) ? 1u : 0u;
+#if defined(QJS_TJIT_ARCH_OK)
+    local.jit_compiled = 1u;
+    if (local.native_vm_active) {
+        if (rt)
+            local.jit_enabled = tjit_is_enabled_rt(rt) ? 1u : 0u;
+        else
+            local.jit_enabled = tjit_env_explicitly_disabled() ? 0u : 1u;
+    }
+#elif defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+    local.jit_compiled = 1u;
+    if (local.native_vm_active) {
+        extern int qjs_wjit_is_rt_enabled(JSRuntime * rt);
+        local.jit_enabled = qjs_wjit_is_rt_enabled(rt) ? 1u : 0u;
+    }
+#endif
     memcpy(info, &local, copy_size);
     return 0;
 }

@@ -178,8 +178,15 @@ _Static_assert(JS_TAG_STRING == -7 && JS_TAG_STRING_ROPE == -6 && JS_ATOM_TAG_IN
 _Static_assert(sizeof(((JSMallocBlockHeader *)0)->ref_count) == 4, "TJIT 32-bit ref_count");
 
 /* ---- Runtime init / teardown ---- */
+extern int qjs_turbo_default_jit_disabled(void);
+
 static inline bool tjit_env_explicitly_disabled(void)
 {
+    int def = qjs_turbo_default_jit_disabled();
+    if (def == 1)
+        return true;
+    if (def == 0)
+        return qjs_internal_interp_frame_disabled() != 0;
     const char *env = getenv("QJS_BASELINE_JIT");
     if (env && (env[0] == '0' || env[0] == 'n' || env[0] == 'N' || env[0] == 'f' || env[0] == 'F'))
         return true;
@@ -188,11 +195,11 @@ static inline bool tjit_env_explicitly_disabled(void)
     return false;
 }
 
-static TJitRuntime *tjit_ensure_runtime(JSRuntime *rt)
+static TJitRuntime *tjit_ensure_runtime_ex(JSRuntime *rt, bool ignore_default)
 {
     if (rt->tjit_rt)
         return rt->tjit_rt;
-    if (tjit_env_explicitly_disabled())
+    if (!ignore_default && tjit_env_explicitly_disabled())
         return NULL;
     if (*(((unsigned char *)(rt)) + offsetof(JSRuntime, current_stack_frame) - 1) == 2)
         return NULL;
@@ -277,6 +284,11 @@ static TJitRuntime *tjit_ensure_runtime(JSRuntime *rt)
 #endif
     rt->tjit_rt = jrt;
     return jrt;
+}
+
+static inline TJitRuntime *tjit_ensure_runtime(JSRuntime *rt)
+{
+    return tjit_ensure_runtime_ex(rt, false);
 }
 
 static void tjit_invalidate_regexp_bc(JSRuntime *rt, const uint8_t *bc_buf)

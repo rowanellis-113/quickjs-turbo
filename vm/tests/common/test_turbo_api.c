@@ -10225,6 +10225,116 @@ static void test_audit_2026_12_22_regressions(void)
     JS_FreeRuntime(rt);
 }
 
+static void test_jit_toggle_api(void)
+{
+    /* 1. Reject conflicting QJS_TURBO_OPT_JIT_* flag combinations without mutating state. */
+    QJSTurboOptions def_before, def_after, bad;
+    QJS_GetTurboDefaults(&def_before);
+    QJS_TurboOptionsInit(&bad);
+    bad.flags = QJS_TURBO_OPT_JIT_ON | QJS_TURBO_OPT_JIT_OFF;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    bad.flags = QJS_TURBO_OPT_JIT_ON | QJS_TURBO_OPT_JIT_DEFAULT;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    bad.flags = QJS_TURBO_OPT_JIT_OFF | QJS_TURBO_OPT_JIT_DEFAULT;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    QJS_GetTurboDefaults(&def_after);
+    assert(def_after.flags == def_before.flags);
+
+    /* 2. Process-wide QJS_TURBO_OPT_JIT_OFF disables JIT while keeping native/WASM VM active. */
+    QJSTurboInfo base_info = {0};
+    assert(QJS_GetTurboInfo(NULL, &base_info) == 0);
+
+    QJSTurboOptions opts;
+    QJS_TurboOptionsInit(&opts);
+    opts.flags = QJS_TURBO_OPT_JIT_OFF;
+    assert(QJS_SetTurboDefaults(&opts) == 0);
+
+    QJSTurboOptions got;
+    QJS_GetTurboDefaults(&got);
+    assert((got.flags & QJS_TURBO_OPT_JIT_MASK) == QJS_TURBO_OPT_JIT_OFF);
+
+    QJSTurboInfo off_proc_info = {0};
+    assert(QJS_GetTurboInfo(NULL, &off_proc_info) == 0);
+    assert(off_proc_info.jit_compiled == base_info.jit_compiled);
+    assert(off_proc_info.jit_enabled == 0u);
+    assert(off_proc_info.native_vm_active == base_info.native_vm_active);
+
+    JSRuntime *rt_off = JS_NewRuntime();
+    assert(rt_off != NULL);
+    QJSTurboInfo rt_off_info = {0};
+    assert(QJS_GetTurboInfo(rt_off, &rt_off_info) == 0);
+    assert(rt_off_info.jit_enabled == 0u);
+    assert(rt_off_info.native_vm_active == base_info.native_vm_active);
+
+    /* Verify hot JS loop & RegExp execute accurately on interpreter fallback. */
+    static const char *kWorkload = "function hotSum(n) {\n"
+                                   "  let s = 0;\n"
+                                   "  for (let i = 0; i < n; i++) s += (i & 7);\n"
+                                   "  return s;\n"
+                                   "}\n"
+                                   "let total = 0;\n"
+                                   "for (let k = 0; k < 40; k++) total += hotSum(50);\n"
+                                   "let m = 0;\n"
+                                   "const re = /ab+c/;\n"
+                                   "for (let k = 0; k < 40; k++) if (re.test('xxabbbcyy')) m++;\n"
+                                   "total + m;\n";
+    JSContext *ctx_off = JS_NewContext(rt_off);
+    assert(ctx_off != NULL);
+    assert(eval_int32(ctx_off, kWorkload, "<jit_off>") == 6800);
+    JS_FreeContext(ctx_off);
+
+    /* 3. Per-runtime override: explicitly enable JIT on a second runtime while process default
+     *    remains OFF, and verify combining FAST_POOLS + JIT flags works in one call. */
+    JSRuntime *rt_on = JS_NewRuntime();
+    assert(rt_on != NULL);
+    QJSTurboOptions rt_opts;
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.flags = QJS_TURBO_OPT_FAST_POOLS_DEFAULT | QJS_TURBO_OPT_JIT_ON;
+    assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
+
+    QJSTurboInfo rt_on_info = {0};
+    assert(QJS_GetTurboInfo(rt_on, &rt_on_info) == 0);
+    if (rt_on_info.jit_compiled && rt_on_info.native_vm_active)
+        assert(rt_on_info.jit_enabled == 1u);
+    else
+        assert(rt_on_info.jit_enabled == 0u);
+
+    /* rt_off must remain unaffected. */
+    assert(QJS_GetTurboInfo(rt_off, &rt_off_info) == 0);
+    assert(rt_off_info.jit_enabled == 0u);
+
+    JSContext *ctx_on = JS_NewContext(rt_on);
+    assert(ctx_on != NULL);
+    assert(eval_int32(ctx_on, kWorkload, "<jit_on>") == 6800);
+    JS_FreeContext(ctx_on);
+
+    /* 4. Per-runtime JIT_OFF survives toggling frame_backend OFF -> ON. */
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.flags = QJS_TURBO_OPT_JIT_OFF;
+    assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
+    assert(QJS_GetTurboInfo(rt_on, &rt_on_info) == 0);
+    assert(rt_on_info.jit_enabled == 0u);
+
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.frame_backend = QJS_TURBO_OFF;
+    assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.frame_backend = QJS_TURBO_ON;
+    assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
+    assert(QJS_GetTurboInfo(rt_on, &rt_on_info) == 0);
+    assert(rt_on_info.jit_enabled == 0u);
+
+    JS_FreeRuntime(rt_on);
+    JS_FreeRuntime(rt_off);
+
+    /* 5. Restore process default JIT policy cleanly. */
+    QJS_TurboOptionsInit(&opts);
+    opts.flags = QJS_TURBO_OPT_JIT_DEFAULT;
+    assert(QJS_SetTurboDefaults(&opts) == 0);
+    QJS_GetTurboDefaults(&got);
+    assert((got.flags & QJS_TURBO_OPT_JIT_MASK) == 0u);
+}
+
 int main(int argc, char **argv)
 {
     const char *case_filter = NULL;
@@ -10295,6 +10405,7 @@ int main(int argc, char **argv)
         {"audit_2026_12_17_regressions", test_audit_2026_12_17_regressions},
         {"nonreentrant_external_array_buffer", test_nonreentrant_external_array_buffer},
         {"audit_2026_12_22_regressions", test_audit_2026_12_22_regressions},
+        {"jit_toggle_api", test_jit_toggle_api},
     };
     const size_t case_count = sizeof(kCases) / sizeof(kCases[0]);
     if (list_only) {

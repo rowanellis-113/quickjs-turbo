@@ -414,6 +414,7 @@ typedef struct TJitRuntime {
     uint32_t bailouts;
     uint32_t threshold;
     uint8_t enabled;
+    uint8_t user_disabled;
     uint8_t verbose;
     uint8_t threshold_custom;
     void *io_pool;

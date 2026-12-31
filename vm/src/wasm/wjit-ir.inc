@@ -218,6 +218,7 @@ typedef struct QJSWasmJitRuntime {
     uint32_t emit_cap;
     uint8_t has_elided_args_code;
     uint8_t has_deferred_retire;
+    uint8_t jit_override; /* 0 = default/env, 1 = force on, 2 = force off */
 } QJSWasmJitRuntime;
 
 static QJS_WASM_TLS QJSWasmJitRuntime *qjs_wjit_rt_head = NULL;
@@ -258,12 +259,19 @@ static void qjs_wjit_init_env_slow(void)
     }
 }
 
+extern int qjs_turbo_default_jit_disabled(void);
+
 static inline int qjs_wjit_mode(void)
 {
+    int def = qjs_turbo_default_jit_disabled();
+    if (def == 1)
+        return 0;
     if (unlikely(qjs_wjit_env_mode < 0 || qjs_wjit_env_need_refresh)) {
         qjs_wjit_env_need_refresh = 0;
         qjs_wjit_init_env_slow();
     }
+    if (def == 0)
+        return (qjs_wjit_env_mode == 2) ? 2 : 1;
     return qjs_wjit_env_mode;
 }
 
@@ -305,6 +313,42 @@ static QJSWasmJitRuntime *qjs_wjit_ensure_rt(JSRuntime *rt)
             JS_SetGCThreshold(rt, 0);
     }
     return jrt;
+}
+
+static inline int qjs_wjit_mode_rt(JSRuntime *rt)
+{
+    QJSWasmJitRuntime *jrt = rt ? qjs_wjit_find_rt(rt) : NULL;
+    if (unlikely(jrt && jrt->jit_override != 0u)) {
+        if (jrt->jit_override == 2u)
+            return 0;
+        int m = qjs_wjit_mode();
+        return (m == 2) ? 2 : 1;
+    }
+    return qjs_wjit_mode();
+}
+
+void qjs_wjit_set_rt_enabled(JSRuntime *rt, int mode)
+{
+    if (!rt)
+        return;
+    if (mode == 0) {
+        QJSWasmJitRuntime *jrt = qjs_wjit_ensure_rt(rt);
+        if (jrt)
+            jrt->jit_override = 2u;
+    } else if (mode == 1) {
+        QJSWasmJitRuntime *jrt = qjs_wjit_ensure_rt(rt);
+        if (jrt)
+            jrt->jit_override = 1u;
+    } else {
+        QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
+        if (jrt)
+            jrt->jit_override = 0u;
+    }
+}
+
+int qjs_wjit_is_rt_enabled(JSRuntime *rt)
+{
+    return (rt ? qjs_wjit_mode_rt(rt) : qjs_wjit_mode()) != 0 ? 1 : 0;
 }
 
 static inline void qjs_wjit_release_l2_slot(int32_t slot)
