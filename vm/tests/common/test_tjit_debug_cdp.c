@@ -1275,43 +1275,43 @@ static int test_d8_elide_args_and_fncall_step_into(void)
     QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
     CHECK(reg != NULL, "d8 retain scripts");
 
-    const char *src = "function callTarget(x, y) {\n"                             /* line 1 */
-                      "  let t = this.base + x * 2;\n"                            /* line 2 */
-                      "  return t + y;\n"                                         /* line 3 */
-                      "}\n"                                                       /* line 4 */
-                      "function strictArgFn(a, b) {\n"                            /* line 5 */
-                      "  'use strict';\n"                                         /* line 6 */
-                      "  return arguments[0] + arguments.length + b;\n"           /* line 7 */
-                      "}\n"                                                       /* line 8 */
-                      "function sloppyArgFn(a, b) {\n"                            /* line 9 */
-                      "  let t = a + 0;\n"                                        /* line 10 */
-                      "  return arguments[0] + arguments.length + b + (t - a);\n" /* line 11 */
-                      "}\n"                                                       /* line 12 */
-                      "function callFwd(obj, x, y) {\n"                           /* line 13 */
-                      "  let r = callTarget.call(obj, x, y);\n"                   /* line 14 */
-                      "  return r;\n"                                             /* line 15 */
-                      "}\n"                                                       /* line 16 */
-                      "var d8ArmPause = 0;\n"                                     /* line 17 */
-                      "function pauseChild() {\n"                                 /* line 18 */
-                      "  if (d8ArmPause) debugger;\n"                             /* line 19 */
-                      "  return 1;\n"                                             /* line 20 */
-                      "}\n"                                                       /* line 21 */
-                      "function strictOuter(a, b) {\n"                            /* line 22 */
-                      "  'use strict';\n"                                         /* line 23 */
-                      "  let c = pauseChild();\n"                                 /* line 24 */
-                      "  return arguments[0] + arguments.length + b + c;\n"       /* line 25 */
-                      "}\n"                                                       /* line 26 */
-                      "function sloppyOuter(a, b) {\n"                            /* line 27 */
-                      "  let c = pauseChild();\n"                                 /* line 28 */
-                      "  return arguments[0] + arguments.length + b + c;\n"       /* line 29 */
-                      "}\n"                                                       /* line 30 */
-                      "function strictUnderOuter(a, b) {\n"                       /* line 31 */
-                      "  'use strict';\n"                                         /* line 32 */
-                      "  let c = pauseChild();\n"                                 /* line 33 */
-                      "  return arguments[0] * 10 + arguments.length + (c - 1);\n"/* line 34 */
-                      "}\n"                                                       /* line 35 */
-                      "function sloppyOuterAlias(a, b) {\n"                       /* line 36 */
-                      "  let c = pauseChild();\n"                                 /* line 37 */
+    const char *src = "function callTarget(x, y) {\n"                              /* line 1 */
+                      "  let t = this.base + x * 2;\n"                             /* line 2 */
+                      "  return t + y;\n"                                          /* line 3 */
+                      "}\n"                                                        /* line 4 */
+                      "function strictArgFn(a, b) {\n"                             /* line 5 */
+                      "  'use strict';\n"                                          /* line 6 */
+                      "  return arguments[0] + arguments.length + b;\n"            /* line 7 */
+                      "}\n"                                                        /* line 8 */
+                      "function sloppyArgFn(a, b) {\n"                             /* line 9 */
+                      "  let t = a + 0;\n"                                         /* line 10 */
+                      "  return arguments[0] + arguments.length + b + (t - a);\n"  /* line 11 */
+                      "}\n"                                                        /* line 12 */
+                      "function callFwd(obj, x, y) {\n"                            /* line 13 */
+                      "  let r = callTarget.call(obj, x, y);\n"                    /* line 14 */
+                      "  return r;\n"                                              /* line 15 */
+                      "}\n"                                                        /* line 16 */
+                      "var d8ArmPause = 0;\n"                                      /* line 17 */
+                      "function pauseChild() {\n"                                  /* line 18 */
+                      "  if (d8ArmPause) debugger;\n"                              /* line 19 */
+                      "  return 1;\n"                                              /* line 20 */
+                      "}\n"                                                        /* line 21 */
+                      "function strictOuter(a, b) {\n"                             /* line 22 */
+                      "  'use strict';\n"                                          /* line 23 */
+                      "  let c = pauseChild();\n"                                  /* line 24 */
+                      "  return arguments[0] + arguments.length + b + c;\n"        /* line 25 */
+                      "}\n"                                                        /* line 26 */
+                      "function sloppyOuter(a, b) {\n"                             /* line 27 */
+                      "  let c = pauseChild();\n"                                  /* line 28 */
+                      "  return arguments[0] + arguments.length + b + c;\n"        /* line 29 */
+                      "}\n"                                                        /* line 30 */
+                      "function strictUnderOuter(a, b) {\n"                        /* line 31 */
+                      "  'use strict';\n"                                          /* line 32 */
+                      "  let c = pauseChild();\n"                                  /* line 33 */
+                      "  return arguments[0] * 10 + arguments.length + (c - 1);\n" /* line 34 */
+                      "}\n"                                                        /* line 35 */
+                      "function sloppyOuterAlias(a, b) {\n"                        /* line 36 */
+                      "  let c = pauseChild();\n"                                  /* line 37 */
                       "  return a * 100 + arguments[0] + arguments.length + (c - 1);\n" /* 38 */
                       "}\n"                                                       /* line 39 */
                       "function d8FastDriver() {\n"                               /* line 40 */
@@ -1332,8 +1332,7 @@ static int test_d8_elide_args_and_fncall_step_into(void)
         JS_FreeValue(ctx, r);
         JSValue fr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d8_fwarm>", JS_EVAL_TYPE_GLOBAL);
         int32_t fv = 0;
-        CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 2139,
-              "d8 fast warmup");
+        CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 2139, "d8 fast warmup");
         JS_FreeValue(ctx, fr);
     }
 

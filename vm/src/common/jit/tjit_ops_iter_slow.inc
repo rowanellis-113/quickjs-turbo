@@ -1739,15 +1739,15 @@ static __maybe_unused int tjit_slow_apply(TJitState *st, int magic)
 static inline int tjit_array_iter_intact(JSContext *ctx, TJitRuntime *jrt);
 
 static __maybe_unused int tjit_ensure_heap_vrefs_for_sf(JSContext *ctx, JSStackFrame *sf,
-                                                         JSFunctionBytecode *b)
+                                                        JSFunctionBytecode *b)
 {
     TJitRuntime *jrt = ctx->rt->tjit_rt;
     if (!sf || sf->var_refs != NULL || !b || b->var_ref_count <= 0 || b->vardefs == NULL ||
         jrt == NULL)
         return 0;
     size_t n = (size_t)b->var_ref_count;
-    TJitHeapVrefsNode *node = (TJitHeapVrefsNode *)js_mallocz(ctx, sizeof(TJitHeapVrefsNode) +
-                                                                       n * sizeof(JSVarRef *));
+    TJitHeapVrefsNode *node =
+        (TJitHeapVrefsNode *)js_mallocz(ctx, sizeof(TJitHeapVrefsNode) + n * sizeof(JSVarRef *));
     if (unlikely(!node))
         return -1;
     node->sf = sf;
