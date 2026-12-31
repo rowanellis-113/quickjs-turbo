@@ -734,133 +734,16 @@ static int tc_calc_eff_max_stk(const TJitCompileCtx *cu)
 static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
 {
     const JSFunctionBytecode *b = cu->b;
-    const uint8_t *bc = cu->bc;
-    uint32_t bc_len = cu->bc_len;
     if (b->var_count == 0)
         return 1;
-    if (cu->has_fclosure || cu->has_catch || b->var_count > 64 || cu->elide_rest_loc >= 0 ||
-        cu->elide_args_loc >= 0 || cu->tc.has_mapped_args || cu->tc.aliased_loc_mask != 0 ||
-        cu->tc.has_high_loc_alias)
+    if (cu->has_fclosure || cu->has_catch || cu->elide_rest_loc >= 0 || cu->elide_args_loc >= 0 ||
+        cu->tc.has_mapped_args)
         return 0;
-    int all_prim_locs = 1;
-    int prev_prim_push = 0;
-    for (uint32_t p0 = 0; p0 < bc_len && all_prim_locs;) {
-        if (tc_is_boundary(cu->tc.boundaries, p0))
-            prev_prim_push = 0;
-        int op0 = bc[p0];
-        int sz0 = tc_opcode_size(op0);
-        if (sz0 <= 0 || p0 + (uint32_t)sz0 > bc_len) {
-            all_prim_locs = 0;
-            break;
-        }
-        int cur_prim = 0;
-        switch (op0) {
-        case OP_set_loc_uninitialized:
-        case OP_inc_loc:
-        case OP_dec_loc:
-            break;
-        case OP_put_loc0:
-        case OP_put_loc1:
-        case OP_put_loc2:
-        case OP_put_loc3:
-        case OP_put_loc8:
-        case OP_put_loc:
-        case OP_put_loc_check:
-        case OP_put_loc_check_init:
-            if (!prev_prim_push)
-                all_prim_locs = 0;
-            break;
-        case OP_set_loc0:
-        case OP_set_loc1:
-        case OP_set_loc2:
-        case OP_set_loc3:
-        case OP_set_loc8:
-        case OP_set_loc:
-            if (!prev_prim_push)
-                all_prim_locs = 0;
-            else
-                cur_prim = 1;
-            break;
-        case OP_add_loc:
-        case OP_make_loc_ref:
-        case OP_using_dispose:
-        case OP_using_dispose_async:
-        case OP_for_in_start:
-        case OP_for_of_start:
-        case OP_for_await_of_start:
-        case OP_catch:
-#ifdef QJS_DEBUGGER
-        case OP_nop:
-#endif
-            all_prim_locs = 0;
-            break;
-        case OP_get_loc0:
-        case OP_get_loc1:
-        case OP_get_loc2:
-        case OP_get_loc3:
-        case OP_get_loc8:
-        case OP_get_loc:
-        case OP_get_loc_check:
-        case OP_push_minus1:
-        case OP_push_0:
-        case OP_push_1:
-        case OP_push_2:
-        case OP_push_3:
-        case OP_push_4:
-        case OP_push_5:
-        case OP_push_6:
-        case OP_push_7:
-        case OP_push_i8:
-        case OP_push_i16:
-        case OP_push_i32:
-        case OP_push_true:
-        case OP_push_false:
-        case OP_null:
-        case OP_undefined:
-        case OP_lnot:
-        case OP_shr:
-        case OP_is_undefined:
-        case OP_is_null:
-        case OP_is_undefined_or_null:
-        case OP_typeof_is_undefined:
-        case OP_typeof_is_function:
-        case OP_lt:
-        case OP_lte:
-        case OP_gt:
-        case OP_gte:
-        case OP_eq:
-        case OP_neq:
-        case OP_strict_eq:
-        case OP_strict_neq:
-        case OP_instanceof:
-        case OP_in:
-        case OP_private_in:
-            cur_prim = 1;
-            break;
-        case OP_dup:
-            cur_prim = prev_prim_push;
-            break;
-        case OP_push_const8:
-        case OP_push_const: {
-            uint32_t ci = (op0 == OP_push_const8) ? bc[p0 + 1] : get_u32(bc + p0 + 1);
-            if (b->cpool && ci < (uint32_t)b->cpool_count) {
-                int tg = JS_VALUE_GET_TAG(b->cpool[ci]);
-                if (tg == JS_TAG_INT || tg == JS_TAG_BOOL || tg == JS_TAG_NULL ||
-                    tg == JS_TAG_UNDEFINED || tg == JS_TAG_FLOAT64)
-                    cur_prim = 1;
-            }
-            break;
-        }
-        default:
-            break;
-        }
-        prev_prim_push = cur_prim;
-        p0 += (uint32_t)sz0;
-    }
-    for (uint32_t ipi = 0; all_prim_locs && ipi < cu->inl_plan_cnt; ipi++)
+    for (uint32_t ipi = 0; ipi < cu->inl_plan_cnt; ipi++) {
         if (cu->inl_plans[ipi].destr_cnt > 0)
-            all_prim_locs = 0;
-    return all_prim_locs;
+            return 0;
+    }
+    return tjit_bc_prove_no_ref_locals(b, cu->tc.aliased_loc_mask, cu->tc.has_high_loc_alias);
 }
 
 /* L1: Emit right-sized per-function zero-stub direct entry (`folded_entry`) & transactional
@@ -2127,23 +2010,8 @@ static TJitCode *tjit_compile_function_tiered(JSContext *ctx, JSFunctionBytecode
     uint32_t bc_len = (uint32_t)b->byte_code_len;
     const uint8_t *bc = b->byte_code_buf;
     if (tier == 1 && !jrt->threshold_custom && bc_len > 16384u && b->func_kind == JS_FUNC_NORMAL &&
-        b->tjit_hotness < 64u) {
-        int has_back_br = 0;
-        for (uint32_t p0 = 0; p0 < bc_len;) {
-            int lop = bc[p0];
-            int lsz = tc_opcode_size(lop);
-            if (lsz <= 0 || p0 + (uint32_t)lsz > bc_len)
-                break;
-            int32_t ltgt = tc_branch_target(bc, p0, lop);
-            if (ltgt >= 0 && (uint32_t)ltgt < p0) {
-                has_back_br = 1;
-                break;
-            }
-            p0 += (uint32_t)lsz;
-        }
-        if (!has_back_br)
-            return NULL;
-    }
+        b->tjit_hotness < 64u && !tjit_bc_has_backedge(bc, bc_len))
+        return NULL;
 
     TJitCompileCtx cu;
     memset(&cu, 0, sizeof(cu));

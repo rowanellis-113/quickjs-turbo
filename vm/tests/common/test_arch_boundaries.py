@@ -149,6 +149,7 @@ FORBIDDEN_WASM = re.compile(
     r"(?i)\b(?:arm64|aarch64|x86|x86_64|win64|mingw64|mingw|msvc|coff)\b"
     r"|<(?:emmintrin|immintrin|xmmintrin|intrin)\.h>|_mm_\w+|__asm__|%%rip|%%rsp|%%gs"
 )
+FORBIDDEN_COMMON_JIT_EMITTER = re.compile(r"\b(?:x_|a64_)[a-z0-9_]+\s*\(")
 
 TEXT_SUFFIXES = frozenset(
     {
@@ -296,6 +297,10 @@ def main() -> int:
             m = FORBIDDEN_COMMON.search(text)
             if m:
                 errors.append(f"COMMON leak in {rel}: {m.group(0)!r}")
+            if rel.startswith("src/common/jit/"):
+                em = FORBIDDEN_COMMON_JIT_EMITTER.search(text)
+                if em:
+                    errors.append(f"COMMON JIT bare emitter leak in {rel}: {em.group(0)!r}")
         elif domain == "arm64":
             m = FORBIDDEN_ARM64.search(text)
             if m:

@@ -70,33 +70,7 @@ enum {
 #define TJIT_FLAG_ELIDED_ARGS 4194304u
 #define TJIT_HOTNESS_INLINE_PINNED 0x7ffffff0u
 
-static JSValue js_object_get___proto__(JSContext *ctx, JSValueConst this_val);
-
-static inline int tjit_object_proto_has_no_user_accessors(JSContext *ctx)
-{
-    if (unlikely(!ctx || !JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT])))
-        return 0;
-    JSObject *op = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]);
-    if (unlikely(op->is_exotic || !op->shape || op->shape->proto != NULL))
-        return 0;
-    JSShape *sh = op->shape;
-    JSShapeProperty *prs = get_shape_prop(sh);
-    for (int i = 0; i < sh->prop_count; i++) {
-        if (prs[i].atom == JS_ATOM_NULL)
-            continue;
-        uint8_t tm = prs[i].flags & JS_PROP_TMASK;
-        if (tm == JS_PROP_NORMAL || tm == JS_PROP_AUTOINIT)
-            continue;
-        if (prs[i].atom == JS_ATOM___proto__ && tm == JS_PROP_GETSET) {
-            JSObject *g = op->prop[i].u.getset.getter;
-            if (!g || (g->class_id == JS_CLASS_C_FUNCTION && g->u.cfunc.cproto == JS_CFUNC_getter &&
-                       g->u.cfunc.c_function.getter == js_object_get___proto__))
-                continue;
-        }
-        return 0;
-    }
-    return 1;
-}
+#include "src/common/jit/tjit_bc_analysis.inc"
 
 _Static_assert(JS_TAG_BIG_INT == -9 && JS_TAG_SHORT_BIG_INT == 7, "TJIT BigInt tags");
 
@@ -843,50 +817,12 @@ static JSValue js_promise_catch(JSContext *ctx, JSValueConst this_val, int argc,
 static __maybe_unused int tjit_fast_promise_then_catch(JSContext *ctx, JSObject *fn,
                                                        JSValueConst tval, int argc,
                                                        const JSValue *call_argv, JSValue *pret);
-static const uint8_t tjit_op_size[OP_COUNT] = {
-#define DEF(id, size, n_pop, n_push, f) size,
-#define def(id, size, n_pop, n_push, f)
-#include "quickjs-opcode.h"
-};
-static const uint8_t tc_op_npop[OP_COUNT] = {
-#define DEF(id, size, n_pop, n_push, f) n_pop,
-#define def(id, size, n_pop, n_push, f)
-#include "quickjs-opcode.h"
-};
-static const uint8_t tc_op_npush[OP_COUNT] = {
-#define DEF(id, size, n_pop, n_push, f) n_push,
-#define def(id, size, n_pop, n_push, f)
-#include "quickjs-opcode.h"
-};
 typedef struct TJitObjLitPlan {
     uint32_t obj_pos;
     uint32_t count;
     uint32_t atoms[12];
     uint32_t def_pos[12];
 } TJitObjLitPlan;
-static inline int tc_opcode_size(int op)
-{
-    return (op >= 0 && op < OP_COUNT) ? tjit_op_size[op] : 0;
-}
-static inline int32_t tc_branch_target(const uint8_t *bc, uint32_t pos, int op)
-{
-    switch (op) {
-    case OP_goto8:
-    case OP_if_false8:
-    case OP_if_true8:
-        return (int32_t)pos + 1 + (int8_t)bc[pos + 1];
-    case OP_goto16:
-        return (int32_t)pos + 1 + (int16_t)get_u16(bc + pos + 1);
-    case OP_goto:
-    case OP_if_false:
-    case OP_if_true:
-    case OP_catch:
-    case OP_gosub:
-        return (int32_t)pos + 1 + (int32_t)get_u32(bc + pos + 1);
-    default:
-        return -1;
-    }
-}
 static inline int tjit_is_non_bailout_op_common(const uint8_t *bc, uint32_t pos, int op)
 {
     switch (op) {
@@ -1613,17 +1549,6 @@ static inline __maybe_unused uint64_t tjit_free_vals_fn_addr(TJitRuntime *jrt)
 {
     uint8_t *st = jrt ? tjit_ensure_free_vals_stub(jrt) : NULL;
     return st ? (uint64_t)(uintptr_t)st : (uint64_t)(uintptr_t)tjit_asm_free_vals;
-}
-static inline __maybe_unused void tjit_emit_call_free_vals(TJitBuf *c, TJitRuntime *jrt)
-{
-    uint8_t *st = jrt ? tjit_ensure_free_vals_stub(jrt) : NULL;
-    if (st) {
-        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)st);
-        x_call_reg(c, X_RAX);
-    } else {
-        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
-        x_call_c_reg(c, X_RAX);
-    }
 }
 #endif
 static inline void tjit_dec_or_free_val(JSContext *ctx, JSValue v);

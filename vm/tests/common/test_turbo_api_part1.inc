@@ -1,0 +1,2405 @@
+/* QuickJS-Turbo API Tests: Part 1 */
+static void test_process_info_and_defaults(void)
+{
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(NULL, &info) == 0);
+    assert(info.struct_size == sizeof(QJSTurboInfo));
+    assert(info.backend_name != NULL && info.backend_name[0] != '\0');
+
+#if !defined(__wasi__)
+    /* QJT-1213-01: QJS_PROPERTY_IC_WARMUP must reject negative/non-numeric
+     * inputs (falling back to 0) instead of wrapping via strtoul to 2047. */
+    if (info.property_ic_compiled) {
+        const char *prev_env = getenv("QJS_PROPERTY_IC_WARMUP");
+        char saved[64];
+        int had_prev = 0;
+        if (prev_env) {
+            snprintf(saved, sizeof(saved), "%s", prev_env);
+            had_prev = 1;
+        }
+        const struct {
+            const char *val;
+            uint32_t expected;
+        } cases[] = {
+            {NULL, 0u},
+            {"", 0u},
+            {"-1", 0u},
+            {"-5", 0u},
+            {" -1", 0u},
+            {"+10", 0u},
+            {"abc", 0u},
+            {"10x", 0u},
+            {"0", 0u},
+            {"100", 100u},
+            {"2047", QJS_TURBO_PROPERTY_IC_WARMUP_MAX},
+            {"5000", QJS_TURBO_PROPERTY_IC_WARMUP_MAX},
+            {"999999999999999999999999999999", QJS_TURBO_PROPERTY_IC_WARMUP_MAX},
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            test_set_env_var("QJS_PROPERTY_IC_WARMUP", cases[i].val);
+            QJSTurboInfo env_info = {0};
+            assert(QJS_GetTurboInfo(NULL, &env_info) == 0);
+            assert(env_info.property_ic_warmup == cases[i].expected);
+        }
+        test_set_env_var("QJS_PROPERTY_IC_WARMUP", had_prev ? saved : NULL);
+    }
+#endif
+
+    QJSTurboOptions opts;
+    QJS_TurboOptionsInit(&opts);
+    assert(opts.struct_size == sizeof(QJSTurboOptions));
+    assert(opts.property_ic == QJS_TURBO_DEFAULT);
+    assert(opts.own_bytecode_tail == QJS_TURBO_DEFAULT);
+    assert(opts.property_ic_warmup == -1);
+
+    /* Reject malformed struct_size cleanly. */
+    QJSTurboOptions bad = opts;
+    bad.struct_size = 4;
+    assert(QJS_SetTurboDefaults(&bad) != 0);
+
+    /* QJT-1213-03: Reject property_ic_warmup < QJS_TURBO_DEFAULT (-1) in both
+     * QJS_SetTurboDefaults and JS_SetRuntimeTurboOptions without mutating state. */
+    bad = opts;
+    bad.property_ic_warmup = -2;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    bad.property_ic_warmup = INT32_MIN;
+    assert(QJS_SetTurboDefaults(&bad) == -1);
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        QJSTurboOptions ok_rt;
+        QJS_TurboOptionsInit(&ok_rt);
+        ok_rt.property_ic_warmup = 77;
+        assert(JS_SetRuntimeTurboOptions(rt, &ok_rt) == 0);
+        bad = opts;
+        bad.property_ic_warmup = -2;
+        assert(JS_SetRuntimeTurboOptions(rt, &bad) == -1);
+        bad.property_ic_warmup = INT32_MIN;
+        assert(JS_SetRuntimeTurboOptions(rt, &bad) == -1);
+        QJSTurboInfo rt_info = {0};
+        assert(QJS_GetTurboInfo(rt, &rt_info) == 0);
+        if (rt_info.property_ic_compiled)
+            assert(rt_info.property_ic_warmup == 77u);
+        JS_FreeRuntime(rt);
+    }
+
+    QJSTurboOptions got;
+    QJS_GetTurboDefaults(&got);
+    assert(got.struct_size == sizeof(QJSTurboOptions));
+    assert(got.property_ic_warmup == QJS_TURBO_DEFAULT);
+    assert(QJS_GetTurboInfo(NULL, NULL) != 0);
+
+    printf("TURBO_INFO backend=%s id=%d pic_compiled=%d tail_on=%d pregen=%d\n", info.backend_name,
+           (int)info.backend, info.property_ic_compiled, info.own_bytecode_tail_on,
+           info.pregenerated_asm);
+}
+
+static void test_pic_only_no_tail_mode(void)
+{
+    QJSTurboOptions opts;
+    QJS_TurboOptionsInit(&opts);
+    opts.own_bytecode_tail = QJS_TURBO_OFF;
+    opts.property_ic = QJS_TURBO_ON;
+    opts.property_ic_warmup = 0;
+    assert(QJS_SetTurboDefaults(&opts) == 0);
+
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    assert(info.own_bytecode_tail_on == 0);
+    if (info.property_ic_compiled)
+        assert(info.property_ic_enabled == 1);
+
+    /* Exercise own-property get, method get (get_field2), prototype lookup,
+     * missing property, property replace, shape transition, megamorphic site,
+     * exotic array receiver, and GC while tail copy is disabled. */
+    const char *src =
+        "(function() {"
+        "  function Proto() {}"
+        "  Proto.prototype.base = 7;"
+        "  Proto.prototype.add = function(v) { return this.x + this.y + this.base + v; };"
+        "  function makeObj(a, b) { var o = new Proto(); o.x = a; o.y = b; return o; }"
+        "  function run(o) {"
+        "    var m = o.missing === undefined ? 1 : 0;"
+        "    o.x = o.x + 1;"
+        "    return o.add(m);"
+        "  }"
+        "  var sum = 0;"
+        "  for (var i = 0; i < 60; i++) {"
+        "    var o = makeObj(i, i * 2);"
+        "    sum += run(o);"
+        "  }"
+        "  /* Transition + polymorphic + megamorphic + exotic array */"
+        "  function getA(obj) { return obj.a; }"
+        "  var objs = ["
+        "    {a:1}, {b:0,a:2}, {c:0,b:0,a:3}, {d:0,c:0,b:0,a:4},"
+        "    {e:0,d:0,c:0,b:0,a:5}, {f:0,e:0,d:0,c:0,b:0,a:6}"
+        "  ];"
+        "  for (var k = 0; k < 20; k++) {"
+        "    for (var j = 0; j < objs.length; j++) sum += getA(objs[j]);"
+        "  }"
+        "  var arr = [10, 20, 30];"
+        "  function arrLen(a) { return a.length; }"
+        "  for (var n = 0; n < 20; n++) sum += arrLen(arr);"
+        "  return sum;"
+        "})()";
+    int32_t res = eval_int32(ctx, src, "pic_only.js");
+    /* sum1 = sum_{i=0..59} ((i+1) + 2i + 7 + 1) = sum(3i + 9) = 3*1770 + 540 = 5850
+     * sum2 = 20 * (1+2+3+4+5+6) = 420
+     * sum3 = 20 * 3 = 60
+     * total = 6330 */
+    assert(res == 6330);
+
+    if (info.property_ic_compiled) {
+        assert(QJS_GetTurboInfo(rt, &info) == 0);
+        assert(info.property_ic_slab_count > 0);
+        assert(info.property_ic_bytes > 0);
+    }
+
+    JS_RunGC(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_warmup_and_purge(void)
+{
+    QJSTurboOptions defaults;
+    QJS_TurboOptionsInit(&defaults);
+    defaults.own_bytecode_tail = QJS_TURBO_OFF;
+    defaults.property_ic = QJS_TURBO_ON;
+    defaults.property_ic_warmup = 0;
+    assert(QJS_SetTurboDefaults(&defaults) == 0);
+
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+
+    /* Configure per-runtime warmup=12 explicitly via C API. */
+    QJSTurboOptions rt_opts;
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.property_ic_warmup = 12;
+    assert(JS_SetRuntimeTurboOptions(rt, &rt_opts) == 0);
+
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    QJSTurboInfo info = {0};
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    if (!info.property_ic_compiled) {
+        assert(JS_PurgePropertyIC(rt) == 0);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        return;
+    }
+    assert(info.property_ic_enabled == 1);
+    assert(info.property_ic_warmup == 12);
+    assert(info.property_ic_slab_count == 0);
+    assert(info.property_ic_bytes == 0);
+
+    const char *setup = "globalThis.readX = function(o) { return o.x + o.y; };"
+                        "globalThis.pt = { x: 10, y: 32 };"
+                        "0;";
+    assert(eval_int32(ctx, setup, "warmup_setup.js") == 0);
+
+    /* 5 calls -> 10 property accesses < 12 warmup threshold => 0 slabs! */
+    const char *cold_loop =
+        "(function(){ var s = 0; for (var i = 0; i < 5; i++) s += readX(pt); return s; })()";
+    assert(eval_int32(ctx, cold_loop, "warmup_cold.js") == 210);
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    assert(info.property_ic_slab_count == 0);
+    assert(info.property_ic_bytes == 0);
+
+    /* 20 more calls -> exceeds 12 warmup threshold => slab allocated! */
+    const char *hot_loop =
+        "(function(){ var s = 0; for (var i = 0; i < 20; i++) s += readX(pt); return s; })()";
+    assert(eval_int32(ctx, hot_loop, "warmup_hot.js") == 840);
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    assert(info.property_ic_slab_count > 0);
+    assert(info.property_ic_bytes > 0);
+    size_t bytes_before_purge = info.property_ic_bytes;
+
+    /* Purge idle IC slabs and verify complete reclamation. */
+    size_t freed = JS_PurgePropertyIC(rt);
+    assert(freed >= bytes_before_purge);
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    assert(info.property_ic_slab_count == 0);
+    assert(info.property_ic_bytes == 0);
+
+    /* Second purge on empty list returns 0. */
+    assert(JS_PurgePropertyIC(rt) == 0);
+
+    /* Re-warming after purge works identically and allocates fresh slab. */
+    assert(eval_int32(ctx, hot_loop, "warmup_reheat.js") == 840);
+    assert(QJS_GetTurboInfo(rt, &info) == 0);
+    assert(info.property_ic_slab_count > 0);
+    assert(info.property_ic_bytes > 0);
+
+    JS_RunGC(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_per_runtime_isolation(void)
+{
+    /* Verify two runtimes in the same process maintain independent warmup/IC state
+     * without any environment variable mutation. */
+    QJSTurboOptions def;
+    QJS_TurboOptionsInit(&def);
+    def.property_ic = QJS_TURBO_ON;
+    def.property_ic_warmup = 0;
+    assert(QJS_SetTurboDefaults(&def) == 0);
+
+    JSRuntime *rt_eager = JS_NewRuntime();
+    JSRuntime *rt_lazy = JS_NewRuntime();
+    assert(rt_eager != NULL && rt_lazy != NULL);
+
+    QJSTurboOptions lazy_opts;
+    QJS_TurboOptionsInit(&lazy_opts);
+    lazy_opts.property_ic_warmup = 50;
+    assert(JS_SetRuntimeTurboOptions(rt_lazy, &lazy_opts) == 0);
+
+    JSContext *ctx_eager = JS_NewContext(rt_eager);
+    JSContext *ctx_lazy = JS_NewContext(rt_lazy);
+    assert(ctx_eager != NULL && ctx_lazy != NULL);
+
+    const char *code = "globalThis.isoFn = function(x){ return x.a + x.b; };"
+                       "var o = {a: 3, b: 4};"
+                       "isoFn(o) + isoFn(o);";
+    assert(eval_int32(ctx_eager, code, "iso_eager.js") == 14);
+    assert(eval_int32(ctx_lazy, code, "iso_lazy.js") == 14);
+
+    QJSTurboInfo info_eager = {0}, info_lazy = {0};
+    assert(QJS_GetTurboInfo(rt_eager, &info_eager) == 0);
+    assert(QJS_GetTurboInfo(rt_lazy, &info_lazy) == 0);
+    if (info_eager.property_ic_compiled) {
+        assert(info_eager.property_ic_warmup == 0);
+        assert(info_lazy.property_ic_warmup == 50);
+        assert(info_eager.property_ic_slab_count > 0);
+        assert(info_lazy.property_ic_slab_count == 0);
+    }
+
+    JS_FreeContext(ctx_lazy);
+    JS_FreeContext(ctx_eager);
+    JS_FreeRuntime(rt_lazy);
+    JS_FreeRuntime(rt_eager);
+}
+
+static void test_date_value_api(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    double ms = -1.0;
+    assert(QJS_GetDateValue(NULL, JS_UNDEFINED, &ms) < 0);
+    assert(QJS_GetDateValue(ctx, JS_UNDEFINED, NULL) < 0);
+
+    /* Tamper Date.prototype.valueOf and getTime; QJS_GetDateValue must still read [[DateValue]]. */
+    const char *setup =
+        "Date.prototype.valueOf = function() { throw new Error('tampered valueOf'); };"
+        "Date.prototype.getTime = function() { return 999999; };"
+        "globalThis.d_valid = new Date(1700000000123);"
+        "globalThis.d_nan = new Date(NaN);"
+        "globalThis.not_date = { getTime: function() { return 42; } };";
+    JSValue r = JS_Eval(ctx, setup, strlen(setup), "date_setup.js", JS_EVAL_TYPE_GLOBAL);
+    assert(!JS_IsException(r));
+    JS_FreeValue(ctx, r);
+
+    JSValue g = JS_GetGlobalObject(ctx);
+    JSValue d_valid = JS_GetPropertyStr(ctx, g, "d_valid");
+    JSValue d_nan = JS_GetPropertyStr(ctx, g, "d_nan");
+    JSValue not_date = JS_GetPropertyStr(ctx, g, "not_date");
+
+    assert(QJS_GetDateValue(ctx, d_valid, &ms) == 0);
+    assert(ms == 1700000000123.0);
+
+    ms = 0.0;
+    assert(QJS_GetDateValue(ctx, d_nan, &ms) == 0);
+    assert(isnan(ms));
+
+    assert(QJS_GetDateValue(ctx, not_date, &ms) < 0);
+    JSValue exc = JS_GetException(ctx);
+    assert(!JS_IsNull(exc) && !JS_IsUndefined(exc));
+    JS_FreeValue(ctx, exc);
+
+    assert(QJS_GetDateValue(ctx, JS_NewInt32(ctx, 123), &ms) < 0);
+    exc = JS_GetException(ctx);
+    assert(!JS_IsNull(exc) && !JS_IsUndefined(exc));
+    JS_FreeValue(ctx, exc);
+
+    JS_FreeValue(ctx, not_date);
+    JS_FreeValue(ctx, d_nan);
+    JS_FreeValue(ctx, d_valid);
+    JS_FreeValue(ctx, g);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+typedef struct TestExtBufTracker {
+    int free_calls;
+    int realloc_calls;
+    void *last_freed;
+} TestExtBufTracker;
+
+static void *test_ext_buf_realloc(JSRuntime *rt, void *opaque, void *ptr, size_t size)
+{
+    TestExtBufTracker *tr = (TestExtBufTracker *)opaque;
+    (void)rt;
+    if (size == 0) {
+        tr->free_calls++;
+        tr->last_freed = ptr;
+        free(ptr);
+        return NULL;
+    }
+    tr->realloc_calls++;
+    return NULL;
+}
+
+static void test_array_buffer_alias_and_transfer(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* 1. External buffer + chained aliases + independent detach + exact single free. */
+    TestExtBufTracker tr = {0, 0, NULL};
+    uint8_t *raw = (uint8_t *)malloc(8);
+    assert(raw != NULL);
+    for (int i = 0; i < 8; i++)
+        raw[i] = (uint8_t)(10 + i);
+
+    JSValue orig = JS_NewArrayBuffer(ctx, raw, 8, 0, test_ext_buf_realloc, &tr, false);
+    assert(!JS_IsException(orig));
+    JSValue alias1 = QJS_NewArrayBufferAlias(ctx, orig);
+    assert(!JS_IsException(alias1));
+    JSValue alias2 = QJS_NewArrayBufferAlias(ctx, alias1);
+    assert(!JS_IsException(alias2));
+
+    /* Shared backing store mutation is visible across wrappers. */
+    size_t sz = 0;
+    uint8_t *p_orig = JS_GetArrayBuffer(ctx, &sz, orig);
+    assert(p_orig == raw && sz == 8);
+    uint8_t *p_a1 = JS_GetArrayBuffer(ctx, &sz, alias1);
+    assert(p_a1 == raw && sz == 8);
+    p_a1[3] = 0xAB;
+    assert(p_orig[3] == 0xAB);
+
+    /* Independent detach of orig keeps alias1/alias2 live and does not free backing yet. */
+    JS_DetachArrayBuffer(ctx, orig);
+    assert(tr.free_calls == 0);
+    assert(JS_GetArrayBuffer(ctx, &sz, orig) == NULL);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    assert(JS_GetArrayBuffer(ctx, &sz, alias1) == raw && sz == 8);
+
+    /* Same-length transfer on alias1 preserves external owner without premature free. */
+    JSValue g = JS_GetGlobalObject(ctx);
+    assert(JS_SetPropertyStr(ctx, g, "a1", JS_DupValue(ctx, alias1)) >= 0);
+    assert(JS_SetPropertyStr(ctx, g, "a2", JS_DupValue(ctx, alias2)) >= 0);
+
+    JSValue t_same = eval_val(ctx, "a1.transfer()", "ab_same.js");
+    assert(!JS_IsException(t_same));
+    assert(tr.free_calls == 0);
+    assert(tr.realloc_calls == 0);
+    assert(JS_GetArrayBuffer(ctx, &sz, t_same) == raw && sz == 8);
+    assert(JS_GetArrayBuffer(ctx, &sz, alias1) == NULL);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    /* Resized transfer on alias2 copies into engine-owned buffer and detaches alias2 only. */
+    JSValue t_grow = eval_val(ctx, "a2.transfer(12)", "ab_grow.js");
+    assert(!JS_IsException(t_grow));
+    assert(tr.free_calls == 0);
+    assert(tr.realloc_calls == 0);
+    uint8_t *p_grow = JS_GetArrayBuffer(ctx, &sz, t_grow);
+    assert(p_grow != NULL && p_grow != raw && sz == 12);
+    assert(p_grow[0] == 10 && p_grow[3] == 0xAB && p_grow[8] == 0 && p_grow[11] == 0);
+    /* Mutating grown copy does not alter shared raw backing held by t_same. */
+    p_grow[3] = 0x55;
+    assert(raw[3] == 0xAB);
+
+    /* transferToImmutable on t_same copies into independent immutable buffer and frees raw once. */
+    assert(JS_SetPropertyStr(ctx, g, "ts", JS_DupValue(ctx, t_same)) >= 0);
+    JSValue t_imm = eval_val(ctx, "ts.transferToImmutable()", "ab_imm.js");
+    assert(!JS_IsException(t_imm));
+    assert(JS_IsImmutableArrayBuffer(t_imm) == 1);
+    assert(tr.free_calls == 1 && tr.last_freed == raw);
+    uint8_t *p_imm = JS_GetArrayBuffer(ctx, &sz, t_imm);
+    assert(p_imm != NULL && sz == 8 && p_imm[3] == 0xAB);
+
+    /* 2. Rejections: detached, immutable, resizable, non-ArrayBuffer. */
+    assert(JS_IsException(QJS_NewArrayBufferAlias(ctx, orig)));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    assert(JS_IsException(QJS_NewArrayBufferAlias(ctx, t_imm)));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JSValue rab = eval_val(ctx, "new ArrayBuffer(4, { maxByteLength: 16 })", "ab_rab.js");
+    assert(!JS_IsException(rab));
+    assert(JS_IsException(QJS_NewArrayBufferAlias(ctx, rab)));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    assert(JS_IsException(QJS_NewArrayBufferAlias(ctx, JS_NewInt32(ctx, 1))));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    /* 3. Non-aliased borrowed external buffer (realloc_func == NULL) preserves upstream
+     *    semantics (resize throws TypeError, same-length transfer hands over backing), and
+     *    empty buffer transfer(0) + empty TypedArray view update stay UBSan-clean. */
+    uint8_t stack_bytes[4] = {1, 2, 3, 4};
+    JSValue ext_ro = JS_NewArrayBuffer(ctx, stack_bytes, 4, 0, NULL, NULL, false);
+    assert(!JS_IsException(ext_ro));
+    assert(JS_SetPropertyStr(ctx, g, "ext_ro", ext_ro) >= 0);
+    const char *ext_empty_src =
+        "(function() {"
+        "  var threw = false;"
+        "  try { ext_ro.transfer(6); } catch (e) { threw = (e instanceof TypeError); }"
+        "  if (!threw || ext_ro.detached) return -1;"
+        "  var a = ext_ro.transfer();"
+        "  var u = new Uint8Array(a);"
+        "  var z = new ArrayBuffer(0);"
+        "  var zv = new Uint8Array(z);"
+        "  var z2 = z.transfer(0);"
+        "  return u[0] + u[1] + u[2] + u[3] + zv.length + z2.byteLength;"
+        "})()";
+    assert(eval_int32(ctx, ext_empty_src, "ab_ext_empty.js") == 10);
+
+    /* 4. 0-byte engine ArrayBuffer alias cleanly frees owner without leaks. */
+    JSValue zero_ab = eval_val(ctx, "new ArrayBuffer(0)", "ab_zero.js");
+    assert(!JS_IsException(zero_ab));
+    JSValue zero_alias = QJS_NewArrayBufferAlias(ctx, zero_ab);
+    assert(!JS_IsException(zero_alias));
+    JS_DetachArrayBuffer(ctx, zero_ab);
+    JS_DetachArrayBuffer(ctx, zero_alias);
+    JS_FreeValue(ctx, zero_alias);
+    JS_FreeValue(ctx, zero_ab);
+
+    /* 5. Non-empty ArrayBuffer with zero-length TypedArray views (offset 0 hits the fixed-view
+     *    data ? data + ta->offset : NULL assignment on detach; offset 16 and mid-slice views
+     *    also detach cleanly under UBSan), plus full 9-case resizable/fixed transfer matrix. */
+    const char *nonzero_empty_views_src =
+        "(function() {"
+        "  var ab = new ArrayBuffer(16);"
+        "  var full = new Uint8Array(ab);"
+        "  for (var i = 0; i < 16; i++) full[i] = i + 1;"
+        "  var v0 = new Uint8Array(ab, 0, 0);"
+        "  var vEnd = new Uint8Array(ab, 16, 0);"
+        "  var vMid = new Uint8Array(ab, 4, 4);"
+        "  var t = ab.transfer(8);"
+        "  var tu = new Uint8Array(t);"
+        "  if (!ab.detached || v0.byteLength !== 0 || vEnd.byteLength !== 0 || vMid.byteLength !== 0)"
+        "    return -1;"
+        "  if (t.byteLength !== 8 || tu[0] !== 1 || tu[7] !== 8) return -2;"
+        "  var rab = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  new Uint8Array(rab)[0] = 77;"
+        "  var rvEnd = new Uint8Array(rab, 16, 0);"
+        "  var rf = rab.transferToFixedLength(16);"
+        "  if (!rab.detached || rvEnd.byteLength !== 0 || rf.resizable || new Uint8Array(rf)[0] !== 77)"
+        "    return -3;"
+        "  var rab2 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  var rv0 = new Uint8Array(rab2, 0, 0);"
+        "  var rvEnd2 = new Uint8Array(rab2, 16, 0);"
+        "  rab2.resize(0);"
+        "  if (rab2.byteLength !== 0 || rv0.byteLength !== 0 || rvEnd2.byteLength !== 0) return -4;"
+        "  /* 9-case resizable/fixed transfer matrix (16->8, 16->24, 0->8, 16->16, 16->0, fixed). */"
+        "  var r1 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  for (var i = 0; i < 16; i++) new Uint8Array(r1)[i] = 10 + i;"
+        "  var r1t = r1.transfer(8);"
+        "  if (!r1.detached || !r1t.resizable || r1t.maxByteLength !== 32 || r1t.byteLength !== 8)"
+        "    return -10;"
+        "  if (new Uint8Array(r1t)[0] !== 10 || new Uint8Array(r1t)[7] !== 17) return -11;"
+        "  r1t.resize(20);"
+        "  if (r1t.byteLength !== 20 || new Uint8Array(r1t)[19] !== 0) return -12;"
+        "  var r2 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  for (var i = 0; i < 16; i++) new Uint8Array(r2)[i] = 20 + i;"
+        "  var r2t = r2.transfer(24);"
+        "  if (!r2.detached || !r2t.resizable || r2t.maxByteLength !== 32 || r2t.byteLength !== 24)"
+        "    return -13;"
+        "  if (new Uint8Array(r2t)[0] !== 20 || new Uint8Array(r2t)[15] !== 35 ||"
+        "      new Uint8Array(r2t)[16] !== 0 || new Uint8Array(r2t)[23] !== 0) return -14;"
+        "  r2t.resize(12);"
+        "  if (r2t.byteLength !== 12 || new Uint8Array(r2t)[11] !== 31) return -15;"
+        "  var r3 = new ArrayBuffer(0, { maxByteLength: 32 });"
+        "  var r3t = r3.transfer(8);"
+        "  if (!r3.detached || !r3t.resizable || r3t.maxByteLength !== 32 || r3t.byteLength !== 8)"
+        "    return -16;"
+        "  if (new Uint8Array(r3t)[0] !== 0 || new Uint8Array(r3t)[7] !== 0) return -17;"
+        "  r3t.resize(16);"
+        "  if (r3t.byteLength !== 16) return -18;"
+        "  var r4 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  new Uint8Array(r4)[0] = 44;"
+        "  var r4t = r4.transfer(16);"
+        "  if (!r4.detached || !r4t.resizable || r4t.maxByteLength !== 32 || new Uint8Array(r4t)[0] !== 44)"
+        "    return -19;"
+        "  var r5 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  var r5t = r5.transfer(0);"
+        "  if (!r5.detached || !r5t.resizable || r5t.maxByteLength !== 32 || r5t.byteLength !== 0)"
+        "    return -20;"
+        "  var r6 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  new Uint8Array(r6)[0] = 66;"
+        "  var r6t = r6.transferToFixedLength(8);"
+        "  if (!r6.detached || r6t.resizable || r6t.byteLength !== 8 || new Uint8Array(r6t)[0] !== 66)"
+        "    return -21;"
+        "  var r7 = new ArrayBuffer(16, { maxByteLength: 32 });"
+        "  new Uint8Array(r7)[15] = 77;"
+        "  var r7t = r7.transferToFixedLength(24);"
+        "  if (!r7.detached || r7t.resizable || r7t.byteLength !== 24 || new Uint8Array(r7t)[15] !== 77 ||"
+        "      new Uint8Array(r7t)[23] !== 0) return -22;"
+        "  var f1 = new ArrayBuffer(16);"
+        "  new Uint8Array(f1)[0] = 88;"
+        "  var f1t = f1.transfer(24);"
+        "  if (!f1.detached || f1t.resizable || f1t.byteLength !== 24 || new Uint8Array(f1t)[0] !== 88 ||"
+        "      new Uint8Array(f1t)[23] !== 0) return -23;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, nonzero_empty_views_src, "ab_nonzero_empty_views.js") == 1);
+
+    /* 6. Host-borrowed (realloc_func == NULL) buffer + alias: shared view, independent detach,
+     *    and resize/fixed-length transfers copy cleanly while sibling stays valid. */
+    {
+        uint8_t borrowed[8] = {21, 22, 23, 24, 25, 26, 27, 28};
+        JSValue b_orig = JS_NewArrayBuffer(ctx, borrowed, 8, 0, NULL, NULL, false);
+        assert(!JS_IsException(b_orig));
+        JSValue b_alias = QJS_NewArrayBufferAlias(ctx, b_orig);
+        assert(!JS_IsException(b_alias));
+        assert(JS_SetPropertyStr(ctx, g, "bOrig", JS_DupValue(ctx, b_orig)) >= 0);
+        assert(JS_SetPropertyStr(ctx, g, "bAlias", JS_DupValue(ctx, b_alias)) >= 0);
+        const char *borrowed_src =
+            "(function() {"
+            "  var shrunk = bOrig.transferToFixedLength(4);"
+            "  var su = new Uint8Array(shrunk);"
+            "  var au = new Uint8Array(bAlias);"
+            "  if (!bOrig.detached || bAlias.detached || shrunk.resizable) return -1;"
+            "  if (su.length !== 4 || su[0] !== 21 || su[3] !== 24) return -2;"
+            "  su[0] = 99;"
+            "  if (au[0] !== 21 || au[7] !== 28) return -3;"
+            "  var grown = bAlias.transfer(10);"
+            "  var gu = new Uint8Array(grown);"
+            "  if (!bAlias.detached || gu.length !== 10 || gu[0] !== 21 || gu[7] !== 28 || gu[9] !== 0)"
+            "    return -4;"
+            "  return 1;"
+            "})()";
+        assert(eval_int32(ctx, borrowed_src, "ab_borrowed_alias.js") == 1);
+        JS_FreeValue(ctx, b_alias);
+        JS_FreeValue(ctx, b_orig);
+    }
+
+    JS_FreeValue(ctx, rab);
+    JS_FreeValue(ctx, t_imm);
+    JS_FreeValue(ctx, t_grow);
+    JS_FreeValue(ctx, t_same);
+    JS_FreeValue(ctx, alias2);
+    JS_FreeValue(ctx, alias1);
+    JS_FreeValue(ctx, orig);
+    JS_FreeValue(ctx, g);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_array_buffer_memory_usage_and_oom(void)
+{
+    /* A. JS_ComputeMemoryUsage deduplicates aliased ArrayBuffer backing store bytes while
+     *    still counting independent equal-length buffers separately. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        JSContext *ctx = JS_NewContext(rt);
+        assert(ctx != NULL);
+
+        const size_t BIG_LEN = 262147;
+        JSValue big1 = eval_val(ctx, "new ArrayBuffer(262147)", "mem_big1.js");
+        assert(!JS_IsException(big1));
+        JSMemoryUsage u1, u2, u3, u3_rep, u4, u5;
+        JS_ComputeMemoryUsage(rt, &u1);
+
+        JSValue a1 = QJS_NewArrayBufferAlias(ctx, big1);
+        assert(!JS_IsException(a1));
+        JS_ComputeMemoryUsage(rt, &u2);
+        assert(u2.memory_used_size > u1.memory_used_size);
+        assert((size_t)(u2.memory_used_size - u1.memory_used_size) < 4096);
+
+        JSValue a2 = QJS_NewArrayBufferAlias(ctx, a1);
+        assert(!JS_IsException(a2));
+        JS_ComputeMemoryUsage(rt, &u3);
+        assert(u3.memory_used_size > u2.memory_used_size);
+        assert((size_t)(u3.memory_used_size - u2.memory_used_size) < 4096);
+
+        /* Repeated JS_ComputeMemoryUsage must produce identical numbers (marks cleared). */
+        JS_ComputeMemoryUsage(rt, &u3_rep);
+        assert(u3_rep.memory_used_size == u3.memory_used_size);
+        assert(u3_rep.memory_used_count == u3.memory_used_count);
+
+        /* Independent equal-length buffer must be counted in full. */
+        JSValue big2 = eval_val(ctx, "new ArrayBuffer(262147)", "mem_big2.js");
+        assert(!JS_IsException(big2));
+        JS_ComputeMemoryUsage(rt, &u4);
+        assert(u4.memory_used_size > u3.memory_used_size);
+        assert((size_t)(u4.memory_used_size - u3.memory_used_size) >= BIG_LEN);
+
+        /* Detaching big1 leaves aliases accounting for BIG_LEN once; detaching all drops BIG_LEN. */
+        JS_DetachArrayBuffer(ctx, big1);
+        JS_ComputeMemoryUsage(rt, &u5);
+        assert(u5.memory_used_size >= u4.memory_used_size - 4096);
+        JS_DetachArrayBuffer(ctx, a1);
+        JS_DetachArrayBuffer(ctx, a2);
+        JS_ComputeMemoryUsage(rt, &u5);
+        assert(u4.memory_used_size > u5.memory_used_size);
+        assert((size_t)(u4.memory_used_size - u5.memory_used_size) >= BIG_LEN);
+
+        JS_FreeValue(ctx, big2);
+        JS_FreeValue(ctx, a2);
+        JS_FreeValue(ctx, a1);
+        JS_FreeValue(ctx, big1);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+
+    /* B. OOM failure contracts across external, aliased, fixed default, and resizable default
+     *    buffers, covering large-grow OOM as well as wrapper-allocation OOM on same-length,
+     *    zero-length, and resizable transfers. */
+    {
+        JSRuntime *rt = JS_NewRuntime();
+        assert(rt != NULL);
+        JSContext *ctx = JS_NewContext(rt);
+        assert(ctx != NULL);
+        JSValue g = JS_GetGlobalObject(ctx);
+
+        TestExtBufTracker tr_ext = {0, 0, NULL};
+        uint8_t *raw_ext = (uint8_t *)malloc(16);
+        assert(raw_ext != NULL);
+        for (int i = 0; i < 16; i++)
+            raw_ext[i] = (uint8_t)(40 + i);
+        JSValue ext_buf =
+            JS_NewArrayBuffer(ctx, raw_ext, 16, 0, test_ext_buf_realloc, &tr_ext, false);
+        assert(!JS_IsException(ext_buf));
+
+        TestExtBufTracker tr_al = {0, 0, NULL};
+        uint8_t *raw_al = (uint8_t *)malloc(16);
+        assert(raw_al != NULL);
+        for (int i = 0; i < 16; i++)
+            raw_al[i] = (uint8_t)(80 + i);
+        JSValue al_orig =
+            JS_NewArrayBuffer(ctx, raw_al, 16, 0, test_ext_buf_realloc, &tr_al, false);
+        assert(!JS_IsException(al_orig));
+        JSValue al_sib = QJS_NewArrayBufferAlias(ctx, al_orig);
+        assert(!JS_IsException(al_sib));
+
+        JSValue def_buf =
+            eval_val(ctx,
+                     "(function(){ var b = new ArrayBuffer(16);"
+                     "  new Uint8Array(b).set([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]);"
+                     "  return b; })()",
+                     "oom_def.js");
+        assert(!JS_IsException(def_buf));
+
+        JSValue rab_buf = eval_val(
+            ctx,
+            "(function(){ var b = new ArrayBuffer(16, { maxByteLength: 262144 });"
+            "  new Uint8Array(b).set([101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116]);"
+            "  globalThis.rabView = new Uint8Array(b);"
+            "  return b; })()",
+            "oom_rab.js");
+        assert(!JS_IsException(rab_buf));
+
+        assert(JS_SetPropertyStr(ctx, g, "extBuf", JS_DupValue(ctx, ext_buf)) >= 0);
+        assert(JS_SetPropertyStr(ctx, g, "alOrig", JS_DupValue(ctx, al_orig)) >= 0);
+        assert(JS_SetPropertyStr(ctx, g, "alSib", JS_DupValue(ctx, al_sib)) >= 0);
+        assert(JS_SetPropertyStr(ctx, g, "defBuf", JS_DupValue(ctx, def_buf)) >= 0);
+        assert(JS_SetPropertyStr(ctx, g, "rabBuf", JS_DupValue(ctx, rab_buf)) >= 0);
+
+        /* Precompile JS trigger functions before tightening memory limit. */
+        JSValue fn_ext =
+            eval_val(ctx, "(function(){ return extBuf.transfer(131072); })", "oom_fn1.js");
+        JSValue fn_al1 = eval_val(
+            ctx, "(function(){ return alOrig.transferToFixedLength(131072); })", "oom_fn2.js");
+        JSValue fn_al2 = eval_val(ctx, "(function(){ return alOrig.transferToImmutable(131072); })",
+                                  "oom_fn3.js");
+        JSValue fn_def1 =
+            eval_val(ctx, "(function(){ return defBuf.transfer(131072); })", "oom_fn4.js");
+        JSValue fn_def2 = eval_val(
+            ctx, "(function(){ return defBuf.transferToFixedLength(131072); })", "oom_fn5.js");
+        JSValue fn_rab_grow =
+            eval_val(ctx, "(function(){ return rabBuf.transfer(131072); })", "oom_fn6.js");
+        JSValue fn_def_same =
+            eval_val(ctx, "(function(){ return defBuf.transfer(); })", "oom_fn7.js");
+        JSValue fn_def_zero =
+            eval_val(ctx, "(function(){ return defBuf.transfer(0); })", "oom_fn8.js");
+        JSValue fn_al_same =
+            eval_val(ctx, "(function(){ return alOrig.transfer(); })", "oom_fn9.js");
+        JSValue fn_al_zero =
+            eval_val(ctx, "(function(){ return alOrig.transfer(0); })", "oom_fn10.js");
+        JSValue fn_rab_wrap =
+            eval_val(ctx, "(function(){ return rabBuf.transfer(24); })", "oom_fn11.js");
+        assert(!JS_IsException(fn_ext) && !JS_IsException(fn_al1) && !JS_IsException(fn_al2) &&
+               !JS_IsException(fn_def1) && !JS_IsException(fn_def2) &&
+               !JS_IsException(fn_rab_grow) && !JS_IsException(fn_def_same) &&
+               !JS_IsException(fn_def_zero) && !JS_IsException(fn_al_same) &&
+               !JS_IsException(fn_al_zero) && !JS_IsException(fn_rab_wrap));
+
+        /* 1. Backing-allocation / realloc OOM under 32 KiB headroom (128 KiB request). */
+        JSMemoryUsage cur;
+        JS_ComputeMemoryUsage(rt, &cur);
+        JS_SetMemoryLimit(rt, (size_t)cur.malloc_size + 32768);
+
+        JSValue r;
+        JSValue grow_fns[] = {fn_ext, fn_al1, fn_al2, fn_def1, fn_def2, fn_rab_grow};
+        for (size_t i = 0; i < sizeof(grow_fns) / sizeof(grow_fns[0]); i++) {
+            r = JS_Call(ctx, grow_fns[i], JS_UNDEFINED, 0, NULL);
+            assert(JS_IsException(r));
+            JS_FreeValue(ctx, JS_GetException(ctx));
+        }
+
+        /* 2. Wrapper-allocation OOM under 0-byte headroom on same-length, zero-length, and
+         *    resizable transfers (must leave source buffers attached and views intact). */
+        JS_ComputeMemoryUsage(rt, &cur);
+        JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+
+        JSValue wrap_fns[] = {fn_def_same, fn_def_zero, fn_al_same, fn_al_zero, fn_rab_wrap};
+        for (size_t i = 0; i < sizeof(wrap_fns) / sizeof(wrap_fns[0]); i++) {
+            r = JS_Call(ctx, wrap_fns[i], JS_UNDEFINED, 0, NULL);
+            assert(JS_IsException(r));
+            JS_FreeValue(ctx, JS_GetException(ctx));
+        }
+
+        JS_SetMemoryLimit(rt, (size_t)-1);
+
+        /* All sources, views, and surviving siblings remain attached and intact.
+         * Note: non-aliased ext_buf invoked its host realloc callback once (which refused resize). */
+        size_t sz = 0;
+        uint8_t *p = JS_GetArrayBuffer(ctx, &sz, ext_buf);
+        assert(p == raw_ext && sz == 16 && p[0] == 40 && p[15] == 55);
+        assert(tr_ext.free_calls == 0 && tr_ext.realloc_calls == 1);
+
+        p = JS_GetArrayBuffer(ctx, &sz, al_orig);
+        assert(p == raw_al && sz == 16 && p[0] == 80 && p[15] == 95);
+        p = JS_GetArrayBuffer(ctx, &sz, al_sib);
+        assert(p == raw_al && sz == 16 && p[0] == 80 && p[15] == 95);
+        assert(tr_al.free_calls == 0 && tr_al.realloc_calls == 0);
+
+        p = JS_GetArrayBuffer(ctx, &sz, def_buf);
+        assert(p != NULL && sz == 16 && p[0] == 1 && p[15] == 16);
+
+        p = JS_GetArrayBuffer(ctx, &sz, rab_buf);
+        assert(p != NULL && sz == 16 && p[0] == 101 && p[15] == 116);
+        assert(eval_int32(ctx,
+                          "(function(){ return (!rabBuf.detached && rabBuf.resizable &&"
+                          "  rabBuf.byteLength === 16 && rabView.length === 16 &&"
+                          "  rabView[0] === 101 && rabView[15] === 116) ? 1 : -1; })()",
+                          "post_oom_rab_intact.js") == 1);
+
+        /* Non-aliased external buffer respects host realloc rejection (uncatchable OOM error)
+         * and hands over backing on same-length transferToImmutable() without premature free;
+         * aliased & resizable paths retain their copy / resize semantics after OOM. */
+        r = eval_val(ctx, "extBuf.transferToFixedLength(6)", "ext_reject_shrink.js");
+        assert(JS_IsException(r));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        assert(tr_ext.realloc_calls == 2 && tr_ext.free_calls == 0);
+        p = JS_GetArrayBuffer(ctx, &sz, ext_buf);
+        assert(p == raw_ext && sz == 16);
+
+        const char *post_oom_src =
+            "(function() {"
+            "  if (extBuf.detached) return -1;"
+            "  var aSame = alOrig.transferToFixedLength();"
+            "  if (!alOrig.detached || aSame.byteLength !== 16 || alSib.detached) return -2;"
+            "  var aImm = aSame.transferToImmutable(8);"
+            "  if (!aSame.detached || aImm.byteLength !== 8 || new Uint8Array(aImm)[0] !== 80) return -3;"
+            "  if (alSib.detached || new Uint8Array(alSib)[15] !== 95) return -4;"
+            "  var rt2 = rabBuf.transfer(24);"
+            "  if (!rabBuf.detached || !rt2.resizable || rt2.byteLength !== 24 ||"
+            "      new Uint8Array(rt2)[15] !== 116 || new Uint8Array(rt2)[23] !== 0) return -5;"
+            "  rt2.resize(32);"
+            "  if (rt2.byteLength !== 32) return -6;"
+            "  return 1;"
+            "})()";
+        assert(eval_int32(ctx, post_oom_src, "post_oom_matrix.js") == 1);
+        assert(tr_ext.realloc_calls == 2 && tr_ext.free_calls == 0);
+        assert(tr_al.free_calls == 0);
+
+        /* Same-length transferToImmutable() on non-aliased external buffer retains raw_ext
+         * without calling realloc or premature free; releasing the result frees raw_ext once. */
+        JSValue ext_imm = eval_val(ctx, "extBuf.transferToImmutable()", "ext_imm_same.js");
+        assert(!JS_IsException(ext_imm));
+        assert(JS_IsImmutableArrayBuffer(ext_imm) == 1);
+        assert(JS_GetArrayBuffer(ctx, &sz, ext_imm) == raw_ext && sz == 16);
+        assert(tr_ext.realloc_calls == 2 && tr_ext.free_calls == 0);
+        JS_FreeValue(ctx, ext_imm);
+        assert(tr_ext.free_calls == 1 && tr_ext.last_freed == raw_ext);
+
+        JS_DetachArrayBuffer(ctx, al_sib);
+        assert(tr_al.free_calls == 1 && tr_al.last_freed == raw_al);
+
+        JS_FreeValue(ctx, fn_rab_wrap);
+        JS_FreeValue(ctx, fn_al_zero);
+        JS_FreeValue(ctx, fn_al_same);
+        JS_FreeValue(ctx, fn_def_zero);
+        JS_FreeValue(ctx, fn_def_same);
+        JS_FreeValue(ctx, fn_rab_grow);
+        JS_FreeValue(ctx, fn_def2);
+        JS_FreeValue(ctx, fn_def1);
+        JS_FreeValue(ctx, fn_al2);
+        JS_FreeValue(ctx, fn_al1);
+        JS_FreeValue(ctx, fn_ext);
+        JS_FreeValue(ctx, rab_buf);
+        JS_FreeValue(ctx, def_buf);
+        JS_FreeValue(ctx, al_sib);
+        JS_FreeValue(ctx, al_orig);
+        JS_FreeValue(ctx, ext_buf);
+        JS_FreeValue(ctx, g);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    }
+}
+
+typedef struct TestHybridParent {
+    JSValue leaf;
+} TestHybridParent;
+
+static JSClassID g_hybrid_parent_class_id = 0;
+static JSClassID g_hybrid_leaf_class_id = 0;
+static int g_hybrid_leaf_finalized = 0;
+
+static void test_hybrid_parent_finalizer(JSRuntime *rt, JSValue val)
+{
+    TestHybridParent *hp = (TestHybridParent *)JS_GetOpaque(val, g_hybrid_parent_class_id);
+    if (hp) {
+        JS_FreeValueRT(rt, hp->leaf);
+        free(hp);
+    }
+}
+
+static void test_hybrid_leaf_finalizer(JSRuntime *rt, JSValue val)
+{
+    (void)rt;
+    (void)val;
+    g_hybrid_leaf_finalized++;
+}
+
+static void test_hybrid_gc_root_free_immediate_finalization(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    JS_NewClassID(rt, &g_hybrid_parent_class_id);
+    JS_NewClassID(rt, &g_hybrid_leaf_class_id);
+
+    JSClassDef parent_def = {"TestHybridParent", test_hybrid_parent_finalizer, NULL, NULL, NULL};
+    JSClassDef leaf_def = {"TestHybridLeaf", test_hybrid_leaf_finalizer, NULL, NULL, NULL};
+    assert(JS_NewClass(rt, g_hybrid_parent_class_id, &parent_def) == 0);
+    assert(JS_NewClass(rt, g_hybrid_leaf_class_id, &leaf_def) == 0);
+
+    g_hybrid_leaf_finalized = 0;
+
+    JSValue leaf = JS_NewObjectClass(ctx, g_hybrid_leaf_class_id);
+    assert(!JS_IsException(leaf));
+    JSValue parent = JS_NewObjectClass(ctx, g_hybrid_parent_class_id);
+    assert(!JS_IsException(parent));
+    TestHybridParent *hp = (TestHybridParent *)malloc(sizeof(*hp));
+    assert(hp != NULL);
+    hp->leaf = leaf; /* transfers ownership of leaf to parent */
+    JS_SetOpaque(parent, hp);
+
+    /* Freeing root enters js_hybrid_free_object_root (JS_GC_PHASE_DECREF, hybrid_free_active=1).
+     * parent's finalizer drops leaf onto hybrid_free_stack, which must finalize synchronously
+     * before JS_FreeValue returns without requiring JS_RunGC. */
+    JSValue root = JS_NewObject(ctx);
+    assert(!JS_IsException(root));
+    assert(JS_SetPropertyStr(ctx, root, "holder", parent) >= 0);
+
+    assert(g_hybrid_leaf_finalized == 0);
+    JS_FreeValue(ctx, root);
+    assert(g_hybrid_leaf_finalized == 1);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_wave_f1_spread_shape_clone_hit(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* Use fresh unique property names (__f1k1..__f1m3) so no pre-existing intermediate 1-key
+     * shape could mask a bypassed Shape clone. */
+    JSValue fn_empty = eval_val(ctx, "(function() { return {}; })", "f1_empty.js");
+    JSValue fn_clone = eval_val(ctx, "(function(s) { return { ...s }; })", "f1_clone.js");
+    JSValue fn_assign =
+        eval_val(ctx, "(function(s) { return Object.assign({}, s); })", "f1_assign.js");
+    JSValue src2 = eval_val(ctx, "({ __f1k1: 1, __f1k2: 2 })", "f1_src2.js");
+    JSValue src2_noclone = eval_val(
+        ctx,
+        "(function(){ const o = { __f1k1: 1, __f1k2: 2 };"
+        "  Object.defineProperty(o, '__f1hid', { value: 0, enumerable: false }); return o; })()",
+        "f1_src2_noclone.js");
+    JSValue src3 = eval_val(ctx, "({ __f1m1: 10, __f1m2: 20, __f1m3: 30 })", "f1_src3.js");
+    JSValue src3_noclone = eval_val(
+        ctx,
+        "(function(){ const o = { __f1m1: 10, __f1m2: 20, __f1m3: 30 };"
+        "  Object.defineProperty(o, '__f1hid', { value: 0, enumerable: false }); return o; })()",
+        "f1_src3_noclone.js");
+    assert(!JS_IsException(fn_empty) && !JS_IsException(fn_clone) && !JS_IsException(fn_assign) &&
+           !JS_IsException(src2) && !JS_IsException(src2_noclone) && !JS_IsException(src3) &&
+           !JS_IsException(src3_noclone));
+
+    /* Warm up helper functions with an unrelated object so lazy Property IC allocation on
+     * Object.assign does not trigger during tight memory-limit checks. */
+    JSValue warm_src = eval_val(ctx, "({ __f1warm: 1 })", "f1_warm.js");
+    assert(!JS_IsException(warm_src));
+    for (int i = 0; i < 32; i++) {
+        JSValue w1 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &warm_src);
+        JSValue w2 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &warm_src);
+        assert(!JS_IsException(w1) && !JS_IsException(w2));
+        JS_FreeValue(ctx, w1);
+        JS_FreeValue(ctx, w2);
+    }
+    JS_FreeValue(ctx, warm_src);
+
+    /* Keep one empty {} alive so the empty Object.prototype shape stays hashed with refcount >= 1:
+     * then OP_object shares it (0 shape allocs) while add_property must js_clone_shape (ref > 1). */
+    JSValue empty_anchor = JS_Call(ctx, fn_empty, JS_UNDEFINED, 0, NULL);
+    assert(!JS_IsException(empty_anchor));
+
+    /* Measure the exact heap footprint of a single empty object literal {}. */
+    JSMemoryUsage mu0, mu1;
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JSValue empty_obj = JS_Call(ctx, fn_empty, JS_UNDEFINED, 0, NULL);
+    assert(!JS_IsException(empty_obj));
+    JS_ComputeMemoryUsage(rt, &mu1);
+    assert(mu1.malloc_size > mu0.malloc_size);
+    size_t empty_obj_bytes = (size_t)(mu1.malloc_size - mu0.malloc_size);
+    JS_FreeValue(ctx, empty_obj);
+
+    /* 1. 2-key spread & empty-target Object.assign under empty_obj_bytes + 8 headroom
+     *    (covers js_malloc_rt's strict `< malloc_limit - 1` check when MALLOC_OVERHEAD == 0 on
+     *    macOS, while staying far below an extra JSShape allocation >= 96 B): succeeds ONLY when
+     *    Shape clone reuses dst->prop without allocating an intermediate JSShape or enum array. */
+    size_t clone2_budget = empty_obj_bytes + 8;
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone2_budget);
+    JSValue out2 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src2);
+    assert(!JS_IsException(out2));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone2_budget);
+    JSValue outA2 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &src2);
+    assert(!JS_IsException(outA2));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    /* Negative control: same 2 enumerable keys but non-cloneable shape (extra non-enumerable
+     * property) MUST OOM under the exact same clone2_budget because add_property must allocate
+     * an intermediate JSShape via js_clone_shape. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone2_budget);
+    JSValue fail2 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src2_noclone);
+    assert(JS_IsException(fail2));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    /* 2. 3-key spread & empty-target Object.assign: measure steady-state 3-key clone size
+     *    plus temporary prop[2] overlap during js_realloc(prop[2] -> prop[4]), which is still
+     *    strictly below the extra JSShape allocation needed when Shape clone is bypassed. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JSValue probe3 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src3);
+    assert(!JS_IsException(probe3));
+    JS_ComputeMemoryUsage(rt, &mu1);
+    assert(mu1.malloc_size > mu0.malloc_size);
+    size_t obj3_bytes = (size_t)(mu1.malloc_size - mu0.malloc_size);
+    JS_FreeValue(ctx, probe3);
+
+    size_t clone3_budget = obj3_bytes + 48;
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone3_budget);
+    JSValue out3 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src3);
+    assert(!JS_IsException(out3));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone3_budget);
+    JSValue outA3 = JS_Call(ctx, fn_assign, JS_UNDEFINED, 1, &src3);
+    assert(!JS_IsException(outA3));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+
+    /* Negative control for 3-key spread: non-cloneable shape MUST OOM under clone3_budget. */
+    JS_ComputeMemoryUsage(rt, &mu0);
+    JS_SetMemoryLimit(rt, (size_t)mu0.malloc_size + clone3_budget);
+    JSValue fail3 = JS_Call(ctx, fn_clone, JS_UNDEFINED, 1, &src3_noclone);
+    assert(JS_IsException(fail3));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+
+    /* Verify cloned objects are independent and hold exact values. */
+    JSValue global = JS_GetGlobalObject(ctx);
+    JS_SetPropertyStr(ctx, global, "__o2", out2);
+    JS_SetPropertyStr(ctx, global, "__oA2", outA2);
+    JS_SetPropertyStr(ctx, global, "__o3", out3);
+    JS_SetPropertyStr(ctx, global, "__oA3", outA3);
+    JS_FreeValue(ctx, global);
+    assert(eval_int32(ctx,
+                      "(function(){"
+                      "  __o3.__f1m1 = 99;"
+                      "  return (__o2.__f1k1 === 1 && __o2.__f1k2 === 2 &&"
+                      "          __oA2.__f1k1 === 1 && __oA2.__f1k2 === 2 &&"
+                      "          __o3.__f1m1 === 99 && __o3.__f1m2 === 20 && __o3.__f1m3 === 30 &&"
+                      "          __oA3.__f1m1 === 10 && __oA3.__f1m2 === 20 && __oA3.__f1m3 === 30)"
+                      "          ? 1 : -1;"
+                      "})()",
+                      "f1_clone_verify.js") == 1);
+
+    JS_FreeValue(ctx, empty_anchor);
+    JS_FreeValue(ctx, fn_empty);
+    JS_FreeValue(ctx, fn_clone);
+    JS_FreeValue(ctx, fn_assign);
+    JS_FreeValue(ctx, src2);
+    JS_FreeValue(ctx, src2_noclone);
+    JS_FreeValue(ctx, src3);
+    JS_FreeValue(ctx, src3_noclone);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_wave_f1_fastpaths(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F1.1: for..in shape-backed zero-copy iterator & all spec edge cases. */
+    const char *for_in_src =
+        "(function() {"
+        "  function isNotEmpty(o) { for (const _ in o) return true; return false; }"
+        "  if (isNotEmpty({}) || isNotEmpty(Object.create(null))) return -1;"
+        "  const hdrs = { 'cache-control': 'no-store', 'x-framework': 'elysia', 'x-id': '1' };"
+        "  if (!isNotEmpty(hdrs)) return -2;"
+        "  const nullObj = Object.assign(Object.create(null), hdrs);"
+        "  const k1 = [], k2 = [];"
+        "  for (const k in hdrs) k1.push(k);"
+        "  for (const k in nullObj) k2.push(k);"
+        "  if (k1.join(',') !== 'cache-control,x-framework,x-id') return -3;"
+        "  if (k2.join(',') !== 'cache-control,x-framework,x-id') return -4;"
+        "  /* Deletion and addition during iteration. */"
+        "  const mut = { a: 1, b: 2, c: 3 };"
+        "  const seen = [];"
+        "  for (const k in mut) {"
+        "    seen.push(k);"
+        "    if (k === 'a') { delete mut.c; mut.d = 4; mut.b = 99; }"
+        "  }"
+        "  if (seen.join(',') !== 'a,b') return -5;"
+        "  /* Symbol skipped, integer indices sorted before string keys. */"
+        "  const sym = Symbol('s');"
+        "  const mixed = { b: 1, '2': 2, [sym]: 9, '0': 0, a: 3, '10': 10 };"
+        "  const mk = [];"
+        "  for (const k in mixed) mk.push(k);"
+        "  if (mk.join(',') !== '0,2,10,b,a') return -6;"
+        "  /* Symbol-only object with hashed shape. */"
+        "  const symObj = { [sym]: 1, x: 2 };"
+        "  const sk = [];"
+        "  for (const k in symObj) sk.push(k);"
+        "  if (sk.join(',') !== 'x') return -7;"
+        "  /* Prototype enumerable keys and non-enumerable own shadowing. */"
+        "  const proto = { p1: 1, p2: 2 };"
+        "  const child = Object.create(proto);"
+        "  child.own = 3;"
+        "  Object.defineProperty(child, 'p1', { value: 10, enumerable: false });"
+        "  const pk = [];"
+        "  for (const k in child) pk.push(k);"
+        "  if (pk.join(',') !== 'own,p2') return -8;"
+        "  /* Generator suspended mid-for..in to exercise GC mark/finalizer on fast_shape. */"
+        "  function* genKeys(o) { for (const k in o) yield k; }"
+        "  globalThis.__f1Gen = genKeys({ alpha: 1, beta: 2, gamma: 3 });"
+        "  if (globalThis.__f1Gen.next().value !== 'alpha') return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, for_in_src, "f1_for_in.js") == 1);
+    JS_RunGC(rt);
+    assert(eval_int32(ctx,
+                      "(function(){ const r = __f1Gen.next().value + ',' + __f1Gen.next().value +"
+                      "  ',' + __f1Gen.next().done; globalThis.__f1Gen = null;"
+                      "  return r === 'beta,gamma,true' ? 1 : -1; })()",
+                      "f1_for_in_gc.js") == 1);
+    JS_RunGC(rt);
+
+    /* F1.2: toLowerCase / toUpperCase ASCII zero-alloc & Unicode fallback. */
+    const char *case_src =
+        "(function() {"
+        "  if ('x-trace'.toLowerCase() !== 'x-trace') return -1;"
+        "  if ('X-Trace-123'.toLowerCase() !== 'x-trace-123') return -2;"
+        "  if ('GET'.toUpperCase() !== 'GET') return -3;"
+        "  if ('get/Post'.toUpperCase() !== 'GET/POST') return -4;"
+        "  if (''.toLowerCase() !== '' || ''.toUpperCase() !== '') return -5;"
+        "  if ('\\u00C9'.toLowerCase() !== '\\u00E9') return -6;"
+        "  if ('\\u00DF'.toUpperCase() !== 'SS') return -7;"
+        "  if ('\\u039F\\u0394\\u039F\\u03A3'.toLowerCase() !== '\\u03BF\\u03B4\\u03BF\\u03C2')"
+        "    return -8;"
+        "  const rope = ('X-' + 'Header-') + ('Alpha-' + '0123456789');"
+        "  if (rope.toLowerCase() !== 'x-header-alpha-0123456789') return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, case_src, "f1_case.js") == 1);
+
+    /* F1.3: String.prototype.split(1-byte) edge cases including > 32 segments & limits. */
+    const char *split_src =
+        "(function() {"
+        "  const a = '/bench/api/tenants/acme/orders/16'.split('/');"
+        "  if (a.length !== 7 || a[0] !== '' || a[4] !== 'acme' || a[6] !== '16') return -1;"
+        "  const b = '/a/b/'.split('/');"
+        "  if (b.length !== 4 || b[0] !== '' || b[1] !== 'a' || b[3] !== '') return -2;"
+        "  const c = '///'.split('/');"
+        "  if (c.length !== 4 || c.join('|') !== '|||') return -3;"
+        "  const d = 'abc'.split('/');"
+        "  if (d.length !== 1 || d[0] !== 'abc') return -4;"
+        "  if ('a/b/c'.split('/', 0).length !== 0) return -5;"
+        "  const e = '/a/b'.split('/', 1);"
+        "  if (e.length !== 1 || e[0] !== '') return -6;"
+        "  const f = 'a/b/c'.split('/', 2);"
+        "  if (f.length !== 2 || f[0] !== 'a' || f[1] !== 'b') return -7;"
+        "  const big = Array.from({ length: 50 }, (_, i) => 's' + i).join('/');"
+        "  const g = big.split('/');"
+        "  if (g.length !== 50 || g[0] !== 's0' || g[49] !== 's49') return -8;"
+        "  const w = 'a/\\u03B2/c'.split('/');"
+        "  if (w.length !== 3 || w[1] !== '\\u03B2') return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, split_src, "f1_split.js") == 1);
+
+    /* F1.4: Object.assign & {...spread} (JS_CopyDataProperties) edge cases. */
+    const char *copy_src =
+        "(function() {"
+        "  const src = { a: 1, b: 'two', c: true };"
+        "  const clone = { ...src };"
+        "  clone.a = 99;"
+        "  if (src.a !== 1 || clone.a !== 99 || clone.b !== 'two' || clone.c !== true) return -1;"
+        "  const ctxObj = { request: 1, store: 2, params: 3 };"
+        "  Object.assign(ctxObj, { reqMeta: { t: 'x' }, store: 20 });"
+        "  if (ctxObj.store !== 20 || ctxObj.reqMeta.t !== 'x' || ctxObj.params !== 3) return -2;"
+        "  /* Non-enumerable property must NOT be copied. */"
+        "  const withHidden = { vis: 1 };"
+        "  Object.defineProperty(withHidden, 'hid', { value: 2, enumerable: false });"
+        "  const c2 = { ...withHidden };"
+        "  if ('hid' in c2 || c2.vis !== 1) return -3;"
+        "  /* Target setter MUST fire for Object.assign, NOT for spread. */"
+        "  let setLog = 0;"
+        "  const dstSetter = { set a(v) { setLog += v; } };"
+        "  Object.assign(dstSetter, { a: 7 });"
+        "  if (setLog !== 7) return -4;"
+        "  const protoSetter = { set x(v) { setLog += v; } };"
+        "  const childDst = Object.create(protoSetter);"
+        "  Object.assign(childDst, { x: 5 });"
+        "  if (setLog !== 12) return -5;"
+        "  /* Non-writable target throws TypeError on Object.assign. */"
+        "  const ro = {};"
+        "  Object.defineProperty(ro, 'k', { value: 1, writable: false });"
+        "  let threw = false;"
+        "  try { Object.assign(ro, { k: 2 }); } catch (e) { threw = (e instanceof TypeError); }"
+        "  if (!threw) return -6;"
+        "  /* Source getter and Symbol + numeric keys preserve exact ES semantics. */"
+        "  const sym = Symbol('k');"
+        "  let getCount = 0;"
+        "  const gSrc = { get v() { getCount++; return 42; }, [sym]: 9, 2: 'two', 0: 'zero' };"
+        "  const out = Object.assign({}, gSrc);"
+        "  if (getCount !== 1 || out.v !== 42 || out[sym] !== 9 || out[0] !== 'zero') return -7;"
+        "  /* Self-assign & null-proto target. */"
+        "  Object.assign(src, src);"
+        "  const np = Object.assign(Object.create(null), src);"
+        "  if (Object.getPrototypeOf(np) !== null || np.b !== 'two') return -8;"
+        "  /* P1-01a: setter calling Object.preventExtensions(this) MUST block subsequent keys. */"
+        "  const peDst = { set a(v) { Object.preventExtensions(this); } };"
+        "  let peThrew = false;"
+        "  try { Object.assign(peDst, { a: 1, b: 2 }); } catch (e) {"
+        "    peThrew = (e instanceof TypeError);"
+        "  }"
+        "  if (!peThrew || 'b' in peDst) return -9;"
+        "  /* P1-01b: setter calling Object.setPrototypeOf(this, protoWithSetter) MUST invoke"
+        "   * the new prototype setter and NOT create an own property. */"
+        "  let protoBVal = -1;"
+        "  const newProto = { set b(v) { protoBVal = v; } };"
+        "  const spDst = { set a(v) { Object.setPrototypeOf(this, newProto); } };"
+        "  Object.assign(spDst, { a: 1, b: 2 });"
+        "  if (protoBVal !== 2 || Object.prototype.hasOwnProperty.call(spDst, 'b')) return -10;"
+        "  /* Object rest exclusion list MUST exclude specified keys while copying others. */"
+        "  const { a: exA, ...restObj } = { a: 10, b: 20, c: 30 };"
+        "  if (exA !== 10 || 'a' in restObj || restObj.b !== 20 || restObj.c !== 30) return -11;"
+        "  /* Object.assign with __proto__ invokes setter; spread defines own data property. */"
+        "  const pTarget = {};"
+        "  const pVal = { tag: 77 };"
+        "  Object.assign(pTarget, { ['__proto__']: pVal });"
+        "  if (Object.getPrototypeOf(pTarget) !== pVal ||"
+        "      Object.prototype.hasOwnProperty.call(pTarget, '__proto__')) return -12;"
+        "  const pSpread = { ...{ ['__proto__']: pVal } };"
+        "  if (Object.getPrototypeOf(pSpread) !== Object.prototype ||"
+        "      !Object.prototype.hasOwnProperty.call(pSpread, '__proto__') ||"
+        "      pSpread.__proto__ !== pVal) return -13;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, copy_src, "f1_copy.js") == 1);
+    test_wave_f1_spread_shape_clone_hit();
+
+    /* F1.5: RegExp.prototype.test zero-alloc & trailing required-byte prefilter edge cases. */
+    const char *re_src =
+        "(function() {"
+        "  const honoRe = /(?:^|&)[^=&]*[%+]/;"
+        "  if (honoRe.test('region=eu-west&sort=desc&currency=EUR&limit=8')) return -1;"
+        "  if (!honoRe.test('region=eu-west&foo%20=bar')) return -2;"
+        "  if (!honoRe.test('a+b=1')) return -3;"
+        "  if (!honoRe.test('%20=1')) return -4;"
+        "  if (honoRe.test('a=b%20c')) return -5;"
+        "  /* Global & sticky lastIndex tracking. */"
+        "  const gRe = /ab/g;"
+        "  if (!gRe.test('xxabxxab') || gRe.lastIndex !== 4) return -6;"
+        "  if (!gRe.test('xxabxxab') || gRe.lastIndex !== 8) return -7;"
+        "  if (gRe.test('xxabxxab') || gRe.lastIndex !== 0) return -8;"
+        "  const yRe = /ab/y;"
+        "  yRe.lastIndex = 2;"
+        "  if (!yRe.test('xxab') || yRe.lastIndex !== 4) return -9;"
+        "  if (yRe.test('xxab') || yRe.lastIndex !== 0) return -10;"
+        "  /* Custom exec override MUST still be called. */"
+        "  const custom = /abc/;"
+        "  let execCalls = 0;"
+        "  custom.exec = function() { execCalls++; return ['ok']; };"
+        "  if (!custom.test('zzz') || execCalls !== 1) return -11;"
+        "  /* Observable lastIndex valueOf MUST still run on non-global regex. */"
+        "  const obs = /abc/;"
+        "  let liReads = 0;"
+        "  obs.lastIndex = { valueOf() { liReads++; return 0; } };"
+        "  if (!obs.test('abc') || liReads !== 1) return -12;"
+        "  /* Alternation, lookbehind, lookahead, case-insensitive, and Unicode folding soundness. */"
+        "  if (!/(?:a|b)/.test('a') || !/(?:a|b)/.test('b') || /(?:a|b)/.test('c')) return -13;"
+        "  if (!/(?<=a)b/.test('ab') || /(?<=a)b/.test('cb')) return -14;"
+        "  if (!/a(?=b)/.test('ab') || /a(?=b)/.test('ac')) return -15;"
+        "  if (!/foo[a]/i.test('FOOA') || /foo[a]/i.test('FOOB')) return -16;"
+        "  if (!/k/iu.test('\\u212A')) return -17;"
+        "  /* P1-02a: ToString(S) MUST run before checking R.exec (installing custom exec). */"
+        "  const reCoerce1 = /abc/;"
+        "  if (!reCoerce1.test('abc')) return -18;"
+        "  let c1ExecCalls = 0, c1ToStrCalls = 0;"
+        "  const c1Res = reCoerce1.test({"
+        "    toString() {"
+        "      c1ToStrCalls++;"
+        "      reCoerce1.exec = function() { c1ExecCalls++; return ['hit']; };"
+        "      return 'nomatch';"
+        "    }"
+        "  });"
+        "  if (c1Res !== true || c1ExecCalls !== 1 || c1ToStrCalls !== 1) return -19;"
+        "  /* P1-02b: ToString(S) installing exec getter MUST observe coerce -> get order. */"
+        "  const reCoerce2 = /abc/;"
+        "  if (!reCoerce2.test('abc')) return -20;"
+        "  const c2Order = [];"
+        "  const c2Res = reCoerce2.test({"
+        "    toString() {"
+        "      c2Order.push('coerce');"
+        "      Object.defineProperty(reCoerce2, 'exec', {"
+        "        get() { c2Order.push('get'); return function() { return null; }; }"
+        "      });"
+        "      return 'abc';"
+        "    }"
+        "  });"
+        "  if (c2Res !== false || c2Order.join(',') !== 'coerce,get') return -21;"
+        "  /* F1.5: Anchored regexes (32 B & 4096 B) preserve exact results without full scan. */"
+        "  const anc = /^GET[+%]/;"
+        "  const longMiss = 'x' + 'a'.repeat(4095);"
+        "  if (anc.test('x' + 'a'.repeat(31)) || anc.test(longMiss)) return -22;"
+        "  if (!anc.test('GET%20') || !anc.test('GET+1')) return -23;"
+        "  if (anc.test('x' + 'a'.repeat(4094) + '%')) return -24;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, re_src, "f1_regexp.js") == 1);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_wave_f2_literals_and_string_keys(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    QJSTurboOptions rt_opts;
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.property_ic_warmup = 0;
+    assert(JS_SetRuntimeTurboOptions(rt, &rt_opts) == 0);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F2.1 + F2.2: Expression-valued multi-field object literals (8+ & 12+ fields),
+     * ternaries, short-circuit logic, nested literals, duplicate keys, getters,
+     * computed __proto__, ES2022 class public fields, and exotic/non-extensible receivers. */
+    const char *f2_lit_src =
+        "(function() {"
+        "  'use strict';"
+        "  function makeOrder(tenant, region, currency, tier, rank) {"
+        "    const base = 100 + rank * 7;"
+        "    return {"
+        "      id: `${tenant}-${rank}`,"
+        "      sku: `SKU-${1000 + rank}`,"
+        "      tenant,"
+        "      region,"
+        "      amount: base,"
+        "      currency,"
+        "      status: rank % 3 === 0 ? 'paid' : 'pending',"
+        "      tags: [region, tier, rank % 2 === 0 ? 'priority' : 'standard'],"
+        "    };"
+        "  }"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const o = makeOrder('acme', 'eu-west', 'EUR', 'pro', i);"
+        "    if (o.id !== 'acme-' + i || o.sku !== 'SKU-' + (1000 + i) ||"
+        "        o.tenant !== 'acme' || o.region !== 'eu-west' || o.amount !== 100 + i * 7 ||"
+        "        o.currency !== 'EUR' || o.status !== (i % 3 === 0 ? 'paid' : 'pending') ||"
+        "        o.tags.length !== 3 || o.tags[2] !== (i % 2 === 0 ? 'priority' : 'standard'))"
+        "      return -1;"
+        "    if (Object.keys(o).join(',') !== 'id,sku,tenant,region,amount,currency,status,tags')"
+        "      return -2;"
+        "  }"
+        "  /* 12-field literal (exceeds 8-slot inline cap, exercises 16-slot reserve & IC). */"
+        "  function makeWide(x) {"
+        "    return { f0: x || 1, f1: x + 1, f2: x + 2, f3: x + 3, f4: x + 4, f5: x + 5,"
+        "             f6: x + 6, f7: x + 7, f8: { a: x, b: x * 2 }, f9: x + 9, f10: x + 10,"
+        "             f11: x ?? 0 };"
+        "  }"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const w = makeWide(i);"
+        "    if (w.f0 !== (i || 1) || w.f8.b !== i * 2 || w.f11 !== i) return -3;"
+        "  }"
+        "  /* Duplicate keys, getter overwritten by data field, numeric keys, __proto__. */"
+        "  for (let i = 0; i < 32; i++) {"
+        "    const dup = { a: 1, b: 2, a: i + 10 };"
+        "    if (dup.a !== i + 10 || dup.b !== 2) return -4;"
+        "    const ov = { get k() { return -1; }, k: i + 5 };"
+        "    if (ov.k !== i + 5 || Object.getOwnPropertyDescriptor(ov, 'k').get !== undefined)"
+        "      return -5;"
+        "    const num = { b: 'b', 2: 'two', 0: 'zero', a: 'a' };"
+        "    if (Object.keys(num).join(',') !== '0,2,b,a') return -6;"
+        "    const p = { inherited: 77 };"
+        "    const ownP = { ['__proto__']: p, a: 1 };"
+        "    if (Object.getPrototypeOf(ownP) !== Object.prototype ||"
+        "        !Object.prototype.hasOwnProperty.call(ownP, '__proto__') ||"
+        "        ownP.__proto__ !== p) return -7;"
+        "    const realP = { __proto__: p, a: 1, b: 2, c: 3, d: 4 };"
+        "    if (Object.getPrototypeOf(realP) !== p || realP.inherited !== 77 || realP.d !== 4)"
+        "      return -8;"
+        "  }"
+        "  /* ES2022 class public fields (like Hono Context / H3Event) + exotic/sealed edge cases. */"
+        "  class ReqCtx {"
+        "    f1 = 1; f2 = 2; f3 = 3; f4 = 4; f5 = 5; f6 = 6;"
+        "    getSum = () => this.f1 + this.f6;"
+        "    constructor(v) { this.f1 = v; }"
+        "  }"
+        "  for (let i = 0; i < 40; i++) {"
+        "    const c = new ReqCtx(i);"
+        "    if (c.getSum() !== i + 6 || c.f4 !== 4) return -9;"
+        "  }"
+        "  class SealBase { constructor(seal) { if (seal) Object.preventExtensions(this); } }"
+        "  class SealChild extends SealBase { x = 1; }"
+        "  for (let i = 0; i < 32; i++) {"
+        "    const ok = new SealChild(false);"
+        "    if (ok.x !== 1) return -10;"
+        "  }"
+        "  let sealThrew = false;"
+        "  try { new SealChild(true); } catch (e) { sealThrew = (e instanceof TypeError); }"
+        "  if (!sealThrew) return -11;"
+        "  let proxyDefines = 0;"
+        "  class ProxyBase {"
+        "    constructor(wrap) {"
+        "      if (wrap) return new Proxy({}, {"
+        "        defineProperty(t, k, d) { proxyDefines++; return Reflect.defineProperty(t, k, d); }"
+        "      });"
+        "    }"
+        "  }"
+        "  class ProxyChild extends ProxyBase { p1 = 10; p2 = 20; }"
+        "  for (let i = 0; i < 32; i++) new ProxyChild(false);"
+        "  const pc = new ProxyChild(true);"
+        "  if (proxyDefines !== 2 || pc.p1 !== 10 || pc.p2 !== 20) return -12;"
+        "  /* Prototype setter MUST NOT intercept OP_define_field on object literals. */"
+        "  let protoSetCalls = 0;"
+        "  Object.defineProperty(Object.prototype, '__f2LitSetter', {"
+        "    configurable: true, set(v) { protoSetCalls += v; }"
+        "  });"
+        "  try {"
+        "    for (let i = 0; i < 32; i++) {"
+        "      const lit = { a: 1, __f2LitSetter: 42, b: 2 };"
+        "      if (lit.__f2LitSetter !== 42 || protoSetCalls !== 0) return -13;"
+        "    }"
+        "  } finally {"
+        "    delete Object.prototype.__f2LitSetter;"
+        "  }"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f2_lit_src, "f2_literals.js") == 1);
+
+    /* Hold the same function handles across JS_PurgePropertyIC to verify OP_define_field IC
+     * installation, teardown to zero, and clean re-installation without re-evaluating source. */
+    JS_PurgePropertyIC(rt);
+    JSValue fn_lit_ic = eval_val(
+        ctx, "(function(x) { return { a: x, b: x + 1, c: x + 2, d: x + 3 }; })", "f2_lit_ic.js");
+    JSValue fn_spread_ic =
+        eval_val(ctx, "(function(x, s) { return { ...s, a: x, b: x + 1, c: x + 2, d: x + 3 }; })",
+                 "f2_spread_ic.js");
+    JSValue empty_src = eval_val(ctx, "({})", "f2_empty_src.js");
+    assert(!JS_IsException(fn_lit_ic) && !JS_IsException(fn_spread_ic) &&
+           !JS_IsException(empty_src));
+    for (int phase = 0; phase < 2; phase++) {
+        for (int i = 0; i < 40; i++) {
+            JSValue x = JS_NewInt32(ctx, i);
+            JSValue r1 = JS_Call(ctx, fn_lit_ic, JS_UNDEFINED, 1, &x);
+            assert(!JS_IsException(r1));
+            JSValue d1 = JS_GetPropertyStr(ctx, r1, "d");
+            int32_t v1 = 0;
+            assert(JS_ToInt32(ctx, &v1, d1) == 0 && v1 == i + 3);
+            JS_FreeValue(ctx, d1);
+            JS_FreeValue(ctx, r1);
+
+            JSValue sargs[2] = {x, empty_src};
+            JSValue r2 = JS_Call(ctx, fn_spread_ic, JS_UNDEFINED, 2, sargs);
+            assert(!JS_IsException(r2));
+            JSValue d2 = JS_GetPropertyStr(ctx, r2, "d");
+            int32_t v2 = 0;
+            assert(JS_ToInt32(ctx, &v2, d2) == 0 && v2 == i + 3);
+            JS_FreeValue(ctx, d2);
+            JS_FreeValue(ctx, r2);
+        }
+        const char *bjit_env = getenv("QJS_BASELINE_JIT");
+        const char *bthr_env = getenv("QJS_BASELINE_JIT_THRESHOLD");
+        int win_tjit_t1 =
+            (bjit_env && bjit_env[0] == '1' && bthr_env && strcmp(bthr_env, "1") == 0);
+        if (phase == 0) {
+            QJSTurboInfo ic_before = {0}, ic_purged = {0};
+            assert(QJS_GetTurboInfo(rt, &ic_before) == 0);
+            if (ic_before.property_ic_compiled && ic_before.property_ic_enabled &&
+                (ic_before.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
+                 (ic_before.backend == QJS_TURBO_BACKEND_WIN_X86_64 && !win_tjit_t1))) {
+                assert(ic_before.property_ic_slab_count >= 2);
+                assert(ic_before.property_ic_bytes > 0);
+            }
+            size_t freed = JS_PurgePropertyIC(rt);
+            assert(QJS_GetTurboInfo(rt, &ic_purged) == 0);
+            assert(ic_purged.property_ic_slab_count == 0);
+            assert(ic_purged.property_ic_bytes == 0);
+            if (ic_before.property_ic_slab_count > 0)
+                assert(freed > 0);
+        } else {
+            QJSTurboInfo ic_after = {0};
+            assert(QJS_GetTurboInfo(rt, &ic_after) == 0);
+            if (ic_after.property_ic_compiled && ic_after.property_ic_enabled &&
+                (ic_after.backend == QJS_TURBO_BACKEND_C_FALLBACK ||
+                 (ic_after.backend == QJS_TURBO_BACKEND_WIN_X86_64 && !win_tjit_t1))) {
+                assert(ic_after.property_ic_slab_count >= 2);
+                assert(ic_after.property_ic_bytes > 0);
+            }
+        }
+    }
+    JS_FreeValue(ctx, empty_src);
+    JS_FreeValue(ctx, fn_spread_ic);
+    JS_FreeValue(ctx, fn_lit_ic);
+
+    /* F2.3: Dynamic string-key add & overwrite on Object.create(null) and ordinary objects. */
+    const char *f2_strkey_src =
+        "(function() {"
+        "  'use strict';"
+        "  function parseQ(qs) {"
+        "    const out = Object.create(null);"
+        "    let i = 0;"
+        "    while (i < qs.length) {"
+        "      let amp = qs.indexOf('&', i);"
+        "      if (amp === -1) amp = qs.length;"
+        "      const eq = qs.indexOf('=', i);"
+        "      if (eq !== -1 && eq < amp) {"
+        "        const k = qs.slice(i, eq);"
+        "        const v = qs.slice(eq + 1, amp);"
+        "        out[k] = v;"
+        "      }"
+        "      i = amp + 1;"
+        "    }"
+        "    return out;"
+        "  }"
+        "  const qs = 'region=eu-west&sort=desc&currency=EUR&limit=8';"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const q = parseQ(qs);"
+        "    if (q.region !== 'eu-west' || q.sort !== 'desc' ||"
+        "        q.currency !== 'EUR' || q.limit !== '8') return -1;"
+        "    /* Dynamic overwrite & readback on newly added keys. */"
+        "    const k = 're' + 'gion';"
+        "    q[k] = 'us-east';"
+        "    if (q[k] !== 'us-east') return -2;"
+        "  }"
+        "  /* Non-extensible null-proto object MUST throw TypeError in strict mode. */"
+        "  const frozenNull = Object.preventExtensions(Object.create(null));"
+        "  let fThrew = false;"
+        "  try { frozenNull['re' + 'gion'] = 'x'; } catch (e) { fThrew = (e instanceof TypeError); }"
+        "  if (!fThrew || 'region' in frozenNull) return -3;"
+        "  /* 1-hop & 2-hop prototype setters MUST still intercept dynamic string-key add. */"
+        "  let p1Val = 0, p2Val = 0;"
+        "  const proto1 = { set dynA(v) { p1Val = v; } };"
+        "  const child1 = Object.create(proto1);"
+        "  child1['dyn' + 'A'] = 11;"
+        "  if (p1Val !== 11 || Object.prototype.hasOwnProperty.call(child1, 'dynA')) return -4;"
+        "  const proto2 = Object.create({ set dynB(v) { p2Val = v; } });"
+        "  const child2 = Object.create(proto2);"
+        "  child2['dyn' + 'B'] = 22;"
+        "  if (p2Val !== 22 || Object.prototype.hasOwnProperty.call(child2, 'dynB')) return -5;"
+        "  /* Dynamic '__proto__' key: invokes setter on {}, defines own data on null-proto. */"
+        "  const pp = { tag: 9 };"
+        "  const ordObj = {};"
+        "  ordObj['__pro' + 'to__'] = pp;"
+        "  if (Object.getPrototypeOf(ordObj) !== pp ||"
+        "      Object.prototype.hasOwnProperty.call(ordObj, '__proto__')) return -6;"
+        "  const nullObj = Object.create(null);"
+        "  nullObj['__pro' + 'to__'] = pp;"
+        "  if (Object.getPrototypeOf(nullObj) !== null || nullObj['__proto__'] !== pp) return -7;"
+        "  /* Numeric string keys & wide Unicode keys remain spec-exact. */"
+        "  const arr = [];"
+        "  arr['' + 2] = 99;"
+        "  if (arr.length !== 3 || arr[2] !== 99) return -8;"
+        "  const uObj = Object.create(null);"
+        "  const uk = '\\u03B1' + '\\u03B2';"
+        "  uObj[uk] = 7;"
+        "  if (uObj[uk] !== 7) return -9;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f2_strkey_src, "f2_strkey.js") == 1);
+
+    /* OOM during dynamic string-key add inside js_try_set_property_string:
+     * hold a live atom anchor before setting the memory limit and pass a runtime non-interned
+     * string with identical content so js_find_existing_string_atom hits and add_property OOMs. */
+    JSValue fn_add_oom = eval_val(ctx, "(function(o, k, v) { o[k] = v; })", "f2_strkey_oom_fn.js");
+    JSValue fn_key_cnt =
+        eval_val(ctx, "(function(o) { return Object.keys(o).length; })", "f2_strkey_cnt_fn.js");
+    JSValue atom_anchor = eval_val(ctx, "({ oom_dyn_add_key: 1 })", "f2_atom_anchor.js");
+    JSValue oom_target = eval_val(ctx, "Object.create(null)", "f2_strkey_oom_obj.js");
+    JSValue oom_key =
+        eval_val(ctx, "((a, b) => a + b)('oom_dyn_', 'add_key')", "f2_strkey_oom_key.js");
+    JSValue oom_val = eval_val(ctx, "({ payload: 123 })", "f2_strkey_oom_val.js");
+    JSValue warm_target = eval_val(ctx, "Object.create(null)", "f2_strkey_warm_obj.js");
+    JSValue warm_key = eval_val(ctx, "((a, b) => a + b)('warm_', 'key')", "f2_strkey_warm_key.js");
+    assert(!JS_IsException(fn_add_oom) && !JS_IsException(fn_key_cnt) &&
+           !JS_IsException(atom_anchor) && !JS_IsException(oom_target) &&
+           !JS_IsException(oom_key) && !JS_IsException(oom_val) && !JS_IsException(warm_target) &&
+           !JS_IsException(warm_key));
+    /* Pre-warm fn_add_oom so no lazy IC/frame allocation fires before add_property. */
+    JSValue warm_args[3] = {warm_target, warm_key, oom_val};
+    JSValue warm_r = JS_Call(ctx, fn_add_oom, JS_UNDEFINED, 3, warm_args);
+    assert(!JS_IsException(warm_r));
+    JS_FreeValue(ctx, warm_r);
+    JS_FreeValue(ctx, warm_key);
+    JS_FreeValue(ctx, warm_target);
+    /* Keep empty null-proto shape refcount >= 2 so add_property must allocate a new shape. */
+    JSValue null_anchor = eval_val(ctx, "Object.create(null)", "f2_null_anchor.js");
+    assert(!JS_IsException(null_anchor));
+    /* Enter capped mode before measuring. The first limit drains idle pools,
+     * which would otherwise give add_property unexpected allocation headroom. */
+    JS_SetMemoryLimit(rt, SIZE_MAX);
+    JSMemoryUsage cur;
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    JSValue oom_args[3] = {oom_target, oom_key, oom_val};
+    JSValue oom_r = JS_Call(ctx, fn_add_oom, JS_UNDEFINED, 3, oom_args);
+    assert(JS_IsException(oom_r));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* Target must remain unmodified with zero own keys after failed add_property. */
+    JSValue cnt_before = JS_Call(ctx, fn_key_cnt, JS_UNDEFINED, 1, &oom_target);
+    int32_t n_before = -1;
+    assert(!JS_IsException(cnt_before) && JS_ToInt32(ctx, &n_before, cnt_before) == 0 &&
+           n_before == 0);
+    JS_FreeValue(ctx, cnt_before);
+    /* After lifting the limit, retrying the exact same call must succeed. */
+    JSValue retry_r = JS_Call(ctx, fn_add_oom, JS_UNDEFINED, 3, oom_args);
+    assert(!JS_IsException(retry_r));
+    JS_FreeValue(ctx, retry_r);
+    JSValue cnt_after = JS_Call(ctx, fn_key_cnt, JS_UNDEFINED, 1, &oom_target);
+    int32_t n_after = -1;
+    assert(!JS_IsException(cnt_after) && JS_ToInt32(ctx, &n_after, cnt_after) == 0 && n_after == 1);
+    JS_FreeValue(ctx, cnt_after);
+    JSValue check_val = JS_GetPropertyStr(ctx, oom_target, "oom_dyn_add_key");
+    assert(!JS_IsException(check_val) && JS_IsStrictEqual(ctx, check_val, oom_val) == 1);
+    JS_FreeValue(ctx, check_val);
+    JS_FreeValue(ctx, null_anchor);
+    JS_FreeValue(ctx, oom_val);
+    JS_FreeValue(ctx, oom_key);
+    JS_FreeValue(ctx, oom_target);
+    JS_FreeValue(ctx, atom_anchor);
+    JS_FreeValue(ctx, fn_key_cnt);
+    JS_FreeValue(ctx, fn_add_oom);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static JSValue f3_pass_obj_ctor(JSContext *ctx, JSValueConst new_target, int argc,
+                                JSValueConst *argv)
+{
+    (void)new_target;
+    return argc > 0 ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
+}
+
+static JSClassID f3_priv_oom_class_id;
+static int f3_priv_oom_finalized;
+static JSValue f3_priv_oom_holder;
+
+static void f3_priv_oom_finalizer(JSRuntime *rt, JSValue val)
+{
+    (void)rt;
+    (void)val;
+    f3_priv_oom_finalized++;
+}
+
+static JSValue f3_get_oom_val(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_DupValue(ctx, f3_priv_oom_holder);
+}
+
+static void test_wave_f3_private_getters_proxy_bound(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    QJSTurboOptions rt_opts;
+    QJS_TurboOptionsInit(&rt_opts);
+    rt_opts.property_ic_warmup = 0;
+    assert(JS_SetRuntimeTurboOptions(rt, &rt_opts) == 0);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F3.1 + F3.2: ES2022 #private fields (12 fields crossing inline->heap growth, duplicate/
+     * non-extensible/Proxy stamping, distinct class symbols) and frame-free #private / Symbol
+     * lazy & guarded getters (Hono Context.req/res/executionCtx + H3 H3Event.res patterns). */
+    const char *f3_priv_src =
+        "(function() {"
+        "  'use strict';"
+        "  let reqInits = 0, resInits = 0, h3Inits = 0;"
+        "  const kEventRes = Symbol('h3.res');"
+        "  class FakeCtx {"
+        "    #f1; #f2; #f3; #f4; #f5; #f6; #f7; #f8; #f9; #req; #res; #exec;"
+        "    constructor(id, exec) {"
+        "      this.#f1 = id; this.#f2 = id + 1; this.#f3 = id + 2; this.#f4 = id + 3;"
+        "      this.#f5 = id + 4; this.#f6 = id + 5; this.#f7 = id + 6; this.#f8 = id + 7;"
+        "      this.#f9 = id + 8; this.#req = undefined; this.#res = undefined; this.#exec = exec;"
+        "    }"
+        "    get raw() { return this.#f1; }"
+        "    setRaw(v) { this.#f1 = v; }"
+        "    sumAll() {"
+        "      return this.#f1 + this.#f2 + this.#f3 + this.#f4 + this.#f5 +"
+        "             this.#f6 + this.#f7 + this.#f8 + this.#f9;"
+        "    }"
+        "    get req() { this.#req ?\?= { id: this.#f1, n: ++reqInits }; return this.#req; }"
+        "    setReqRaw(v) { this.#req = v; }"
+        "    get res() { return this.#res ||= { id: this.#f2, n: ++resInits }; }"
+        "    setResRaw(v) { this.#res = v; }"
+        "    get executionCtx() { if (this.#exec) return this.#exec; throw new Error('no exec'); }"
+        "    get h3res() { return this[kEventRes] ||= { id: this.#f3, n: ++h3Inits }; }"
+        "  }"
+        "  function readGetters(c) { return [c.raw, c.req, c.res, c.executionCtx, c.h3res]; }"
+        "  const execObj = { waitUntil: 1 };"
+        "  for (let i = 0; i < 48; i++) {"
+        "    const c = new FakeCtx(i, execObj);"
+        "    if (c.sumAll() !== 9 * i + 36) return -1;"
+        "    const r0 = readGetters(c);"
+        "    const r1 = readGetters(c);"
+        "    if (r0[0] !== i || r1[0] !== i) return -2;"
+        "    if (r0[1] !== r1[1] || r0[1].id !== i) return -3;"
+        "    if (r0[2] !== r1[2] || r0[2].id !== i + 1) return -4;"
+        "    if (r0[3] !== execObj || r1[3] !== execObj) return -5;"
+        "    if (r0[4] !== r1[4] || r0[4].id !== i + 2) return -6;"
+        "    c.setRaw(i + 100);"
+        "    if (c.raw !== i + 100) return -7;"
+        "  }"
+        "  if (reqInits !== 48 || resInits !== 48 || h3Inits !== 48) return -8;"
+        "  /* Non-nullish falsy values (0, '', false) MUST NOT re-trigger nullish assign, but MUST re-trigger ||=. */"
+        "  const cEdge = new FakeCtx(7, null);"
+        "  cEdge.setReqRaw(0); if (cEdge.req !== 0 || reqInits !== 48) return -9;"
+        "  cEdge.setReqRaw(''); if (cEdge.req !== '' || reqInits !== 48) return -10;"
+        "  cEdge.setReqRaw(false); if (cEdge.req !== false || reqInits !== 48) return -11;"
+        "  cEdge.setReqRaw(null); const reReq = cEdge.req;"
+        "  if (!reReq || reqInits !== 49) return -12;"
+        "  cEdge.setResRaw(0); const reRes = cEdge.res;"
+        "  if (!reRes || resInits !== 49) return -13;"
+        "  /* Guarded getter MUST throw when private field is falsy. */"
+        "  let execThrew = false;"
+        "  try { void cEdge.executionCtx; } catch (e) { execThrew = (e.message === 'no exec'); }"
+        "  if (!execThrew) return -14;"
+        "  /* Foreign receiver without private brand MUST throw TypeError on all private getters. */"
+        "  for (const prop of ['raw', 'req', 'res', 'executionCtx']) {"
+        "    let threw = false;"
+        "    try { Reflect.get(FakeCtx.prototype, prop, {}); } catch (e) { threw = (e instanceof TypeError); }"
+        "    if (!threw) return -15;"
+        "  }"
+        "  /* Own accessor for kEventRes or exotic Proxy receiver MUST NOT be bypassed by Symbol getter. */"
+        "  const cAcc = new FakeCtx(1, execObj);"
+        "  let ownSymGets = 0;"
+        "  const customH3 = { custom: true };"
+        "  Object.defineProperty(cAcc, kEventRes, { configurable: true, get() { ownSymGets++; return customH3; } });"
+        "  if (cAcc.h3res !== customH3 || ownSymGets !== 1) return -16;"
+        "  let proxySymGets = 0;"
+        "  const pEv = new Proxy(new FakeCtx(2, execObj), {"
+        "    get(t, k, r) { if (k === kEventRes) { proxySymGets++; return customH3; } return Reflect.get(t, k, r); }"
+        "  });"
+        "  if (pEv.h3res !== customH3 || proxySymGets !== 1) return -17;"
+        "  /* Duplicate private field, non-extensible receiver, Proxy stamping, distinct class symbols. */"
+        "  class PassBase { constructor(o) { if (o !== undefined) return o; } }"
+        "  class PrivSub extends PassBase { #x = 42; getX() { return this.#x; } setX(v) { this.#x = v; } }"
+        "  const ps = new PrivSub();"
+        "  let dupThrew = false;"
+        "  try { new PrivSub(ps); } catch (e) { dupThrew = (e instanceof TypeError); }"
+        "  if (!dupThrew) return -18;"
+        "  let nonExtThrew = false;"
+        "  try { new PrivSub(Object.preventExtensions({})); } catch (e) { nonExtThrew = (e instanceof TypeError); }"
+        "  if (!nonExtThrew) return -19;"
+        "  const stampedProxy = new PrivSub(new Proxy({}, {}));"
+        "  if (PrivSub.prototype.getX.call(stampedProxy) !== 42) return -20;"
+        "  PrivSub.prototype.setX.call(stampedProxy, 99);"
+        "  if (PrivSub.prototype.getX.call(stampedProxy) !== 99) return -21;"
+        "  const mkClass = () => class { #k; constructor(v) { this.#k = v; } get k() { return this.#k; } };"
+        "  const C1 = mkClass(), C2 = mkClass();"
+        "  const i1 = new C1(11), i2 = new C2(22);"
+        "  if (i1.k !== 11 || i2.k !== 22) return -22;"
+        "  let crossThrew = false;"
+        "  try { Reflect.get(C1.prototype, 'k', i2); } catch (e) { crossThrew = (e instanceof TypeError); }"
+        "  if (!crossThrew) return -23;"
+        "  /* Replacing prototype direct-private getter MUST invalidate JS_IC_GETTER_FIELD. */"
+        "  function readK(o) { return o.k; }"
+        "  for (let i = 0; i < 32; i++) if (readK(i1) !== 11) return -24;"
+        "  Object.defineProperty(C1.prototype, 'k', { configurable: true, get() { return 777; } });"
+        "  if (readK(i1) !== 777) return -25;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f3_priv_src, "f3_priv_getters.js") == 1);
+
+    /* F3.3: Proxy get/set invariant fast-skip, plain/accessor/inherited handler traps,
+     * and zero-bound-arg Function.prototype.bind direct dispatch. */
+    const char *f3_proxy_bound_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* Hot configurable & absent target properties on Proxy (itty-router pattern). */"
+        "  const target = { a: 1, b: 2 };"
+        "  const p = new Proxy(target, {"
+        "    get(t, k, r) { return k in t ? t[k] * 10 : 'dyn:' + String(k); },"
+        "    set(t, k, v) { t[k] = v; return true; }"
+        "  });"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (p.a !== 10 || p.b !== 20 || p.missing !== 'dyn:missing') return -1;"
+        "    p.c = i;"
+        "    if (target.c !== i) return -2;"
+        "  }"
+        "  /* Non-configurable non-writable data invariant MUST throw on mismatch. */"
+        "  Object.defineProperty(target, 'locked', { value: 5, writable: false, configurable: false });"
+        "  let invGetThrew = false;"
+        "  try { void p.locked; } catch (e) { invGetThrew = (e instanceof TypeError); }"
+        "  if (!invGetThrew) return -3;"
+        "  const pMatch = new Proxy(target, { get(t, k) { return t[k]; }, set() { return true; } });"
+        "  if (pMatch.locked !== 5) return -4;"
+        "  let invSetThrew = false;"
+        "  try { pMatch.locked = 6; } catch (e) { invSetThrew = (e instanceof TypeError); }"
+        "  if (!invSetThrew) return -5;"
+        "  /* Non-configurable accessor with undefined getter/setter MUST enforce invariants. */"
+        "  Object.defineProperty(target, 'writeOnly', { set() {}, configurable: false });"
+        "  const pAcc = new Proxy(target, { get() { return 1; }, set() { return true; } });"
+        "  let invAccGetThrew = false;"
+        "  try { void pAcc.writeOnly; } catch (e) { invAccGetThrew = (e instanceof TypeError); }"
+        "  if (!invAccGetThrew) return -6;"
+        "  Object.defineProperty(target, 'readOnly', { get() { return 3; }, configurable: false });"
+        "  let invAccSetThrew = false;"
+        "  try { pAcc.readOnly = 9; } catch (e) { invAccSetThrew = (e instanceof TypeError); }"
+        "  if (!invAccSetThrew) return -7;"
+        "  /* Handler with accessor trap & inherited trap MUST still be observed. */"
+        "  let hTrapGets = 0;"
+        "  const pGetterH = new Proxy({ x: 3 }, {"
+        "    get get() { hTrapGets++; return (t, k) => t[k] + 1; }"
+        "  });"
+        "  if (pGetterH.x !== 4 || hTrapGets !== 1) return -8;"
+        "  const protoH = { get(t, k) { return t[k] + 2; } };"
+        "  const pInhH = new Proxy({ x: 3 }, Object.create(protoH));"
+        "  if (pInhH.x !== 5) return -9;"
+        "  /* Nested Proxy target (exotic target) MUST run inner getOwnPropertyDescriptor trap. */"
+        "  let innerGopd = 0;"
+        "  const innerP = new Proxy({ z: 1 }, {"
+        "    getOwnPropertyDescriptor(t, k) { innerGopd++; return Reflect.getOwnPropertyDescriptor(t, k); }"
+        "  });"
+        "  const outerP = new Proxy(innerP, { get() { return 99; } });"
+        "  if (outerP.z !== 99 || innerGopd !== 1) return -10;"
+        "  /* Revoked Proxy MUST throw TypeError. */"
+        "  const rev = Proxy.revocable({ a: 1 }, { get(t, k) { return t[k]; } });"
+        "  rev.revoke();"
+        "  let revThrew = false;"
+        "  try { void rev.proxy.a; } catch (e) { revThrew = (e instanceof TypeError); }"
+        "  if (!revThrew) return -11;"
+        "  /* Zero-bound-arg Function.prototype.bind direct dispatch + construct + new.target. */"
+        "  const host = { base: 100 };"
+        "  function add(a, b, c) { return this.base + a + (b || 0) + (c || 0); }"
+        "  const b0 = add.bind(host);"
+        "  const b2 = add.bind(host, 10, 20);"
+        "  const bChain = b0.bind({ base: 999 });"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (b0(i, 1, 2) !== 103 + i) return -12;"
+        "    if (b2(i) !== 130 + i) return -13;"
+        "    if (bChain(i) !== 100 + i) return -14;"
+        "  }"
+        "  class Box { constructor(x, y) { this.x = x; this.y = y; this.nt = new.target; } }"
+        "  class SubBox extends Box {}"
+        "  const BoundBox = Box.bind(null);"
+        "  const bx1 = new BoundBox(3, 4);"
+        "  if (bx1.x !== 3 || bx1.y !== 4 || bx1.nt !== Box) return -15;"
+        "  const bx2 = Reflect.construct(BoundBox, [5, 6], SubBox);"
+        "  if (bx2.x !== 5 || bx2.y !== 6 || bx2.nt !== SubBox) return -16;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f3_proxy_bound_src, "f3_proxy_bound.js") == 1);
+
+    /* P1-01: IsHTMLDDA host objects have Boolean(obj) === false; ||=/if-guard getters MUST
+     * run their fallback/RHS initializer while ??= MUST preserve the IsHTMLDDA object. */
+    JSValue dda_obj = JS_NewObject(ctx);
+    assert(!JS_IsException(dda_obj));
+    JS_SetIsHTMLDDA(ctx, dda_obj);
+    JSValue fn_dda = eval_val(
+        ctx,
+        "(function(dda) {"
+        "  'use strict';"
+        "  if (Boolean(dda) !== false) return -1;"
+        "  let reqInits = 0, resInits = 0, symInits = 0;"
+        "  const kSym = Symbol('dda.res');"
+        "  class DdaCtx {"
+        "    #req; #res; #exec;"
+        "    constructor(v) { this.#req = v; this.#res = v; this.#exec = v; this[kSym] = v; }"
+        "    get req() { this.#req ?\?= { tag: 'req', n: ++reqInits }; return this.#req; }"
+        "    get res() { return this.#res ||= { tag: 'res', n: ++resInits }; }"
+        "    get exec() { if (this.#exec) return this.#exec; throw new Error('no exec'); }"
+        "    get symRes() { return this[kSym] ||= { tag: 'sym', n: ++symInits }; }"
+        "  }"
+        "  const warm = new DdaCtx({ truthy: true });"
+        "  function readAll(c) { return [c.req, c.res, c.exec, c.symRes]; }"
+        "  for (let i = 0; i < 32; i++) readAll(warm);"
+        "  if (reqInits !== 0 || resInits !== 0 || symInits !== 0) return -2;"
+        "  const c = new DdaCtx(dda);"
+        "  /* nullish assign MUST preserve IsHTMLDDA with 0 RHS side effects. */"
+        "  if (c.req !== dda || reqInits !== 0) return -3;"
+        "  /* ||= on #private MUST run RHS initializer once and replace dda. */"
+        "  const r1 = c.res;"
+        "  if (r1 === dda || !r1 || r1.tag !== 'res' || resInits !== 1) return -4;"
+        "  if (c.res !== r1 || resInits !== 1) return -5;"
+        "  /* Guarded if (this.#exec) MUST treat IsHTMLDDA as falsy and throw. */"
+        "  let execThrew = false;"
+        "  try { void c.exec; } catch (e) { execThrew = (e.message === 'no exec'); }"
+        "  if (!execThrew) return -6;"
+        "  /* ||= on Symbol MUST run RHS initializer once and replace dda. */"
+        "  const s1 = c.symRes;"
+        "  if (s1 === dda || !s1 || s1.tag !== 'sym' || symInits !== 1) return -7;"
+        "  if (c.symRes !== s1 || symInits !== 1) return -8;"
+        "  return 1;"
+        "})",
+        "f3_ishtmldda.js");
+    assert(!JS_IsException(fn_dda));
+    JSValue dda_res = JS_Call(ctx, fn_dda, JS_UNDEFINED, 1, &dda_obj);
+    int32_t dda_code = 0;
+    assert(!JS_IsException(dda_res) && JS_ToInt32(ctx, &dda_code, dda_res) == 0 && dda_code == 1);
+    JS_FreeValue(ctx, dda_res);
+    JS_FreeValue(ctx, fn_dda);
+    JS_FreeValue(ctx, dda_obj);
+
+    /* OOM during JS_DefinePrivateField transition (must fail cleanly and release refcounted val):
+     * C base constructor returns o with zero allocation in super(o), #p = getVal() supplies a
+     * refcounted host object with an observable finalizer directly to OP_define_private_field,
+     * and 2-slot {a:1,b:2} forces qjs_priv_field_define_fast to grow prop storage 2 -> 6 slots. */
+    f3_priv_oom_class_id = 0;
+    f3_priv_oom_finalized = 0;
+    JS_NewClassID(rt, &f3_priv_oom_class_id);
+    JSClassDef oom_cls_def = {"F3PrivOomProbe", f3_priv_oom_finalizer, NULL, NULL, NULL};
+    assert(JS_NewClass(rt, f3_priv_oom_class_id, &oom_cls_def) == 0);
+    JSValue priv_val = JS_NewObjectClass(ctx, f3_priv_oom_class_id);
+    assert(!JS_IsException(priv_val));
+    f3_priv_oom_holder = priv_val;
+    JSValue pass_base =
+        JS_NewCFunction2(ctx, f3_pass_obj_ctor, "PassBase", 1, JS_CFUNC_constructor, 0);
+    assert(JS_SetPropertyStr(ctx, pass_base, "prototype", JS_NewObject(ctx)) >= 0);
+    JSValue get_val_fn = JS_NewCFunction(ctx, f3_get_oom_val, "getVal", 0);
+    JSValue mk_oom = eval_val(ctx,
+                              "(function(Base, getVal) {"
+                              "  class S extends Base {"
+                              "    #p = getVal();"
+                              "    constructor(o) { super(o); }"
+                              "    static read(o) { return o.#p; }"
+                              "  }"
+                              "  return { S, read: (o) => S.read(o) };"
+                              "})",
+                              "f3_priv_oom_fn.js");
+    JSValue mk_args[2] = {pass_base, get_val_fn};
+    JSValue fn_priv_oom = JS_Call(ctx, mk_oom, JS_UNDEFINED, 2, mk_args);
+    JS_FreeValue(ctx, mk_oom);
+    JS_FreeValue(ctx, get_val_fn);
+    JS_FreeValue(ctx, pass_base);
+    JSValue ctor_s = JS_GetPropertyStr(ctx, fn_priv_oom, "S");
+    JSValue fn_read = JS_GetPropertyStr(ctx, fn_priv_oom, "read");
+    JSValue priv_warm_obj = eval_val(ctx, "({ a: 1, b: 2 })", "f3_priv_warm_obj.js");
+    JSValue priv_oom_obj = eval_val(ctx, "({ a: 1, b: 2 })", "f3_priv_oom_obj.js");
+    assert(!JS_IsException(fn_priv_oom) && !JS_IsException(ctor_s) && !JS_IsException(fn_read) &&
+           !JS_IsException(priv_warm_obj) && !JS_IsException(priv_oom_obj));
+    JSValue pwarm_r = JS_CallConstructor(ctx, ctor_s, 1, &priv_warm_obj);
+    assert(!JS_IsException(pwarm_r));
+    JS_FreeValue(ctx, pwarm_r);
+    JSMemoryUsage pcur;
+    JS_ComputeMemoryUsage(rt, &pcur);
+    JS_SetMemoryLimit(rt, (size_t)pcur.malloc_size);
+    JSValue poom_r = JS_CallConstructor(ctx, ctor_s, 1, &priv_oom_obj);
+    assert(JS_IsException(poom_r));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* External ref must remain alive and failed define must NOT have stamped #p. */
+    assert(f3_priv_oom_finalized == 0);
+    JSValue pread_fail = JS_Call(ctx, fn_read, JS_UNDEFINED, 1, &priv_oom_obj);
+    assert(JS_IsException(pread_fail));
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* Retry after lifting memory limit must succeed and expose #p === priv_val. */
+    JSValue pretry_r = JS_CallConstructor(ctx, ctor_s, 1, &priv_oom_obj);
+    assert(!JS_IsException(pretry_r));
+    JS_FreeValue(ctx, pretry_r);
+    JSValue pread_ok = JS_Call(ctx, fn_read, JS_UNDEFINED, 1, &priv_oom_obj);
+    assert(!JS_IsException(pread_ok) && JS_IsStrictEqual(ctx, pread_ok, priv_val) == 1);
+    JS_FreeValue(ctx, pread_ok);
+    JS_FreeValue(ctx, priv_oom_obj);
+    JS_FreeValue(ctx, priv_warm_obj);
+    JS_FreeValue(ctx, fn_read);
+    JS_FreeValue(ctx, ctor_s);
+    JS_FreeValue(ctx, fn_priv_oom);
+    f3_priv_oom_holder = JS_UNDEFINED;
+    JS_FreeValue(ctx, priv_val);
+    JS_RunGC(rt);
+    /* Releasing the final external reference must finalize priv_val exactly once (no leak). */
+    assert(f3_priv_oom_finalized == 1);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+static void test_wave_f4_json_concat_slice(void)
+{
+    JSRuntime *rt = JS_NewRuntime();
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    /* F4.1: JSON.stringify fast path + batch 8-bit quoting + full spec bailouts. */
+    const char *f4_json_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* Complex nested DTO with null-proto, arrays, ints, floats, booleans, null, skips. */"
+        "  const np = Object.create(null); np.k = 'v'; np.u = undefined; np.fn = () => 1;"
+        "  const dto = {"
+        "    id: 'ord-42', n0: 0, nMin: -2147483648, nMax: 2147483647,"
+        "    fNeg0: -0, fNaN: NaN, fInf: Infinity, fNInf: -Infinity, fVal: 1.5,"
+        "    bT: true, bF: false, z: null, undef: undefined, sym: Symbol('s'), fn: () => 2,"
+        "    arr: [1, undefined, Symbol('a'), () => 3, 'ok', -0, NaN, true, false, null],"
+        "    np,"
+        "  };"
+        "  const expectDto = '{\"id\":\"ord-42\",\"n0\":0,\"nMin\":-2147483648,\"nMax\":2147483647,'"
+        "    + '\"fNeg0\":0,\"fNaN\":null,\"fInf\":null,\"fNInf\":null,\"fVal\":1.5,'"
+        "    + '\"bT\":true,\"bF\":false,\"z\":null,'"
+        "    + '\"arr\":[1,null,null,null,\"ok\",0,null,true,false,null],\"np\":{\"k\":\"v\"}}';"
+        "  for (let i = 0; i < 32; i++) {"
+        "    if (JSON.stringify(dto) !== expectDto) return -1;"
+        "  }"
+        "  /* String escapes: empty, quotes, backslashes, controls 0x00..0x1f, Latin-1, UTF-16, lone surrogates. */"
+        "  if (JSON.stringify('') !== '\"\"') return -2;"
+        "  if (JSON.stringify('a\"b\\\\c\\bd\\fe\\nf\\rg\\th') !== '\"a\\\\\"b\\\\\\\\c\\\\bd\\\\fe\\\\nf\\\\rg\\\\th\"') return -3;"
+        "  if (JSON.stringify('\\x00\\x07\\x0b\\x1f\\x7f\\u00e9\\u00ff') !== '\"\\\\u0000\\\\u0007\\\\u000b\\\\u001f\\x7f\\u00e9\\u00ff\"') return -4;"
+        "  if (JSON.stringify('\\u4e2d\\u6587\\u{1F680}') !== '\"\\u4e2d\\u6587\\u{1F680}\"') return -5;"
+        "  if (JSON.stringify('\\uD800a\\uDFFF') !== '\"\\\\ud800a\\\\udfff\"') return -6;"
+        "  /* Pretty-print (space != undefined) exercises JS_ToQuotedString 8-bit fast path. */"
+        "  if (JSON.stringify({ a: 'x\\n\"y' }, null, 2) !== '{\\n  \"a\": \"x\\\\n\\\\\"y\"\\n}') return -7;"
+        "  /* Top-level undefined/symbol/function -> undefined. */"
+        "  if (JSON.stringify(undefined) !== undefined || JSON.stringify(Symbol()) !== undefined ||"
+        "      JSON.stringify(() => 1) !== undefined) return -8;"
+        "  /* Own enumerable & non-enumerable toJSON MUST be called. */"
+        "  const nonEnumTJ = { a: 1 };"
+        "  Object.defineProperty(nonEnumTJ, 'toJSON', { value() { return 'custom'; }, enumerable: false });"
+        "  if (JSON.stringify({ x: nonEnumTJ }) !== '{\"x\":\"custom\"}') return -9;"
+        "  /* Prototype toJSON on Object.prototype, Array.prototype, Function.prototype MUST be called. */"
+        "  Object.prototype.toJSON = function() { return 99; };"
+        "  try { if (JSON.stringify({ a: 1 }) !== '99') return -10; } finally { delete Object.prototype.toJSON; }"
+        "  Array.prototype.toJSON = function() { return 'arr'; };"
+        "  try { if (JSON.stringify([1, 2]) !== '\"arr\"') return -11; } finally { delete Array.prototype.toJSON; }"
+        "  Function.prototype.toJSON = function() { return 'fn'; };"
+        "  try {"
+        "    if (JSON.stringify({ f: () => 1 }) !== '{\"f\":\"fn\"}') return -12;"
+        "    if (JSON.stringify([() => 1]) !== '[\"fn\"]') return -13;"
+        "  } finally { delete Function.prototype.toJSON; }"
+        "  /* Date, boxed primitives, BigInt error, circular ref error, numeric key order, getter, sparse, Proxy. */"
+        "  if (JSON.stringify({ d: new Date(0), n: new Number(7), s: new String('hi'), b: new Boolean(false) }) !=="
+        "      '{\"d\":\"1970-01-01T00:00:00.000Z\",\"n\":7,\"s\":\"hi\",\"b\":false}') return -14;"
+        "  let biThrew = false; try { JSON.stringify({ x: 1n }); } catch (e) { biThrew = (e instanceof TypeError); }"
+        "  if (!biThrew) return -15;"
+        "  const cyc = {}; cyc.self = cyc;"
+        "  let cycThrew = false; try { JSON.stringify(cyc); } catch (e) { cycThrew = (e instanceof TypeError); }"
+        "  if (!cycThrew) return -16;"
+        "  const cycA = []; cycA.push(cycA);"
+        "  let cycAThrew = false; try { JSON.stringify(cycA); } catch (e) { cycAThrew = (e instanceof TypeError); }"
+        "  if (!cycAThrew) return -17;"
+        "  if (JSON.stringify({ b: 1, '2': 2, '0': 0, a: 3 }) !== '{\"0\":0,\"2\":2,\"b\":1,\"a\":3}') return -18;"
+        "  let gCalls = 0;"
+        "  if (JSON.stringify({ get g() { gCalls++; return 8; } }) !== '{\"g\":8}' || gCalls !== 1) return -19;"
+        "  const sparse = [1, , 3];"
+        "  if (JSON.stringify(sparse) !== '[1,null,3]') return -20;"
+        "  let pTraps = 0;"
+        "  const px = new Proxy({ k: 5 }, { get(t, k) { pTraps++; return t[k]; } });"
+        "  if (JSON.stringify(px) !== '{\"k\":5}' || pTraps === 0) return -21;"
+        "  /* String rope inside JSON. */"
+        "  const rope = 'a'.repeat(128) + 'b'.repeat(128);"
+        "  if (JSON.stringify({ r: rope }).length !== 256 + 8) return -22;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f4_json_src, "f4_json.js") == 1);
+
+    /* IsHTMLDDA inside JSON.stringify (matches QuickJS-NG {}). */
+    JSValue dda = JS_NewObject(ctx);
+    JS_SetIsHTMLDDA(ctx, dda);
+    JSValue fn_json_dda =
+        eval_val(ctx, "(function(d) { return JSON.stringify({ x: d }); })", "f4_json_dda.js");
+    JSValue jd_res = JS_Call(ctx, fn_json_dda, JS_UNDEFINED, 1, &dda);
+    const char *jd_str = JS_ToCString(ctx, jd_res);
+    assert(jd_str && strcmp(jd_str, "{\"x\":{}}") == 0);
+    JS_FreeCString(ctx, jd_str);
+    JS_FreeValue(ctx, jd_res);
+    JS_FreeValue(ctx, fn_json_dda);
+    JS_FreeValue(ctx, dda);
+
+    /* F4.2 + F4.3: string+int32 / int32+string concat and String.slice / substring fast paths. */
+    const char *f4_str_src =
+        "(function() {"
+        "  'use strict';"
+        "  /* Template literals and string+int32 / int32+string edge values. */"
+        "  for (let i = 0; i < 64; i++) {"
+        "    const s1 = `acme-${i}`;"
+        "    const s2 = `SKU-${1000 + i}`;"
+        "    if (s1 !== 'acme-' + String(i) || s2 !== 'SKU-' + String(1000 + i)) return -1;"
+        "    if (i + '-tail' !== String(i) + '-tail') return -2;"
+        "  }"
+        "  if ('' + 0 !== '0' || '' + 9 !== '9' || 0 + '' !== '0' || 9 + '' !== '9') return -3;"
+        "  if ('min=' + -2147483648 !== 'min=-2147483648') return -4;"
+        "  if (2147483647 + '=max' !== '2147483647=max') return -5;"
+        "  if ('\\u03b1\\u03b2' + 42 !== '\\u03b1\\u03b242' || 42 + '\\u03b1\\u03b2' !== '42\\u03b1\\u03b2') return -6;"
+        "  const longLhs = 'z'.repeat(200);"
+        "  if ((longLhs + 99).length !== 202 || !(longLhs + 99).endsWith('99')) return -7;"
+        "  /* String.prototype.slice & substring fast paths + INT32_MIN / wide / coercion edges. */"
+        "  const qs = 'region=eu-west&sort=desc&currency=EUR&limit=8';"
+        "  for (let i = 0; i < 64; i++) {"
+        "    if (qs.slice(0, 6) !== 'region' || qs.slice(7, 14) !== 'eu-west') return -8;"
+        "    if (qs.slice(0) !== qs || qs.slice(0, qs.length) !== qs) return -9;"
+        "    if (qs.slice(10, 5) !== '' || qs.slice(-1) !== '8' || qs.slice(-7, -2) !== 'limit') return -10;"
+        "    if (qs.slice(-2147483648, 6) !== 'region' || qs.slice(0, 2147483647) !== qs) return -11;"
+        "    if (qs.substring(0, 6) !== 'region' || qs.substring(6, 0) !== 'region') return -12;"
+        "    if (qs.substring(-100, 6) !== 'region' || qs.substring(0) !== qs) return -13;"
+        "    if (qs.substring(5, 5) !== '' || qs.substring(qs.length - 1) !== '8') return -14;"
+        "  }"
+        "  const ws = '\\u03b1\\u03b2\\u03b3\\u03b4';"
+        "  if (ws.slice(1, 3) !== '\\u03b2\\u03b3' || ws.substring(3, 1) !== '\\u03b2\\u03b3') return -15;"
+        "  if (qs.slice(1.9, NaN) !== '' || qs.slice({ valueOf() { return 0; } }, 6) !== 'region') return -16;"
+        "  if (String.prototype.slice.call(12345, 1, 4) !== '234') return -17;"
+        "  if (String.prototype.substring.call(12345, 4, 1) !== '234') return -18;"
+        "  /* P1-01: JSON arrays with trailing holes / inherited getters MUST fall back cleanly. */"
+        "  const emptyNullArr = Object.setPrototypeOf(new Array(3), null);"
+        "  if (JSON.stringify(emptyNullArr) !== '[null,null,null]') return -19;"
+        "  const holeProto = {};"
+        "  let holeGets = 0;"
+        "  Object.defineProperty(holeProto, 2, { get() { holeGets++; return 'inherited'; } });"
+        "  const tailHole = [1];"
+        "  tailHole.length = 3;"
+        "  Object.setPrototypeOf(tailHole, holeProto);"
+        "  if (JSON.stringify(tailHole) !== '[1,null,\"inherited\"]' || holeGets !== 1) return -20;"
+        "  if (JSON.stringify([tailHole]) !== '[[1,null,\"inherited\"]]' || holeGets !== 2) return -21;"
+        "  if (JSON.stringify([1, 2, 3]) !== '[1,2,3]') return -22;"
+        "  if (JSON.stringify({ id: 5, rows: [1, 2, 3] }) !== '{\"id\":5,\"rows\":[1,2,3]}') return -23;"
+        "  /* P1-02: Threshold-adjacent short (1024) and long (1025) 8-bit slice/substring parity. */"
+        "  const big8 = 'a'.repeat(4096);"
+        "  if (big8.slice(1, 1025).length !== 1024 || big8.slice(1, 1026).length !== 1025) return -24;"
+        "  if (big8.substring(1, 1025).length !== 1024 || big8.substring(1, 1026).length !== 1025) return -25;"
+        "  return 1;"
+        "})()";
+    assert(eval_int32(ctx, f4_str_src, "f4_str_slice.js") == 1);
+
+    /* P1-02: Long 8-bit slice() & substring() MUST share parent via JS_STRING_KIND_SLICE
+     * (low retained memory across 32x64 KiB slices AND succeeding under an 8,192 B budget). */
+    {
+        JSValue long_s = eval_val(ctx, "'x'.repeat(65536)", "f4_long_s.js");
+        JSValue fn_sl32 = eval_val(
+            ctx,
+            "(function(s, useSub) {"
+            "  const out = new Array(32);"
+            "  for (let i = 0; i < 32; i++)"
+            "    out[i] = useSub ? s.substring(i + 1, 65536 - i) : s.slice(i + 1, 65536 - i);"
+            "  return out;"
+            "})",
+            "f4_sl32.js");
+        JSValue fn_one_sl =
+            eval_val(ctx, "(function(s) { return s.slice(1, 65535); })", "f4_sl1.js");
+        JSValue fn_one_sub =
+            eval_val(ctx, "(function(s) { return s.substring(1, 65535); })", "f4_sub1.js");
+        assert(!JS_IsException(long_s) && !JS_IsException(fn_sl32) && !JS_IsException(fn_one_sl) &&
+               !JS_IsException(fn_one_sub));
+        for (int use_sub = 0; use_sub < 2; use_sub++) {
+            JSValue args[2] = {long_s, JS_NewBool(ctx, use_sub)};
+            JS_RunGC(rt);
+            JSMemoryUsage m0, m1;
+            JS_ComputeMemoryUsage(rt, &m0);
+            JSValue arr = JS_Call(ctx, fn_sl32, JS_UNDEFINED, 2, args);
+            assert(!JS_IsException(arr));
+            JS_ComputeMemoryUsage(rt, &m1);
+            /* 32 shared JS_STRING_KIND_SLICE descriptors cost ~1.5 KiB, NOT ~2 MiB! */
+            assert(m1.malloc_size - m0.malloc_size < 16384);
+            JS_FreeValue(ctx, arr);
+        }
+        /* Tight 8,192 B headroom: both slice() and substring() on a 64 KiB string MUST succeed. */
+        JSValue w_sl = JS_Call(ctx, fn_one_sl, JS_UNDEFINED, 1, &long_s);
+        JSValue w_sub = JS_Call(ctx, fn_one_sub, JS_UNDEFINED, 1, &long_s);
+        assert(!JS_IsException(w_sl) && !JS_IsException(w_sub));
+        JS_FreeValue(ctx, w_sl);
+        JS_FreeValue(ctx, w_sub);
+        JS_RunGC(rt);
+        JSMemoryUsage mb;
+        JS_ComputeMemoryUsage(rt, &mb);
+        JS_SetMemoryLimit(rt, (size_t)mb.malloc_size + 8192);
+        JSValue r_sl = JS_Call(ctx, fn_one_sl, JS_UNDEFINED, 1, &long_s);
+        JSValue r_sub = JS_Call(ctx, fn_one_sub, JS_UNDEFINED, 1, &long_s);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(!JS_IsException(r_sl) && !JS_IsException(r_sub));
+        size_t sl_len = 0, sub_len = 0;
+        const char *sl_p = JS_ToCStringLen(ctx, &sl_len, r_sl);
+        const char *sub_p = JS_ToCStringLen(ctx, &sub_len, r_sub);
+        assert(sl_p && sub_p && sl_len == 65534 && sub_len == 65534);
+        JS_FreeCString(ctx, sl_p);
+        JS_FreeCString(ctx, sub_p);
+        JS_FreeValue(ctx, r_sl);
+        JS_FreeValue(ctx, r_sub);
+        JS_FreeValue(ctx, fn_one_sub);
+        JS_FreeValue(ctx, fn_one_sl);
+        JS_FreeValue(ctx, fn_sl32);
+        JS_FreeValue(ctx, long_s);
+    }
+
+    /* OOM during JSON.stringify fast path & string+int32 concat (clean throw, zero leak). */
+    JSValue fn_joom = eval_val(ctx, "(function(o) { return JSON.stringify(o); })", "f4_joom_fn.js");
+    JSValue big_dto =
+        eval_val(ctx, "({ a: 'x'.repeat(200), b: [1, 2, 3, 'y'.repeat(200)] })", "f4_joom_dto.js");
+    JSValue fn_coom = eval_val(ctx, "(function(s, n) { return s + n; })", "f4_coom_fn.js");
+    JSValue c_str = eval_val(ctx, "'prefix-'.repeat(4)", "f4_coom_str.js");
+    JSValue c_num = JS_NewInt32(ctx, 123456);
+    assert(!JS_IsException(fn_joom) && !JS_IsException(big_dto) && !JS_IsException(fn_coom) &&
+           !JS_IsException(c_str));
+    /* Pre-warm both functions. */
+    JSValue w1 = JS_Call(ctx, fn_joom, JS_UNDEFINED, 1, &big_dto);
+    JSValue cargs[2] = {c_str, c_num};
+    JSValue w2 = JS_Call(ctx, fn_coom, JS_UNDEFINED, 2, cargs);
+    assert(!JS_IsException(w1) && !JS_IsException(w2));
+    JS_FreeValue(ctx, w1);
+    JS_FreeValue(ctx, w2);
+    JSMemoryUsage cur;
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    JSValue r_joom = JS_Call(ctx, fn_joom, JS_UNDEFINED, 1, &big_dto);
+    assert(JS_IsException(r_joom));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_ComputeMemoryUsage(rt, &cur);
+    JS_SetMemoryLimit(rt, (size_t)cur.malloc_size);
+    JSValue r_coom = JS_Call(ctx, fn_coom, JS_UNDEFINED, 2, cargs);
+    assert(JS_IsException(r_coom));
+    JS_SetMemoryLimit(rt, (size_t)-1);
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    /* Retry both after lifting limit must succeed. */
+    JSValue r_jok = JS_Call(ctx, fn_joom, JS_UNDEFINED, 1, &big_dto);
+    JSValue r_cok = JS_Call(ctx, fn_coom, JS_UNDEFINED, 2, cargs);
+    assert(!JS_IsException(r_jok) && !JS_IsException(r_cok));
+    JS_FreeValue(ctx, r_jok);
+    JS_FreeValue(ctx, r_cok);
+    JS_FreeValue(ctx, c_str);
+    JS_FreeValue(ctx, fn_coom);
+    JS_FreeValue(ctx, big_dto);
+    JS_FreeValue(ctx, fn_joom);
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+}
+
+typedef struct F4TrackAlloc {
+    size_t live_allocs;
+    size_t live_bytes;
+    size_t total_allocs;
+    size_t fail_countdown;
+    size_t failed_allocs;
+    size_t byte_limit;
+} F4TrackAlloc;
+
+static size_t f4_track_hdr_size(const void *ptr)
+{
+    const size_t *hdr = (const size_t *)((const uint8_t *)ptr - 16);
+    return hdr[0];
+}
+
+static void *f4_track_malloc(void *opaque, size_t size)
+{
+    F4TrackAlloc *st = (F4TrackAlloc *)opaque;
+    if (st->fail_countdown > 0 && --st->fail_countdown == 0) {
+        st->failed_allocs++;
+        return NULL;
+    }
+    if (st->byte_limit > 0 &&
+        (st->live_bytes > st->byte_limit || size > st->byte_limit - st->live_bytes)) {
+        st->failed_allocs++;
+        return NULL;
+    }
+    size_t alloc_sz = size ? size : 1;
+    uint8_t *raw = (uint8_t *)malloc(alloc_sz + 16);
+    if (!raw)
+        return NULL;
+    ((size_t *)raw)[0] = size;
+    st->live_allocs++;
+    st->live_bytes += size;
+    st->total_allocs++;
+    return raw + 16;
+}
+
+static void *f4_track_calloc(void *opaque, size_t count, size_t size)
+{
+    size_t total = count * size;
+    void *p = f4_track_malloc(opaque, total);
+    if (p && total)
+        memset(p, 0, total);
+    return p;
+}
+
+static void f4_track_free(void *opaque, void *ptr)
+{
+    F4TrackAlloc *st = (F4TrackAlloc *)opaque;
+    if (!ptr)
+        return;
+    size_t old_sz = f4_track_hdr_size(ptr);
+    assert(st->live_allocs > 0 && st->live_bytes >= old_sz);
+    st->live_allocs--;
+    st->live_bytes -= old_sz;
+    free((uint8_t *)ptr - 16);
+}
+
+static void *f4_track_realloc(void *opaque, void *ptr, size_t size)
+{
+    F4TrackAlloc *st = (F4TrackAlloc *)opaque;
+    if (!ptr)
+        return f4_track_malloc(opaque, size);
+    if (size == 0) {
+        f4_track_free(opaque, ptr);
+        return NULL;
+    }
+    if (st->fail_countdown > 0 && --st->fail_countdown == 0) {
+        st->failed_allocs++;
+        return NULL;
+    }
+    size_t old_sz = f4_track_hdr_size(ptr);
+    if (st->byte_limit > 0 && (st->live_bytes - old_sz > st->byte_limit ||
+                               size > st->byte_limit - (st->live_bytes - old_sz))) {
+        st->failed_allocs++;
+        return NULL;
+    }
+    uint8_t *raw = (uint8_t *)realloc((uint8_t *)ptr - 16, size + 16);
+    if (!raw)
+        return NULL;
+    ((size_t *)raw)[0] = size;
+    st->live_bytes = st->live_bytes - old_sz + size;
+    st->total_allocs++;
+    return raw + 16;
+}
+
+static size_t f4_track_usable(const void *ptr)
+{
+    return ptr ? f4_track_hdr_size(ptr) : 0;
+}
+
+static const JSMallocFunctions f4_track_mf = {
+    f4_track_calloc, f4_track_malloc, f4_track_free, f4_track_realloc, f4_track_usable,
+};
+
+static void test_wave_f4_json_dense_array_hit(void)
+{
+    /* P2-01: Verify standard dense arrays and array-bearing DTOs actually hit the fast
+     * JSON.stringify path (both PORTABLE qjs_json_stringify_fast and native json.inc)
+     * by proving they succeed under a tight memory headroom where the generic replacer=null
+     * path (which allocates jsc->stack, JSPropertyEnum, JS_ToString, etc.) fails with OOM. */
+    F4TrackAlloc st;
+    memset(&st, 0, sizeof(st));
+    JSRuntime *rt = JS_NewRuntime2(&f4_track_mf, &st);
+    assert(rt != NULL);
+    JSContext *ctx = JS_NewContext(rt);
+    assert(ctx != NULL);
+
+    JSValue arr_v = eval_val(ctx, "[[[[[1000, 2000, 3000]]]]]", "f4_jd_arr.js");
+    JSValue dto_v = eval_val(
+        ctx, "({ a: 1000, b: 2000, c: 3000, d: 4000, e: 5000, f: 6000, rows: [1000, 2000, 3000] })",
+        "f4_jd_dto.js");
+    assert(!JS_IsException(arr_v) && !JS_IsException(dto_v));
+
+    JSValue inputs[2] = {arr_v, dto_v};
+    const char *expected[2] = {
+        "[[[[[1000,2000,3000]]]]]",
+        "{\"a\":1000,\"b\":2000,\"c\":3000,\"d\":4000,\"e\":5000,\"f\":6000,\"rows\":[1000,2000,3000]}",
+    };
+    for (int k = 0; k < 2; k++) {
+        /* Measure peak headroom: fast path needs only StringBuffer(256) (~280 B on 32-bit,
+         * ~300 B on 64-bit) with stack seen[64]; generic path allocates jsc->stack +
+         * js_object_keys + JS_ToString (> 380 B on 32-bit, > 500 B on 64-bit). */
+        const size_t headroom = (sizeof(void *) == 4) ? 336 : 448;
+        JS_RunGC(rt);
+        JSMemoryUsage cur;
+        JS_ComputeMemoryUsage(rt, &cur);
+        size_t tight_limit = (size_t)cur.malloc_size + headroom;
+
+        JS_SetMemoryLimit(rt, tight_limit);
+        JSValue rf = JS_JSONStringify(ctx, inputs[k], JS_UNDEFINED, JS_UNDEFINED);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(!JS_IsException(rf));
+        const char *sf = JS_ToCString(ctx, rf);
+        assert(sf && strcmp(sf, expected[k]) == 0);
+        JS_FreeCString(ctx, sf);
+        JS_FreeValue(ctx, rf);
+
+        JS_RunGC(rt);
+        JS_ComputeMemoryUsage(rt, &cur);
+        JS_SetMemoryLimit(rt, (size_t)cur.malloc_size + headroom);
+        JSValue rs = JS_JSONStringify(ctx, inputs[k], JS_NULL, JS_UNDEFINED);
+        JS_SetMemoryLimit(rt, (size_t)-1);
+        assert(JS_IsException(rs));
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+
+    JS_FreeValue(ctx, dto_v);
+    JS_FreeValue(ctx, arr_v);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    assert(st.live_allocs == 0 && st.live_bytes == 0);
+}
+
+static void f4_rejection_tracker(JSContext *ctx, JSValueConst promise, JSValueConst reason,
+                                 bool is_handled, void *opaque)
+{
+    (void)ctx;
+    (void)promise;
+    (void)reason;
+    int *cnt = (int *)opaque;
+    if (!is_handled)
+        (*cnt)++;
+}
+
+static void f4_promise_hook(JSContext *ctx, JSPromiseHookType type, JSValueConst promise,
+                            JSValueConst parent_promise, void *opaque)
+{
+    (void)ctx;
+    (void)promise;
+    (void)parent_promise;
+    int *cnt = (int *)opaque;
+    if (type == JS_PROMISE_HOOK_INIT || type == JS_PROMISE_HOOK_RESOLVE)
+        (*cnt)++;
+}
+
+static void drain_jobs(JSRuntime *rt)
+{
+    JSContext *jctx = NULL;
+    int r;
+    while ((r = JS_ExecutePendingJob(rt, &jctx)) > 0) {}
+    assert(r == 0);
+}
