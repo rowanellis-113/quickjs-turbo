@@ -72,9 +72,8 @@ target_compile_definitions(macos-arm64-dense-pop-leaf PRIVATE LEAF_DIAGNOSTIC=0
 target_link_libraries(macos-arm64-dense-pop-leaf PRIVATE qjs)
 add_test(NAME interpreter-macos-arm64-dense-pop-leaf COMMAND macos-arm64-dense-pop-leaf)
 set_tests_properties(
-    interpreter-macos-arm64-dense-pop-leaf
-    PROPERTIES PASS_REGULAR_EXPRESSION "DENSE_POP_LEAF_PASS" LABELS "interpreter-whitebox" TIMEOUT
-               300)
+    interpreter-macos-arm64-dense-pop-leaf PROPERTIES PASS_REGULAR_EXPRESSION "DENSE_POP_LEAF_PASS"
+                                                      LABELS "interpreter-whitebox" TIMEOUT 300)
 
 add_executable(macos-arm64-global-api tests/common/linux/native_linux_global_bindings.c)
 target_compile_features(macos-arm64-global-api PRIVATE c_std_11)
@@ -83,8 +82,14 @@ target_link_libraries(macos-arm64-global-api PRIVATE qjs Threads::Threads)
 add_test(NAME interpreter-macos-arm64-global-api COMMAND macos-arm64-global-api)
 set_tests_properties(
     interpreter-macos-arm64-global-api
-    PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_GLOBAL_BINDINGS_PUBLIC_OK" ENVIRONMENT
-               "QJS_EXPERIMENT_ALLOCATOR=256" LABELS "interpreter-whitebox" TIMEOUT 120)
+    PROPERTIES PASS_REGULAR_EXPRESSION
+               "LINUX_GLOBAL_BINDINGS_PUBLIC_OK"
+               ENVIRONMENT
+               "QJS_EXPERIMENT_ALLOCATOR=256"
+               LABELS
+               "interpreter-whitebox"
+               TIMEOUT
+               120)
 
 add_test(NAME interpreter-macos-arm64-fast-vm
          COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/fast-vm.js")
