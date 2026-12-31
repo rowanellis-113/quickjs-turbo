@@ -1179,6 +1179,8 @@ static __maybe_unused __attribute__((hot)) int tjit_for_of_next_gen_direct(JSCon
                     JSObject *gfn = JS_VALUE_GET_OBJ(gsf->cur_func);
                     if (likely(js_class_has_bytecode(gfn->class_id))) {
                         JSFunctionBytecode *gb = gfn->u.func.function_bytecode;
+                        if (unlikely(!rt->tjit_rt || !rt->tjit_rt->enabled))
+                            return 0;
                         TJitCode *gjc = gb->tjit_code;
                         if (gjc &&
                             unlikely(gjc->tier2_countdown > 0 && --gjc->tier2_countdown == 0))

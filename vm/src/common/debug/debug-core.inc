@@ -874,6 +874,9 @@ JS_EXTERN void QJS_DebugSetDebugInterpEnabled(JSRuntime *rt, int enabled)
         if (host->head.debug_interp_enabled) {
             host->head.debug_interp_enabled = 0;
             *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
+#if defined(QJS_TJIT_ARCH_OK)
+            qjs_turbo_sync_rt_jit(rt);
+#endif
         }
     }
 }
@@ -994,6 +997,9 @@ JS_EXTERN void QJS_DebugDetach(JSRuntime *rt)
     if (host->head.debug_interp_enabled) {
         host->head.debug_interp_enabled = 0;
         *QJS_TURBO_FRAME_STATE_PTR(rt) = host->head.saved_frame_state;
+#if defined(QJS_TJIT_ARCH_OK)
+        qjs_turbo_sync_rt_jit(rt);
+#endif
     }
 
     /* 3. Drop persistent heap IDs (never touching rt->oom_interrupt_error) and

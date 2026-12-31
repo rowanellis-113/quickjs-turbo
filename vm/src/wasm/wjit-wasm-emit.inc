@@ -3179,8 +3179,7 @@ static __attribute__((noinline)) int qjs_wjit_warmup_and_enter(QJSWasmFrame *wf,
         qjs_wjit_init_env_slow();
     }
     if (unlikely(qjs_wjit_mode_rt(rt) == 0)) {
-        QJSWasmJitRuntime *djrt = qjs_wjit_find_rt(rt);
-        if (!djrt || djrt->jit_override == 0u)
+        if (rt->jit_policy == 0u)
             b->wjit_state = QJS_WJIT_DECLINED;
         return -1;
     }
@@ -3260,8 +3259,7 @@ static __attribute__((noinline, cold)) int qjs_wjit_top_entry(QJSWasmFrame *wf, 
 {
     JSFunctionBytecode *b = wf->b;
     if (unlikely(qjs_wjit_mode_rt(wf->rt) == 0)) {
-        QJSWasmJitRuntime *djrt = qjs_wjit_find_rt(wf->rt);
-        if (!djrt || djrt->jit_override == 0u)
+        if (wf->rt->jit_policy == 0u)
             b->wjit_state = QJS_WJIT_DECLINED;
         qjs_wasm_next_wf = wf;
         return 0;

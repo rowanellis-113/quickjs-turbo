@@ -10294,12 +10294,14 @@ static void test_jit_toggle_api(void)
 
     QJSTurboInfo rt_on_info = {0};
     assert(QJS_GetTurboInfo(rt_on, &rt_on_info) == 0);
-    if (rt_on_info.jit_compiled && rt_on_info.native_vm_active)
+    if (rt_on_info.jit_compiled &&
+        (rt_on_info.native_vm_active || strcmp(rt_on_info.backend_name, "C_FALLBACK") == 0))
         assert(rt_on_info.jit_enabled == 1u);
     else
         assert(rt_on_info.jit_enabled == 0u);
 
-    /* rt_off must remain unaffected. */
+    /* rt_off must remain unaffected, including across JS_PurgePropertyIC(rt_off). */
+    (void)JS_PurgePropertyIC(rt_off);
     assert(QJS_GetTurboInfo(rt_off, &rt_off_info) == 0);
     assert(rt_off_info.jit_enabled == 0u);
 
@@ -10308,7 +10310,8 @@ static void test_jit_toggle_api(void)
     assert(eval_int32(ctx_on, kWorkload, "<jit_on>") == 6800);
     JS_FreeContext(ctx_on);
 
-    /* 4. Per-runtime JIT_OFF survives toggling frame_backend OFF -> ON. */
+    /* 4. Per-runtime JIT_OFF survives toggling frame_backend OFF -> ON,
+     *    single-call { frame_backend = ON, flags = JIT_OFF }, and JS_PurgePropertyIC(). */
     QJS_TurboOptionsInit(&rt_opts);
     rt_opts.flags = QJS_TURBO_OPT_JIT_OFF;
     assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
@@ -10323,11 +10326,62 @@ static void test_jit_toggle_api(void)
     assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
     assert(QJS_GetTurboInfo(rt_on, &rt_on_info) == 0);
     assert(rt_on_info.jit_enabled == 0u);
+    (void)JS_PurgePropertyIC(rt_on);
+    assert(QJS_GetTurboInfo(rt_on, &rt_on_info) == 0);
+    assert(rt_on_info.jit_enabled == 0u);
+
+    /* Single combined call on a fresh runtime created under process default OFF -> reset DEFAULT */
+    {
+        JSRuntime *rt_comb = JS_NewRuntime();
+        assert(rt_comb != NULL);
+        QJS_TurboOptionsInit(&opts);
+        opts.flags = QJS_TURBO_OPT_JIT_DEFAULT;
+        assert(QJS_SetTurboDefaults(&opts) == 0);
+
+        QJSTurboOptions comb;
+        QJS_TurboOptionsInit(&comb);
+        comb.frame_backend = QJS_TURBO_ON;
+        comb.flags = QJS_TURBO_OPT_JIT_OFF;
+        assert(JS_SetRuntimeTurboOptions(rt_comb, &comb) == 0);
+        QJSTurboInfo ci = {0};
+        assert(QJS_GetTurboInfo(rt_comb, &ci) == 0);
+        assert(ci.jit_enabled == 0u);
+        JS_FreeRuntime(rt_comb);
+    }
+
+#ifdef QJS_DEBUGGER
+    /* 5. Debugger attach/detach preserves explicit JIT_ON / JIT_DEFAULT intent. */
+    {
+        JSRuntime *rt_dbg = JS_NewRuntime();
+        assert(rt_dbg != NULL);
+        JSContext *ctx_dbg = JS_NewContext(rt_dbg);
+        assert(ctx_dbg != NULL);
+        QJSTurboInfo before_dbg = {0};
+        assert(QJS_GetTurboInfo(rt_dbg, &before_dbg) == 0);
+
+        QJSDebugCallbacks cbs;
+        memset(&cbs, 0, sizeof(cbs));
+        cbs.struct_size = sizeof(cbs);
+        assert(QJS_DebugAttach(rt_dbg, ctx_dbg, &cbs, NULL) == 0);
+
+        QJSTurboOptions dbg_opts;
+        QJS_TurboOptionsInit(&dbg_opts);
+        dbg_opts.flags = QJS_TURBO_OPT_JIT_DEFAULT;
+        assert(JS_SetRuntimeTurboOptions(rt_dbg, &dbg_opts) == 0);
+        QJS_DebugDetach(rt_dbg);
+
+        QJSTurboInfo after_dbg = {0};
+        assert(QJS_GetTurboInfo(rt_dbg, &after_dbg) == 0);
+        assert(after_dbg.jit_enabled == before_dbg.jit_enabled);
+        JS_FreeContext(ctx_dbg);
+        JS_FreeRuntime(rt_dbg);
+    }
+#endif
 
     JS_FreeRuntime(rt_on);
     JS_FreeRuntime(rt_off);
 
-    /* 5. Restore process default JIT policy cleanly. */
+    /* 6. Restore process default JIT policy cleanly. */
     QJS_TurboOptionsInit(&opts);
     opts.flags = QJS_TURBO_OPT_JIT_DEFAULT;
     assert(QJS_SetTurboDefaults(&opts) == 0);

@@ -65,13 +65,20 @@ def main():
         f"--no-jit still compiled TJIT code:\n{no_jit_res.stderr}"
     )
 
-    # Default (JIT enabled) must produce the exact same output.
-    def_res = run_qjs(cmd_prefix, ["-e", HOT_WORKLOAD])
+    # Default (JIT enabled) must produce the exact same output; also pass
+    # QJS_BASELINE_JIT_VERBOSE=1 so native TJIT builds exercise the positive control.
+    def_res = run_qjs(
+        cmd_prefix,
+        ["-e", HOT_WORKLOAD],
+        extra_env={"QJS_BASELINE_JIT_VERBOSE": "1"},
+    )
     assert def_res.returncode == 0, (
         f"qjs default failed rc={def_res.returncode}\n"
         f"stdout={def_res.stdout}\nstderr={def_res.stderr}"
     )
     assert "NO_JIT_CLI_OK:16800:60" in def_res.stdout, f"unexpected stdout: {def_res.stdout!r}"
+    if "[tjit]" in def_res.stderr:
+        assert "[tjit]" not in no_jit_res.stderr
 
     print("CLI_NO_JIT_PASS")
     return 0

@@ -56,10 +56,11 @@ typedef enum QJSTurboBackend {
  *                                       JS_SetRuntimeTurboOptions, honoring process
  *                                       defaults, env overrides, and allocator type).
  *   - QJS_TURBO_OPT_JIT_ON:             enable JIT (TJIT+RJIT or WJIT) when compiled
- *                                       in and the native/WASM VM backend is active.
+ *                                       in (follows active TVM on native backends, or
+ *                                       WASM32_TURBO / PORTABLE Wasm32 builds).
  *   - QJS_TURBO_OPT_JIT_OFF:            disable JIT compilation (downgrade to the
- *                                       active TVM / WASM32_TURBO interpreter without
- *                                       allocating executable JIT pages).
+ *                                       active TVM / WASM32_TURBO / PORTABLE interpreter
+ *                                       without allocating executable JIT pages).
  *   - QJS_TURBO_OPT_JIT_DEFAULT:        reset process default JIT policy or restore
  *                                       the effective default policy for rt. */
 #define QJS_TURBO_OPT_FAST_POOLS_ON (1u << 0)
