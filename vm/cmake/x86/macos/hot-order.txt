@@ -93,6 +93,9 @@ _lre_exec_registers
 _lre_exec
 _js_regexp_exec
 _qjs_json_stringify_fast
+_tjit_json_stringify_rec
+_qjs_json_parse_fast
+_tjit_jp_parse_val
 _js_string_concat
 _js_free_string0
 _JS_CallInternal

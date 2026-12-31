@@ -136,6 +136,9 @@ if _asan_arena_old.count("\n") != _asan_arena_new.count("\n"):
 if patched.count(_asan_arena_old) != 1:
     raise ValueError("upstream changed: JS_ARENA_LARGE_BLOCKS_ONLY anchor missing")
 patched = patched.replace(_asan_arena_old, _asan_arena_new, 1)
+from c_source_match import append_jsruntime_fields, init_jsruntime_extra_fields
+
+patched = init_jsruntime_extra_fields(patched)
 fixes = []
 if not args.native_regexp_test_module:
     from regexp_test import portable_core
@@ -206,81 +209,6 @@ if args.map_pointer_hash:
     if patched.count(old_float_hash) != 1:
         raise ValueError("review Map/Set numeric hash anchor")
     patched = patched.replace(old_float_hash, new_float_hash, 1)
-    old_add_loc_str = (
-        "                    op1 = JS_ConcatString(ctx, js_dup(*pv), op1);\n"
-        "                    if (JS_IsException(op1))\n"
-        "                        goto exception;\n"
-        "                    set_value(ctx, pv, op1);"
-    )
-    new_add_loc_str = (
-        "                    if (JS_VALUE_GET_TAG(op1) == JS_TAG_STRING && JS_REF_COUNT(JS_VALUE_GET_STRING(*pv)) == 1 && !JS_VALUE_GET_STRING(*pv)->atom_type && JS_VALUE_GET_STRING(*pv)->kind == JS_STRING_KIND_NORMAL && JS_VALUE_GET_STRING(*pv)->is_wide_char == JS_VALUE_GET_STRING(op1)->is_wide_char && js_malloc_usable_size(ctx, JS_VALUE_GET_STRING(*pv)) >= sizeof(JSString) + (((size_t)JS_VALUE_GET_STRING(*pv)->len + (size_t)JS_VALUE_GET_STRING(op1)->len) << JS_VALUE_GET_STRING(*pv)->is_wide_char) + 1 - JS_VALUE_GET_STRING(*pv)->is_wide_char) {\n"
-        "                        JSString *p1 = JS_VALUE_GET_STRING(*pv), *p2 = JS_VALUE_GET_STRING(op1);\n"
-        "                        if (unlikely(p1->hash)) p1->hash = 0; if (p1->is_wide_char) { memcpy(str16(p1) + p1->len, str16(p2), (size_t)p2->len << 1); p1->len += p2->len; } else { memcpy(str8(p1) + p1->len, str8(p2), p2->len); p1->len += p2->len; str8(p1)[p1->len] = '\\0'; }\n"
-        "                        JS_FreeValue(ctx, op1); } else { op1 = JS_ConcatString(ctx, js_dup(*pv), op1); if (JS_IsException(op1)) goto exception; set_value(ctx, pv, op1); }"
-    )
-    if patched.count(old_add_loc_str) != 1:
-        raise ValueError("review OP_add_loc in-place string append anchor")
-    patched = patched.replace(old_add_loc_str, new_add_loc_str, 1)
-    old_concat2_empty = (
-        "    /* XXX: could also check if p1 is empty */\n"
-        "    if (p2->len == 0) {\n"
-        "        goto ret_op1;\n"
-        "    }"
-    )
-    new_concat2_empty = (
-        "    if (p1->len == 0) { JS_FreeValue(ctx, op1); return op2; }\n"
-        "    if (p2->len == 0) {\n"
-        "        goto ret_op1;\n"
-        "    }"
-    )
-    if patched.count(old_concat2_empty) != 1:
-        raise ValueError("review JS_ConcatString2 empty LHS anchor")
-    patched = patched.replace(old_concat2_empty, new_concat2_empty, 1)
-    old_divrem_hdr = (
-        "/* return the division or the remainder. 'b' must be != 0. return NULL\n"
-        "   in case of exception (division by zero or memory error) */\n"
-        "static JSBigInt *js_bigint_divrem(JSContext *ctx, const JSBigInt *a,"
-    )
-    new_divrem_hdr = (
-        '#include "src/common/value/bigint-divrem-fast.inc"\n'
-        "/* stack-limb and pseudo-Mersenne modulus fast paths */\n"
-        "static JSBigInt *js_bigint_divrem(JSContext *ctx, const JSBigInt *a,"
-    )
-    if patched.count(old_divrem_hdr) != 1:
-        raise ValueError("review js_bigint_divrem header anchor")
-    patched = patched.replace(old_divrem_hdr, new_divrem_hdr, 1)
-    old_divrem_body = (
-        "    a_sign = js_bigint_sign(a);\n"
-        "    b_sign = js_bigint_sign(b);\n"
-        "    na = a->len;\n"
-        "    nb = b->len;\n"
-        "\n"
-        "    r = js_bigint_new(ctx, na + 2);"
-    )
-    new_divrem_body = (
-        "    a_sign = js_bigint_sign(a);\n"
-        "    b_sign = js_bigint_sign(b);\n"
-        "    na = a->len;\n"
-        "    nb = b->len;\n"
-        "    { JSBigInt *fast_r = NULL; if (js_bigint_try_divrem_stack(ctx, a, b, na, nb, a_sign, b_sign, is_rem, &fast_r)) return fast_r; }\n"
-        "    r = js_bigint_new(ctx, na + 2);"
-    )
-    if patched.count(old_divrem_body) != 1:
-        raise ValueError("review js_bigint_divrem body anchor")
-    patched = patched.replace(old_divrem_body, new_divrem_body, 1)
-    old_int_to_str = (
-        "    case JS_TAG_INT:\n"
-        "        len = i32toa(buf, JS_VALUE_GET_INT(val));\n"
-        "        return js_new_string8_len(ctx, buf, len);"
-    )
-    new_int_to_str = (
-        "    case JS_TAG_INT:\n"
-        "        { int32_t v = JS_VALUE_GET_INT(val); if ((uint32_t)v < 10u) return js_new_string_char(ctx, '0' + v);\n"
-        "        len = i32toa(buf, v); return js_new_string8_len(ctx, buf, len); }"
-    )
-    if patched.count(old_int_to_str) != 1:
-        raise ValueError("review JS_ToStringInternal int anchor")
-    patched = patched.replace(old_int_to_str, new_int_to_str, 1)
     fixes.append(
         dict(
             commit=MAP_HASH_COMMIT,
@@ -288,6 +216,81 @@ if args.map_pointer_hash:
             adaptation="Bellard uint64 multiply/high-word mixing; preserve SameValueZero(-0/+0), NG tables, masks, equality and ordered record list",
         )
     )
+old_add_loc_str = (
+    "                    op1 = JS_ConcatString(ctx, js_dup(*pv), op1);\n"
+    "                    if (JS_IsException(op1))\n"
+    "                        goto exception;\n"
+    "                    set_value(ctx, pv, op1);"
+)
+new_add_loc_str = (
+    "                    if (JS_VALUE_GET_TAG(op1) == JS_TAG_STRING && JS_REF_COUNT(JS_VALUE_GET_STRING(*pv)) == 1 && !JS_VALUE_GET_STRING(*pv)->atom_type && JS_VALUE_GET_STRING(*pv)->kind == JS_STRING_KIND_NORMAL && JS_VALUE_GET_STRING(*pv)->is_wide_char == JS_VALUE_GET_STRING(op1)->is_wide_char && js_malloc_usable_size(ctx, JS_VALUE_GET_STRING(*pv)) >= sizeof(JSString) + (((size_t)JS_VALUE_GET_STRING(*pv)->len + (size_t)JS_VALUE_GET_STRING(op1)->len) << JS_VALUE_GET_STRING(*pv)->is_wide_char) + 1 - JS_VALUE_GET_STRING(*pv)->is_wide_char) {\n"
+    "                        JSString *p1 = JS_VALUE_GET_STRING(*pv), *p2 = JS_VALUE_GET_STRING(op1);\n"
+    "                        if (unlikely(p1->hash)) p1->hash = 0; if (p1->is_wide_char) { memcpy(str16(p1) + p1->len, str16(p2), (size_t)p2->len << 1); p1->len += p2->len; } else { memcpy(str8(p1) + p1->len, str8(p2), p2->len); p1->len += p2->len; str8(p1)[p1->len] = '\\0'; }\n"
+    "                        JS_FreeValue(ctx, op1); } else { op1 = JS_ConcatString(ctx, js_dup(*pv), op1); if (JS_IsException(op1)) goto exception; set_value(ctx, pv, op1); }"
+)
+if patched.count(old_add_loc_str) != 1:
+    raise ValueError("review OP_add_loc in-place string append anchor")
+patched = patched.replace(old_add_loc_str, new_add_loc_str, 1)
+old_concat2_empty = (
+    "    /* XXX: could also check if p1 is empty */\n"
+    "    if (p2->len == 0) {\n"
+    "        goto ret_op1;\n"
+    "    }"
+)
+new_concat2_empty = (
+    "    if (p1->len == 0) { JS_FreeValue(ctx, op1); return op2; }\n"
+    "    if (p2->len == 0) {\n"
+    "        goto ret_op1;\n"
+    "    }"
+)
+if patched.count(old_concat2_empty) != 1:
+    raise ValueError("review JS_ConcatString2 empty LHS anchor")
+patched = patched.replace(old_concat2_empty, new_concat2_empty, 1)
+old_divrem_hdr = (
+    "/* return the division or the remainder. 'b' must be != 0. return NULL\n"
+    "   in case of exception (division by zero or memory error) */\n"
+    "static JSBigInt *js_bigint_divrem(JSContext *ctx, const JSBigInt *a,"
+)
+new_divrem_hdr = (
+    '#include "src/common/value/bigint-divrem-fast.inc"\n'
+    "/* stack-limb and pseudo-Mersenne modulus fast paths */\n"
+    "static JSBigInt *js_bigint_divrem(JSContext *ctx, const JSBigInt *a,"
+)
+if patched.count(old_divrem_hdr) != 1:
+    raise ValueError("review js_bigint_divrem header anchor")
+patched = patched.replace(old_divrem_hdr, new_divrem_hdr, 1)
+old_divrem_body = (
+    "    a_sign = js_bigint_sign(a);\n"
+    "    b_sign = js_bigint_sign(b);\n"
+    "    na = a->len;\n"
+    "    nb = b->len;\n"
+    "\n"
+    "    r = js_bigint_new(ctx, na + 2);"
+)
+new_divrem_body = (
+    "    a_sign = js_bigint_sign(a);\n"
+    "    b_sign = js_bigint_sign(b);\n"
+    "    na = a->len;\n"
+    "    nb = b->len;\n"
+    "    { JSBigInt *fast_r = NULL; if (js_bigint_try_divrem_stack(ctx, a, b, na, nb, a_sign, b_sign, is_rem, &fast_r)) return fast_r; }\n"
+    "    r = js_bigint_new(ctx, na + 2);"
+)
+if patched.count(old_divrem_body) != 1:
+    raise ValueError("review js_bigint_divrem body anchor")
+patched = patched.replace(old_divrem_body, new_divrem_body, 1)
+old_int_to_str = (
+    "    case JS_TAG_INT:\n"
+    "        len = i32toa(buf, JS_VALUE_GET_INT(val));\n"
+    "        return js_new_string8_len(ctx, buf, len);"
+)
+new_int_to_str = (
+    "    case JS_TAG_INT:\n"
+    "        { int32_t v = JS_VALUE_GET_INT(val); if ((uint32_t)v < 10u) return js_new_string_char(ctx, '0' + v);\n"
+    "        len = i32toa(buf, v); return js_new_string8_len(ctx, buf, len); }"
+)
+if patched.count(old_int_to_str) != 1:
+    raise ValueError("review JS_ToStringInternal int anchor")
+patched = patched.replace(old_int_to_str, new_int_to_str, 1)
 from keyed_async import core_overlay as keyed_async_overlay
 
 patched = keyed_async_overlay(patched)
@@ -1241,7 +1244,32 @@ if patched.count(slice_old) != 1:
     raise ValueError("js_string_slice anchor changed")
 patched = patched.replace(slice_old, slice_new, 1)
 
-# Wave F4.1b: Zero-overhead fast path in JS_JSONStringify when replacer and space are omitted.
+# Wave F4.1b: Unified cross-backend fast JSON.parse & JSON.stringify (0 line-count delta).
+json_parse_old = (
+    "static JSValue js_json_parse(JSContext *ctx, JSValueConst this_val,\n"
+    "                             int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj;\n"
+    "    const char *str;\n"
+    "    size_t len;\n"
+    "\n"
+    "    str = JS_ToCStringLen(ctx, &len, argv[0]);"
+)
+json_parse_new = (
+    "static JSValue qjs_json_parse_fast(JSContext *ctx, JSValueConst text_val, int *p_ok);\n"
+    "static JSValue js_json_parse(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)\n"
+    "{\n"
+    "    JSValue obj;\n"
+    "    const char *str;\n"
+    "    size_t len;\n"
+    "\n"
+    "    if (!(argc > 1 && JS_IsFunction(ctx, argv[1]))) { int _jp_ok = 0; JSValue _jpr = qjs_json_parse_fast(ctx, argv[0], &_jp_ok); if (_jp_ok) return _jpr; } str = JS_ToCStringLen(ctx, &len, argv[0]);"
+)
+assert json_parse_old.count("\n") == json_parse_new.count("\n")
+if patched.count(json_parse_old) != 1:
+    raise ValueError("js_json_parse anchor changed")
+patched = patched.replace(json_parse_old, json_parse_new, 1)
+
 json_old = (
     "JSValue JS_JSONStringify(JSContext *ctx, JSValueConst obj,\n"
     "                         JSValueConst replacer, JSValueConst space0)\n"
@@ -1249,10 +1277,10 @@ json_old = (
     "    StringBuffer b_s;"
 )
 json_new = (
-    "static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out); static inline bool qjs_json_decline_consume(JSContext *ctx, JSValueConst obj);\n"
+    "static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out);\n"
     "JSValue JS_JSONStringify(JSContext *ctx, JSValueConst obj,\n"
     "                         JSValueConst replacer, JSValueConst space0) {\n"
-    "    StringBuffer b_s; if (JS_IsUndefined(replacer) && JS_IsUndefined(space0) && !qjs_json_decline_consume(ctx, obj)) { JSValue fast_ret; int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret); if (fast_r != 0) return fast_r < 0 ? JS_EXCEPTION : fast_ret; }"
+    "    StringBuffer b_s; uint8_t _skip_jf = ctx->rt->json_fast_skip_once; ctx->rt->json_fast_skip_once = 0; /* qjs_json_fast_entry */ if (1 && !_skip_jf && JS_IsUndefined(replacer) && JS_IsUndefined(space0)) { JSValue fast_ret; int fast_r = qjs_json_stringify_fast(ctx, obj, &fast_ret); if (fast_r != 0) return fast_r < 0 ? JS_EXCEPTION : fast_ret; }"
 )
 assert json_old.count("\n") == json_new.count("\n")
 if patched.count(json_old) != 1:
@@ -1761,16 +1789,17 @@ fixes.append(
 )
 
 # Runtime-owned OOM-proof zero-callback hard unwind (available in both QJS_DEBUGGER=ON and OFF).
-import re as _re_hu
-
-_hu_rt_re = _re_hu.compile(r"(    JSRuntimeFinalizerState \*finalizers;[^\n]*)\n(\};)")
-if len(list(_hu_rt_re.finditer(patched))) != 1:
-    raise ValueError("JSRuntime finalizers anchor changed for hard-unwind fields")
-patched = _hu_rt_re.sub(
-    r"\1 JSValue oom_interrupt_error; JSValue oom_module_interrupt_error; uint8_t hard_unwind_active; uint8_t suppress_debug_throw_depth; uint32_t hard_unwind_deferred_modules; "
-    r"struct { int has_frame; int has_line_info; int pc_captured; uint32_t script_id; int line_num; int col_num; JSAtom filename; } last_hard_unwind_loc; const char *ro_source_base; const char *ro_source_end; struct { const char *base; const char *end; } ro_source_spans[4]; uint32_t ro_source_span_count; uint32_t ro_source_extra_cap; struct { const char *base; const char *end; } *ro_source_extra;\n\2",
+patched = append_jsruntime_fields(
     patched,
-    count=1,
+    "JSValue oom_interrupt_error; JSValue oom_module_interrupt_error; "
+    "uint8_t hard_unwind_active; uint8_t suppress_debug_throw_depth; "
+    "uint32_t hard_unwind_deferred_modules; "
+    "struct { int has_frame; int has_line_info; int pc_captured; uint32_t script_id; "
+    "int line_num; int col_num; JSAtom filename; } last_hard_unwind_loc; "
+    "const char *ro_source_base; const char *ro_source_end; "
+    "struct { const char *base; const char *end; } ro_source_spans[4]; "
+    "uint32_t ro_source_span_count; uint32_t ro_source_extra_cap; "
+    "struct { const char *base; const char *end; } *ro_source_extra;",
 )
 
 hu_moddef_old = "    JSValue private_value; /* private value for C modules */\n};"
@@ -3122,11 +3151,6 @@ _lazy_hooks = [
         "JSFunctionBytecode lazy_state tail field",
     ),
     (
-        "    JSRuntimeFinalizerState *finalizers;",
-        "    JSRuntimeFinalizerState *finalizers; uint32_t lazy_funcs_total, lazy_funcs_materialized, lazy_atoms_total, lazy_atoms_interned;",
-        "JSRuntime lazy stats fields",
-    ),
-    (
         "int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
         "static __maybe_unused int qjs_lazy_materialize_func(JSContext *ctx, JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_free_func(JSRuntime *rt, JSFunctionBytecode *b); static __maybe_unused int qjs_lazy_pc2line_is_borrowed(const JSFunctionBytecode *b); static __maybe_unused void qjs_lazy_account_bytecode_memory(const JSFunctionBytecode *b, int *pmemory_used_count, int *pjs_func_size); static __maybe_unused bool qjs_qbc_can_write_lazy_obj(JSValueConst obj); static __maybe_unused uint8_t *qjs_qbc_write_lazy(JSContext *ctx, size_t *psize, JSValueConst obj, int flags); static __maybe_unused JSValue qjs_qbc_read_owned(JSContext *ctx, const uint8_t *buf, size_t buf_len, int flags); int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)",
         "lazy forward declarations",
@@ -3152,6 +3176,10 @@ for _lo, _ln, _ld in _lazy_hooks:
     if patched.count(_lo) != 1:
         raise ValueError(f"expected 1 {_ld} site, got {patched.count(_lo)}")
     patched = patched.replace(_lo, _ln, 1)
+patched = append_jsruntime_fields(
+    patched,
+    "uint32_t lazy_funcs_total, lazy_funcs_materialized, lazy_atoms_total, lazy_atoms_interned;",
+)
 
 # Pure-C fast fmod and 2-bucket inline JSMapState + embedded JSWeakRefRecord with O(1) weak_pprev
 # (0 net line delta, shared across all backends including WIN_X86_64, WASM32_*, and PORTABLE).
@@ -3601,7 +3629,7 @@ for _do, _dn, _dd in _density_hooks:
     patched = patched.replace(_do, _dn, 1)
 
 if not args.portable_regexp:
-    from portable_regexp import apply_wire_source_offsets_and_inline_pc2line
+    from wire_overlay import apply_wire_source_offsets_and_inline_pc2line
 
     patched = apply_wire_source_offsets_and_inline_pc2line(patched, preserve_lines=True)
     _wire_lazy_hooks = [

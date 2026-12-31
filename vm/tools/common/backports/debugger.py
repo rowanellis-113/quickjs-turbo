@@ -519,11 +519,9 @@ def core_overlay(patched: str, raw: str, root: Path, build_root: Path) -> str:
     before_lines = patched.count("\n")
 
     # 1. Append single pointer at end of struct JSRuntime (zero offset drift on all fields).
-    rt_final_re = re.compile(r"(    JSRuntimeFinalizerState \*finalizers;[^\n]*)\n(\};)")
-    matches = list(rt_final_re.finditer(patched))
-    if len(matches) != 1:
-        raise ValueError("Debugger overlay JSRuntime finalizers anchor missing or ambiguous")
-    patched = rt_final_re.sub(r"\1 struct QJSDebugHost *debugger;\n\2", patched, count=1)
+    from c_source_match import append_jsruntime_fields
+
+    patched = append_jsruntime_fields(patched, "struct QJSDebugHost *debugger;")
 
     # 2. Inject debug-hooks.h by replacing a 3-line comment strictly AFTER core prelude &
     #    numeric contract functions (double_is_int32/js_float64/js_number) and BEFORE

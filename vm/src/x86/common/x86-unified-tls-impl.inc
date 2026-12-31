@@ -12,7 +12,6 @@ typedef struct QJS_X86_TLS_SYM(_fast_vm_tls_t) {
     _Alignas(16) unsigned char regexp_sym_replace_cache[64];
     _Alignas(16) unsigned char date_fields_cache[96];
     _Alignas(16) unsigned char fast_in_proto_cache[2048];
-    _Alignas(16) unsigned char json_decline_tok[32];
 } QJS_X86_TLS_SYM(_fast_vm_tls_t);
 
 _Static_assert(offsetof(QJS_X86_TLS_SYM(_fast_vm_tls_t), shared_top) ==
@@ -32,9 +31,7 @@ _Static_assert(offsetof(QJS_X86_TLS_SYM(_fast_vm_tls_t), shared_top) ==
                    offsetof(QJS_X86_TLS_SYM(_fast_vm_tls_t), date_fields_cache) ==
                        QJS_X86_TLS_OFF_DATE_FIELDS_CACHE &&
                    offsetof(QJS_X86_TLS_SYM(_fast_vm_tls_t), fast_in_proto_cache) ==
-                       QJS_X86_TLS_OFF_FAST_IN_PROTO_CACHE &&
-                   offsetof(QJS_X86_TLS_SYM(_fast_vm_tls_t), json_decline_tok) ==
-                       QJS_X86_TLS_OFF_JSON_DECLINE_TOK,
+                       QJS_X86_TLS_OFF_FAST_IN_PROTO_CACHE,
                "x86-64 unified TLS layout mismatch");
 
 static _Alignas(64) _Thread_local QJS_X86_TLS_SYM(_fast_vm_tls_t) QJS_X86_TLS_SYM(_fast_vm_tls);
