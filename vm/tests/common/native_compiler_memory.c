@@ -13,12 +13,12 @@
 #include <string.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
+#endif
 #if defined(__SANITIZE_ADDRESS__)
 #define QJS_TEST_ASAN_ACTIVE 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define QJS_TEST_ASAN_ACTIVE 1
-#endif
 #endif
 #endif
 
@@ -272,6 +272,8 @@ static void test_default_allocator_arena(void)
 }
 #endif
 
+#if (!defined(QJS_TEST_ASAN_ACTIVE) || defined(QJS_ASAN_POISON_ARENA)) &&                          \
+    !defined(FORCE_GC_AT_MALLOC)
 /* Custom allocators via JS_NewRuntime2 must immediately release empty arena
  * pages across both js_free_rt and js_realloc_rt so tight host backing quotas
  * never fail after churn and GC. */
@@ -369,6 +371,7 @@ static void test_custom_allocator_arena_quota(size_t width)
     assert(l.count == 0 && l.live == 0);
     printf("  custom_allocator_arena_quota(width=%zu) ok (page=%zu, cap=%zu)\n", width, page, cap);
 }
+#endif
 
 static char *build_outer_with_leaf(size_t padding, const char *leaf_text, int invoke)
 {
@@ -1182,8 +1185,11 @@ int main(int argc, char **argv)
 #if defined(__APPLE__) && !defined(QJS_TEST_ASAN_ACTIVE) && !defined(FORCE_GC_AT_MALLOC)
     test_darwin_slab_pool_reclaim();
 #endif
+#if (!defined(QJS_TEST_ASAN_ACTIVE) || defined(QJS_ASAN_POISON_ARENA)) &&                          \
+    !defined(FORCE_GC_AT_MALLOC)
     test_custom_allocator_arena_quota(88u);
     test_custom_allocator_arena_quota(96u);
+#endif
     test_escaping_small_leaf_and_wire();
     test_escaping_medium_closure_gc_shrink_and_oom();
     test_multi_slice_quota_atomic_rollback();

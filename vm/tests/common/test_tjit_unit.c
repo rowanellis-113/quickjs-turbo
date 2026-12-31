@@ -10634,7 +10634,391 @@ static int test_u91_audit_80ea32a9_gate_ab_parity(void)
     return 0;
 }
 
-static int test_u91b_elide_args_loop_proto_and_call_parity(void)
+static int test_u92_elide_mapped_args_and_fncall_peeling(void)
+{
+    static const char *src =
+        "var out = [];\n"
+        /* 1) Strict & sloppy EventEmitter-style emit with >3 args + OOB + dynamic key */
+        "function sloppyEmit(type, a1, a2, a3) {\n"
+        "  var h = this.map[type];\n"
+        "  if (!h) return 0;\n"
+        "  var len = arguments.length;\n"
+        "  if (typeof h === 'function') {\n"
+        "    if (len === 1) return h.call(this);\n"
+        "    if (len === 2) return h.call(this, a1);\n"
+        "    if (len === 3) return h.call(this, a1, a2);\n"
+        "    if (len === 4) return h.call(this, a1, a2, a3);\n"
+        "    var rest = new Array(len - 1);\n"
+        "    for (var i = 1; i < len; i++) rest[i - 1] = arguments[i];\n"
+        "    return h.apply(this, rest);\n"
+        "  }\n"
+        "  var acc = 0;\n"
+        "  for (var j = 0; j < h.length; j++) {\n"
+        "    if (len === 2) acc += h[j].call(this, a1);\n"
+        "    else acc += h[j].call(this, a1, a2, a3);\n"
+        "  }\n"
+        "  return acc;\n"
+        "}\n"
+        "function strictEmit(type, a1, a2, a3) {\n"
+        "  'use strict';\n"
+        "  var h = this.map[type];\n"
+        "  if (!h) return 0;\n"
+        "  var len = arguments.length;\n"
+        "  if (typeof h === 'function') {\n"
+        "    if (len === 2) return h.call(this, a1);\n"
+        "    if (len === 3) return h.call(this, a1, a2);\n"
+        "    var rest = new Array(len - 1);\n"
+        "    for (var i = 1; i < len; i++) rest[i - 1] = arguments[i];\n"
+        "    return h.apply(this, rest);\n"
+        "  }\n"
+        "  var acc = 0;\n"
+        "  for (var j = 0; j < h.length; j++) acc += h[j].call(this, a1);\n"
+        "  return acc;\n"
+        "}\n"
+        "function underFn(x, y, z) { return (x || 0) + (y === undefined ? 10 : y) + (z === undefined ? 100 : z) + this.base; }\n"
+        "function mutArgFn(x, y) { x = x + 3; return x + (y || 0) + this.base; }\n"
+        "function sum5(a, b, c, d, e) { return a + b + c + d + e + this.base; }\n"
+        "var ee = { base: 7, map: { one: underFn, mut: mutArgFn, five: sum5, multi: [underFn, mutArgFn, function(v){ return v * 2 + this.base; }] } };\n"
+        "var s1 = 0, s2 = 0;\n"
+        "for (var i = 0; i < 400; i++) {\n"
+        "  s1 += sloppyEmit.call(ee, 'one', i);\n"
+        "  s1 += sloppyEmit.call(ee, 'mut', i);\n"
+        "  s1 += sloppyEmit.call(ee, 'multi', i);\n"
+        "  s2 += strictEmit.call(ee, 'one', i);\n"
+        "  s2 += strictEmit.call(ee, 'multi', i);\n"
+        "}\n"
+        "out.push(s1 + ':' + s2 + ':' + sloppyEmit.call(ee, 'five', 1, 2, 3, 4, 5));\n"
+        /* 2) Non-strict 0-param, named-param, default-param, and mutated-param arguments.callee/OOB */
+        "function sloppy0() { var k = arguments.length > 0 ? arguments[0] : 0; return arguments[k]; }\n"
+        "function sloppyNamed(a, b) { return arguments[a]; }\n"
+        "function sloppyDefault(a = 1) { return arguments[a]; }\n"
+        "function sloppyMut(a) { a = 99; return arguments[0]; }\n"
+        "var ok0 = 0, okNamed = 0, okDefThrow = 0, okMut = 0, okOob = 0;\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  if (sloppy0('callee') === sloppy0) ok0++;\n"
+        "  if (sloppyNamed('callee', 1) === sloppyNamed) okNamed++;\n"
+        "  if (sloppyNamed(99, 1) === undefined && sloppyNamed(-1, 1) === undefined) okOob++;\n"
+        "  try { sloppyDefault('callee'); } catch (e) { if (e instanceof TypeError) okDefThrow++; }\n"
+        "  if (sloppyMut(5) === 99) okMut++;\n"
+        "}\n"
+        "out.push([ok0, okNamed, okDefThrow, okMut, okOob].join(','));\n"
+        /* 3) Primitive this (strict vs sloppy), 0-arg .call(), nested .call.call, class ctor .call */
+        "function strictThis(x) { 'use strict'; return typeof this + ':' + String(this) + ':' + x; }\n"
+        "function sloppyThis(x) { return typeof this + ':' + (this === globalThis) + ':' + x; }\n"
+        "class CtorOnly { constructor(v) { this.v = v; } }\n"
+        "var fns = [strictThis, sloppyThis];\n"
+        "var pRes = '';\n"
+        "var ctorErrs = 0, zeroCallOk = 0, nestedOk = 0;\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  var rA = fns[0].call(42, i);\n"
+        "  var rB = fns[1].call(42, i);\n"
+        "  var rC = fns[0].call(null, i);\n"
+        "  var rD = fns[1].call(null, i);\n"
+        "  if (i === 299) pRes = rA + '|' + rB + '|' + rC + '|' + rD;\n"
+        "  if (strictThis.call() === 'undefined:undefined:undefined') zeroCallOk++;\n"
+        "  if (Function.prototype.call.call(underFn, ee, 5) === 122) nestedOk++;\n"
+        "  try { CtorOnly.call(ee, i); } catch (e) { if (e instanceof TypeError) ctorErrs++; }\n"
+        "}\n"
+        "out.push(pRes + ':' + zeroCallOk + ':' + nestedOk + ':' + ctorErrs);\n"
+        /* 4) Borrowed heap args + exception unwind stress through cf_h_fncall (incl. under-arity !BORROW_DCS) */
+        "function throwUnder(a, b, c) { a = a; if (this.boom) throw new Error('u92_' + a.v); return a.v; }\n"
+        "function throwBor(a) { if (this.boom) throw new Error('b92_' + a.v); return a.v; }\n"
+        "var tfns = [throwUnder, throwBor];\n"
+        "var excCnt = 0;\n"
+        "for (var i = 0; i < 600; i++) {\n"
+        "  var o = { boom: (i & 1) === 1 };\n"
+        "  var arg = { v: i };\n"
+        "  try {\n"
+        "    tfns[i & 1].call(o, arg);\n"
+        "  } catch (e) {\n"
+        "    if (e.message === ((i & 1) ? 'b92_' + i : 'u92_' + i)) excCnt++;\n"
+        "  }\n"
+        "  try {\n"
+        "    tfns[0].call({ boom: true }, { v: i });\n"
+        "  } catch (e) {\n"
+        "    if (e.message === 'u92_' + i) excCnt++;\n"
+        "  }\n"
+        "}\n"
+        "out.push('exc=' + excCnt);\n"
+        /* 5) Gate A-1: re-entrant Tier-2 speculative deopt on non-strict elide_args */
+        "function sloppyReent(n, x) {\n"
+        "  var s = 0;\n"
+        "  for (var i = 0; i < 40; i++) s += x;\n"
+        "  if (n > 0) {\n"
+        "    sloppyReent(0, 1.5);\n"
+        "    return arguments['callee'] === sloppyReent ? 'OK' : 'BAD';\n"
+        "  }\n"
+        "  return s + arguments.length;\n"
+        "}\n"
+        "for (var i = 0; i < 400; i++) sloppyReent(0, 1);\n"
+        "out.push('reent=' + sloppyReent(1, 1));\n"
+        /* 6) Gate A-2: Object.prototype getter sync & coherence (pre-compile, post-T2, mid-frame) */
+        "function sloppySyncPre(a) { return [arguments[5], a, arguments[0]].join(':'); }\n"
+        "function sloppyEscPre(a) {\n"
+        "  var esc = arguments[5]; esc[0] = 888;\n"
+        "  return [a, arguments[0]].join(':');\n"
+        "}\n"
+        "function sloppySyncPost(a) { return [arguments[5], a, arguments[0]].join(':'); }\n"
+        "function sloppyEscPost(a) {\n"
+        "  var esc = arguments[5]; if (esc) esc[0] = 888;\n"
+        "  return [a, arguments[0]].join(':');\n"
+        "}\n"
+        "function strictSyncPost(a) { 'use strict'; return [arguments[5], arguments[0]].join(':'); }\n"
+        "for (var i = 0; i < 400; i++) {\n"
+        "  sloppySyncPost(10);\n"
+        "  sloppyEscPost(10);\n"
+        "  strictSyncPost(10);\n"
+        "}\n"
+        "Object.defineProperty(Object.prototype, '5', {\n"
+        "  configurable: true,\n"
+        "  get: function() { this[0] = 999; return 42; }\n"
+        "});\n"
+        "var preSync = '', postSync = '', postStrict = '';\n"
+        "for (var i = 0; i < 100; i++) {\n"
+        "  preSync = sloppySyncPre(10);\n"
+        "  postSync = sloppySyncPost(10);\n"
+        "  postStrict = strictSyncPost(10);\n"
+        "}\n"
+        "Object.defineProperty(Object.prototype, '5', {\n"
+        "  configurable: true,\n"
+        "  get: function() { return this; }\n"
+        "});\n"
+        "var preEsc = '', postEsc = '';\n"
+        "for (var i = 0; i < 100; i++) {\n"
+        "  preEsc = sloppyEscPre(10);\n"
+        "  postEsc = sloppyEscPost(10);\n"
+        "}\n"
+        "delete Object.prototype['5'];\n"
+        "function midPolluteStrict(k, a) {\n"
+        "  'use strict';\n"
+        "  return [arguments[k], arguments[0]].join(':');\n"
+        "}\n"
+        "for (var i = 0; i < 400; i++) midPolluteStrict(1, 10);\n"
+        "var midKey = {\n"
+        "  toString: function() {\n"
+        "    Object.defineProperty(Object.prototype, '5', {\n"
+        "      configurable: true,\n"
+        "      get: function() { this[0] = 999; return 42; }\n"
+        "    });\n"
+        "    return '5';\n"
+        "  }\n"
+        "};\n"
+        "var midRes = midPolluteStrict(midKey, 10);\n"
+        "delete Object.prototype['5'];\n"
+        "function autoInitProtoArg(k) {\n"
+        "  return arguments[k] === Object.prototype.toString;\n"
+        "}\n"
+        "var autoInitOk = 0;\n"
+        "for (var i = 0; i < 300; i++) if (autoInitProtoArg('toString')) autoInitOk++;\n"
+        "function activeAutoInitEmit(type) {\n"
+        "  var fn = this.h[type];\n"
+        "  return fn.call(this, arguments[1]);\n"
+        "}\n"
+        "var aiObj = {\n"
+        "  base: 5,\n"
+        "  h: {\n"
+        "    a: function(x) { return this.base + x; },\n"
+        "    init: function(x) { ({}).hasOwnProperty('base'); ({}).valueOf(); return this.base + x; }\n"
+        "  },\n"
+        "  emit: activeAutoInitEmit\n"
+        "};\n"
+        "var aiSum = 0;\n"
+        "for (var i = 0; i < 200; i++) aiSum += aiObj.emit('a', i & 7);\n"
+        "aiSum += aiObj.emit('init', 3);\n"
+        "for (var i = 0; i < 200; i++) aiSum += aiObj.emit('a', i & 7);\n"
+        "out.push([preSync, postSync, postStrict, preEsc, postEsc, midRes, autoInitOk, aiSum].join('|'));\n"
+        /* 7) Refcounted primitive thisArg (dynamic string, Symbol, heap BigInt) via cf_h_fncall */
+        "function strictRefThis(n) {\n"
+        "  'use strict';\n"
+        "  return typeof this + ':' + (typeof this === 'symbol' ? this.description : String(this)) + ':' + n;\n"
+        "}\n"
+        "var refThisLast = '';\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  var rS = strictRefThis.call('dyn_' + i, i);\n"
+        "  var rY = strictRefThis.call(Symbol('sym_' + i), i);\n"
+        "  var rB = strictRefThis.call((1n << 80n) + BigInt(i), i);\n"
+        "  if (i === 299) refThisLast = rS + '|' + rY + '|' + rB;\n"
+        "}\n"
+        "out.push(refThisLast);\n"
+        /* 8) Default base & derived ES6 class ctors rejected by cf_h_fncall */
+        "class EmptyBase {}\n"
+        "class EmptySub extends EmptyBase {}\n"
+        "var baseErr = 0, subErr = 0;\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  try { EmptyBase.call(ee); } catch (e) { if (e instanceof TypeError) baseErr++; }\n"
+        "  try { EmptySub.call(ee); } catch (e) { if (e instanceof TypeError) subErr++; }\n"
+        "}\n"
+        "out.push('dctor=' + baseErr + ':' + subErr);\n"
+        /* 9) Mixed borrow/owned throw unwind + >10500 interrupt_counter rollover through cf_h_fncall */
+        "var holder = { fn: throwBor };\n"
+        "var mixExc = 0;\n"
+        "for (var i = 0; i < 300; i++) {\n"
+        "  var localFn = throwBor;\n"
+        "  var localArg = { v: i };\n"
+        "  var localThis = { boom: true };\n"
+        "  try { localFn.call({ boom: true }, localArg); } catch (e) { if (e.message === 'b92_' + i) mixExc++; }\n"
+        "  try { holder.fn.call(localThis, { v: i }); } catch (e) { if (e.message === 'b92_' + i) mixExc++; }\n"
+        "}\n"
+        "function incCall(x) { return x + this.base; }\n"
+        "var rollSum = 0;\n"
+        "for (var i = 0; i < 11000; i++) rollSum += incCall.call(ee, i & 7);\n"
+        "out.push('mix=' + mixExc + ':roll=' + rollSum);\n"
+        /* 10) Active-frame elided arguments.length mutation + sloppy mapped arg sync / delete / throw */
+        "function strictLenActive(k) {\n"
+        "  'use strict';\n"
+        "  var x = arguments[k];\n"
+        "  var n = arguments.length;\n"
+        "  return x + ':' + n;\n"
+        "}\n"
+        "for (var i = 0; i < 200; i++) strictLenActive(0);\n"
+        "var sLenRes = strictLenActive({\n"
+        "  toString: function() {\n"
+        "    Object.defineProperty(Object.prototype, 'hk_u92_len', {\n"
+        "      configurable: true,\n"
+        "      get: function() { this.length = 999; return 42; }\n"
+        "    });\n"
+        "    return 'hk_u92_len';\n"
+        "  }\n"
+        "});\n"
+        "delete Object.prototype.hk_u92_len;\n"
+        "function runHook92(h) { if (h) h(); }\n"
+        "function sloppyIntOOB92(a, h) {\n"
+        "  runHook92(h);\n"
+        "  var oob = arguments[2];\n"
+        "  return a + ':' + oob + ':' + arguments[0] + ':' + arguments.length;\n"
+        "}\n"
+        "for (var i = 0; i < 200; i++) sloppyIntOOB92(10, null);\n"
+        "var sOobRes = sloppyIntOOB92(10, function() {\n"
+        "  Object.defineProperty(Object.prototype, '2', {\n"
+        "    configurable: true,\n"
+        "    get: function() { this[0] = 777; this.length = 55; return 99; }\n"
+        "  });\n"
+        "});\n"
+        "delete Object.prototype['2'];\n"
+        "function sloppyUnderDel92(a, h, c) {\n"
+        "  runHook92(h);\n"
+        "  var v = arguments[5];\n"
+        "  return a + ':' + v + ':' + arguments.length + ':' + (c === undefined);\n"
+        "}\n"
+        "for (var i = 0; i < 200; i++) sloppyUnderDel92('s' + (i & 3), null);\n"
+        "var sDelRes = sloppyUnderDel92('orig', function() {\n"
+        "  Object.defineProperty(Object.prototype, '5', {\n"
+        "    configurable: true,\n"
+        "    get: function() { this[0] = 'mut_' + this[0]; delete this[0]; this.length = 33; return 88; }\n"
+        "  });\n"
+        "});\n"
+        "delete Object.prototype['5'];\n"
+        "function sloppyThrow92(a, h) {\n"
+        "  runHook92(h);\n"
+        "  return arguments[4] + a;\n"
+        "}\n"
+        "for (var i = 0; i < 200; i++) sloppyThrow92('t' + (i & 3), null);\n"
+        "var sThrRes = '';\n"
+        "try {\n"
+        "  sloppyThrow92('base', function() {\n"
+        "    Object.defineProperty(Object.prototype, '4', {\n"
+        "      configurable: true,\n"
+        "      get: function() { this[0] = 'thr_' + this[0]; throw new Error('u92_p12_thr'); }\n"
+        "    });\n"
+        "  });\n"
+        "} catch (e) { sThrRes = e.message; }\n"
+        "delete Object.prototype['4'];\n"
+        "out.push([sLenRes, sOobRes, sDelRes, sThrRes].join('|'));\n"
+        /* 11) direct_ctor_stub escaped mapped arguments (under-arity & full-arity) + stomp + GC */
+        "var escCtorUnder = null, escCtorFull = null;\n"
+        "function SloppyCtor92(a, h, pad) { runHook92(h); var z = arguments[5]; return { x: z, a: a, p: pad }; }\n"
+        "function OtherCtor92(a, h, pad) { runHook92(h); return { a: a, p: pad }; }\n"
+        "function drvUnder92(v, h) { var r; for (var k = 0; k < 4; k++) r = new SloppyCtor92(v, k === 3 ? h : null); return r; }\n"
+        "function drvFull92(v, h) { var r; for (var k = 0; k < 4; k++) r = new SloppyCtor92(v, k === 3 ? h : null, 'p' + k); return r; }\n"
+        "function drvOther92(v) { var r; for (var k = 0; k < 4; k++) r = new OtherCtor92(v, null, 'o' + k); return r; }\n"
+        "for (var i = 0; i < 100; i++) {\n"
+        "  SloppyCtor92('w' + i, null); OtherCtor92('u' + i, null);\n"
+        "  drvUnder92('w' + i, null); drvFull92('f' + i, null); drvOther92('o' + i);\n"
+        "}\n"
+        "drvUnder92('ALIVE_' + 123, function() {\n"
+        "  Object.defineProperty(Object.prototype, '5', {\n"
+        "    configurable: true,\n"
+        "    get: function() { escCtorUnder = this; return 42; }\n"
+        "  });\n"
+        "});\n"
+        "delete Object.prototype['5'];\n"
+        "drvFull92('FULL_' + 456, function() {\n"
+        "  Object.defineProperty(Object.prototype, '5', {\n"
+        "    configurable: true,\n"
+        "    get: function() { escCtorFull = this; return 43; }\n"
+        "  });\n"
+        "});\n"
+        "delete Object.prototype['5'];\n"
+        "for (var j = 0; j < 8; j++) drvOther92('STOMPED_' + j);\n"
+        "globalThis.__u92_esc = [escCtorUnder, escCtorFull];\n"
+        "out.push('ctor=' + escCtorUnder[0] + ':' + escCtorFull[0] + ':' + escCtorFull[2]);\n"
+        "out.join(' || ');\n";
+
+    char ref_buf[2048];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u92>", JS_EVAL_TYPE_GLOBAL);
+        JS_RunGC(rt);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            JSValue exc = JS_GetException(ctx);
+            const char *es = JS_ToCString(ctx, exc);
+            fprintf(stderr, "U92 exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            if (es)
+                JS_FreeCString(ctx, es);
+            JS_FreeValue(ctx, exc);
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+                if (!strstr(ref_buf, "300,300,300,300,300") || !strstr(ref_buf, "exc=900")) {
+                    fprintf(stderr, "U92 unexpected tier0 baseline: '%s'\n", ref_buf);
+                    bad = 1;
+                }
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U92 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U92 folded elide_args + mapped_args + cf_h_fncall peeling parity: PASS\n");
+    return 0;
+}
+
+static int test_u93_elide_args_loop_proto_and_call_parity(void)
 {
     static const char src[] =
         "(function() {\n"
@@ -10770,12 +11154,12 @@ static int test_u91b_elide_args_loop_proto_and_call_parity(void)
         JS_SetPropertyStr(ctx, g, "__u91_gc", JS_NewCFunction(ctx, u91_run_gc, "__u91_gc", 0));
         JS_FreeValue(ctx, g);
 
-        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u91b>", JS_EVAL_TYPE_GLOBAL);
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u93>", JS_EVAL_TYPE_GLOBAL);
         int bad = 0;
         if (JS_IsException(rv)) {
             JSValue exc = JS_GetException(ctx);
             const char *es = JS_ToCString(ctx, exc);
-            fprintf(stderr, "U91b exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            fprintf(stderr, "U93 exception (mode=%d): %s\n", mode, es ? es : "<null>");
             if (es)
                 JS_FreeCString(ctx, es);
             JS_FreeValue(ctx, exc);
@@ -10787,7 +11171,7 @@ static int test_u91b_elide_args_loop_proto_and_call_parity(void)
             } else if (mode == 0) {
                 snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
             } else if (strcmp(cs, ref_buf) != 0) {
-                fprintf(stderr, "U91b mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                fprintf(stderr, "U93 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
                 bad = 1;
             }
             if (cs)
@@ -10799,7 +11183,7 @@ static int test_u91b_elide_args_loop_proto_and_call_parity(void)
         if (bad)
             return 1;
     }
-    printf("U91b elide_args hot-loop proto getter/delete/throw/ctor/call parity: PASS\n");
+    printf("U93 elide_args hot-loop proto getter/delete/throw/ctor/call parity: PASS\n");
     return 0;
 }
 
@@ -10986,7 +11370,9 @@ int main(void)
         return 1;
     if (test_u91_audit_80ea32a9_gate_ab_parity() != 0)
         return 1;
-    if (test_u91b_elide_args_loop_proto_and_call_parity() != 0)
+    if (test_u92_elide_mapped_args_and_fncall_peeling() != 0)
+        return 1;
+    if (test_u93_elide_args_loop_proto_and_call_parity() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

@@ -2,8 +2,8 @@
 
 tools/x86/linux/arguments.py compiles the complete accepted GNU arguments and
 argument-constructor algorithms with the actual Linux core types. The source
-owners are mingw-arguments.c and mingw-argument-constructor.c;their reviewed
-hashes live in src/x86/linux/abi/arguments.json. No COFF object,Win64 C
+owners are src/common/kernel/ordinary-arguments.c and
+src/common/kernel/ordinary-argument-constructor.c; their reviewed hashes live in src/x86/linux/abi/arguments.json. No COFF object,Win64 C
 aggregate calling convention or private helper prototype is reused. The
 platform adapter lives in src/x86/linux/interpreter-arguments.inc. Existing
 .call identity code is reused only after token-equivalence against its owner.

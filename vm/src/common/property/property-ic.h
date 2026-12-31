@@ -230,6 +230,12 @@ void js_property_ic_slab_register(JSRuntime *, JSPropertyIC *);
 void js_property_ic_slab_unregister(JSRuntime *, JSPropertyIC *);
 void js_property_ic_proto_index_add(JSRuntime *, JSObject *, JSPropertyIC *);
 size_t js_property_ic_free_proto_index(JSRuntime *);
+#if defined(QJS_BASELINE_JIT)
+void qjs_tjit_invalidate_elided_args(JSContext *ctx, JSObject *p);
+#endif
+#if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+void qjs_wjit_invalidate_elided_args(JSContext *ctx, JSObject *p);
+#endif
 static inline void js_property_ic_invalidate_proto(JSContext *ctx, JSObject *p)
 {
     if (unlikely(p->is_prototype)) {
@@ -241,6 +247,13 @@ static inline void js_property_ic_invalidate_proto(JSContext *ctx, JSObject *p)
         js_property_ic_bump_mega_epoch(ctx->rt);
         if (ctx->rt->property_ic_epoch)
             ctx->rt->property_ic_epoch++;
+#if defined(QJS_BASELINE_JIT)
+        if (unlikely(ctx->rt->tjit_rt != NULL))
+            qjs_tjit_invalidate_elided_args(ctx, p);
+#endif
+#if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+        qjs_wjit_invalidate_elided_args(ctx, p);
+#endif
     }
 }
 

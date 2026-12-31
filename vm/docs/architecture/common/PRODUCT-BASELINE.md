@@ -1,5 +1,18 @@
 # QuickJS-Turbo performance baseline
 
+## v0.18.0-turbo.5 · execution modes
+
+[Release build `519b40b5`](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) · December 31, 2026 · Ryzen 3 3300X · WSL2 · CPU 2
+
+| V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 3,231.5 | 2,067.5 | 1,007.5 | 1.56× | 3.21× |
+| WASI · Wasmtime 48 | 946.5 | 950.5 | 685.5 | 0.996× | 1.38× |
+
+The Linux CLI used 208.7 MiB peak RSS by default and 182.8 MiB with native JIT disabled. Wasmtime used 114.7 and 114.5 MiB respectively, including host memory. The Wasmtime comparison covers WJIT L1. Read the [case results](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md#calls-from-c-into-javascript) for the C → JS measurement.
+
+## Interpreter archive · v0.18.0-turbo.4
+
 We measured **v0.18.0-turbo.4** on December 19, 2026. The two Macs ran [`803b431c`](https://github.com/rowanellis-113/quickjs-turbo/commit/803b431c). The other six targets ran [`faa017e4`](https://github.com/rowanellis-113/quickjs-turbo/commit/faa017e4). [Turbo.4 SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.4).
 
 [Eight-platform turbo.4 report](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md)
@@ -69,6 +82,12 @@ The following measurements come from [the turbo.9 archive](../../benchmarks/turb
 | `typescript-compiler.js` | 1,228.6 KiB | 2,726,872 B (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
 ## Release SDKs and verification
+
+### `v0.18.0-turbo.5`
+
+- [SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release notes](../../releases/v0.18.0-turbo.5.md) · [Build and ABI checks](BUILDING.md)
+- Default-on strict-W^X Baseline JIT (`QJS_BASELINE_JIT=AUTO`, `TJIT+RJIT`) across all seven 64-bit native targets, native `ANDROID_X86_64` TVM backend, adaptive Wasm32 `WJIT`, unified QBC v2 for scripts and ES modules (`qjsc` default), and elided read-only mapped `arguments` + `Function.prototype.call` peeling (#61, #62, #64, #65, #72, #73).
+- [Release measurements](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) · [Earlier PR #64 builds](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md#development-builds-from-pr-64)
 
 ### `v0.18.0-turbo.4`
 
@@ -271,3 +290,4 @@ Cold-Worker Heap (`cold_heap_probe_t4` on `6ed860a` `libqjs.a`, exact binary KiB
 | `v0.18.0-turbo.2` | 2026-12-15 | 2,428.1 | 2.07× (0.18.0) | Hybrid GC Wave G1 (#37, `EarleyBoyer` +3.25% Linux / +2.75% MSVC), opt-in GUI Frame-Budget GC Scheduler Wave G1.5 (#38, 54k unmount 377× lower P50, real `nsh-engine` 0 drops), sanitizer CI (#39) & 2026-12-15 audit closures on Linux x86-64 (`4581f664`, `103.5%` vs Node `--jitless`, micro56 `35.35 ns/op`, JetStream-17 `123.63 ms` [`-1.23%` vs t.1], `nsh_jscall` `70.50 ns`, Native npm100 `31.47 ms` [`1.42×` NG]) |
 | `v0.18.0-turbo.3` | 2026-12-16 | 2,433.0 | 2.09× (0.18.0) | Unified QBC v2 lazy mmap bytecode & multi-entry closures (#41, #45, `0.57 ms` / `-61.3%` boot heap), Capsid v0.6.1 density & embedder guards (#44), and 2026-12-16 audit closures (#43) on Linux x86-64 (`60cf9195`, `105.4%` vs Node `--jitless`, micro56 `35.54 ns/op`, JetStream-17 `124.08 ms` [`-0.60%` vs t.2], `nsh_jscall` `73.29 ns`, Native npm100 `31.75 ms` [`1.40×` NG]) |
 | `v0.18.0-turbo.4` | 2026-12-19 | 2,397.2 | 2.08× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.4/linux-x86_64.md) (`faa017e4`) reached 104.9% of Node `--jitless`. In the same session, turbo.3 scored 2,387.9. Turbo.4 took 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. |
+| `v0.18.0-turbo.5` | 2026-12-31 | 3,231.5 | 3.21× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) (`519b40b5`) with TJIT and RJIT enabled. The same CLI scored 2,067.5 with `QJS_BASELINE_JIT=0`. |

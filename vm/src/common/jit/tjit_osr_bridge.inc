@@ -512,7 +512,7 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
         tjit_unwind_stack_vals(callee_ctx, lframe.cst.sp, stack_buf);
     }
     if (unlikely(lframe.cst.sf != NULL)) {
-        if (unlikely(vrc != 0))
+        if (unlikely(lframe.cst.sf->var_ref_count != 0))
             tjit_close_var_refs_fast(rt, lframe.cst.sf);
         rt->current_stack_frame = lframe.cst.sf->prev_frame;
     }

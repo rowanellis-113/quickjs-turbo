@@ -178,6 +178,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
       - name: Install WASI SDK 34, Wasmtime 48.0.11 & Ninja
         shell: bash
         run: |
@@ -205,7 +209,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
             -DWASI_SDK_PREFIX="$WASI_SDK" \
             -DCMAKE_BUILD_TYPE=Release \
-            -DQJS_BUILD_CLI=OFF \
+            -DQJS_BUILD_CLI=ON \
             -DQJS_FRAME_BUILD_TESTS=ON \
             -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
           cmake --build build/wasi-fuzz --target wjit-test-fuzz-diff --parallel 4

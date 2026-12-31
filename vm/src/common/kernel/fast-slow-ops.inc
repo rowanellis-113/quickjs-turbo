@@ -405,7 +405,12 @@ static int qjs_fast_push_spread_call(JSFrameRegisterState *state, JSFrame *paren
 #if !defined(_WIN32)
         if (!target) {
             JSFunctionBytecode *cand = fn_obj->u.func.function_bytecode;
-            if (JS_LinuxArgumentsAdmit(cand)) {
+            bool admit = JS_LinuxArgumentsAdmit(cand);
+#ifdef QJS_TJIT_ARCH_OK
+            if (admit && unlikely(rt->tjit_rt != NULL) && tjit_linux_bump_and_should_tier_up(cand))
+                admit = false;
+#endif
+            if (admit) {
                 target = cand;
                 is_arg_kind = true;
             }

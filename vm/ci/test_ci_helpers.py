@@ -1171,6 +1171,14 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
 
     def test_readme_svg_charts_are_fresh(self) -> None:
         script = Path(__file__).resolve().parent / "generate_readme_charts.py"
+        spec = importlib.util.spec_from_file_location("qjs_generate_readme_charts", script)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertFalse(mod._is_candidate_cohort("v0.18.0-turbo.4", "v0.18.0-turbo.5"))
+        self.assertFalse(mod._is_candidate_cohort("v0.18.0-turbo.5", "v0.18.0-turbo.5"))
+        self.assertTrue(mod._is_candidate_cohort("v0.18.0-turbo.5", "v0.18.0-turbo.4"))
+        self.assertTrue(mod._is_candidate_cohort("v0.18.0-turbo.5-rc.1", "v0.18.0-turbo.5"))
         proc = subprocess.run(
             [sys.executable, "-B", str(script), "--check"],
             capture_output=True,
@@ -1178,6 +1186,11 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        native_svg = (
+            Path(__file__).resolve().parents[2]
+            / "vm/docs/architecture/common/assets/bench-native-dark.svg"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("v0.18.0-turbo.4 candidate", native_svg)
 
     def test_test262_ic_off_workflow_and_env_forwarding(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
@@ -1785,15 +1798,16 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("## Highlights in `v0.18.0-turbo.4`", notes_text)
+            self.assertIn("## Highlights in `v0.18.0-turbo.5`", notes_text)
             self.assertNotIn("Draft release notes", notes_text)
-            self.assertIn("v0.18.0-turbo.3...v0.18.0-turbo.4", notes_text)
+            self.assertIn("v0.18.0-turbo.4...v0.18.0-turbo.5", notes_text)
             self.assertIn("BENCHMARK-turbo.4.md", notes_text)
             self.assertNotIn("](../benchmarks/", notes_text)
             self.assertIn("d7215b0ad3fc2c562e8317fd9bca058fd4863804", notes_text)
-            self.assertIn("QJS_SetGCScheduler", notes_text)
-            self.assertIn("QJS_WriteLazyBytecodeEntries", notes_text)
-            self.assertIn("QJS_TURBO_OPT_FAST_POOLS_ON", notes_text)
+            self.assertIn("QJS_BASELINE_JIT=AUTO", notes_text)
+            self.assertIn("ANDROID_X86_64", notes_text)
+            self.assertIn("QJS_WASM_JIT=AUTO", notes_text)
+            self.assertIn("QJS_READ_OBJ_LAZY_METHODS", notes_text)
             self.assertIn("WASM32_TURBO", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
@@ -2268,7 +2282,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
         self.assertIn("qjs_lre_compile_cached", prod_doc)
-        self.assertIn("v0.18.0-turbo.4", prod_doc)
+        self.assertIn("v0.18.0-turbo.5", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

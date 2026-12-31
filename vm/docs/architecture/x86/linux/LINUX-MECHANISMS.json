@@ -6,7 +6,7 @@
     "msvc_receipts": 143,
     "mingw_receipts": 144,
     "union_receipt_units": 181,
-    "generator": "tools/x86/linux/inventory-mechanisms.py",
+    "generator": "historical inventory snapshot (retired offline script)",
     "inputs": "Explicit accepted SDK and Linux build; optional audit only, never a product build dependency",
     "meaning": "Exact accepted status/enabled/site decisions with source-tool references; units are not optimization counts or Linux execution proof"
   },
@@ -103,7 +103,7 @@
     },
     {
       "family": "JSON parser, writer, reviver and source records",
-      "windows_reference": "json-serializer.py, json-callback.py and src/json",
+      "windows_reference": "json-serializer.py and src/json (historical json-callback.py retired)",
       "linux_route": "Complete source-owned parser/writer, value/ASCII-source/Unicode-code-unit reviver chain, readonly/owned replacer, live-buffer direct quote and typed toJSON slot cache; actual GCC SysV types and shared prepared capsule",
       "evidence": "json-family-r4 strict build:272 CTests, ELF/CFI/PIC/CET and installed direct JSON API consumer;130-check stock/prior golden,15 control cases,509/553 fault injections;actual private algorithm/prepared blocks and95 toJSON cache-success hits (0 OFF);byte-identical fully tested r3 runner matches portable65/81152 inherited failures,31 fixed,0 new/changed",
       "historical_stage_remaining": "Whole-image performance, final cross-platform source-package qualification and remaining non-JSON mechanism families; the inherited366-byte original-mode allocation fault remains a retained failing reproducer, not a passed sweep",
@@ -227,7 +227,7 @@
     {
       "id": "apply_forward",
       "sources": [
-        "src/x86/win64/mingw64/mingw-apply-forward.c"
+        "src/common/kernel/apply-forward.c"
       ],
       "windows_profiles": [
         "mingw"
@@ -242,7 +242,7 @@
     {
       "id": "argument_constructor",
       "sources": [
-        "src/x86/win64/mingw64/mingw-argument-constructor.c"
+        "src/common/kernel/ordinary-argument-constructor.c"
       ],
       "windows_profiles": [
         "mingw"
@@ -257,7 +257,7 @@
     {
       "id": "arguments",
       "sources": [
-        "src/x86/win64/mingw64/mingw-arguments.c"
+        "src/common/kernel/ordinary-arguments.c"
       ],
       "windows_profiles": [
         "mingw"
@@ -451,7 +451,7 @@
     {
       "id": "ordinary_literal",
       "sources": [
-        "src/x86/win64/mingw64/mingw-ordinary_literal.c"
+        "src/common/kernel/ordinary-literal.c"
       ],
       "windows_profiles": [
         "mingw"
@@ -582,7 +582,7 @@
     {
       "id": "string_index",
       "sources": [
-        "src/x86/win64/mingw64/mingw-string_index.c"
+        "src/common/kernel/string-index.c"
       ],
       "windows_profiles": [
         "mingw"

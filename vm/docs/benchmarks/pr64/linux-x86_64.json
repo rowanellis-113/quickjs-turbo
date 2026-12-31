@@ -28,8 +28,9 @@
       "sha256": "543c0fc5895c3ad6fe2aee524a28a8e2b1cf28a99b2f89ec197b25e9f7ea4632"
     },
     "ng": {
-      "label": "QuickJS-NG 0.18.0",
-      "commit": "latest",
+      "label": "QuickJS-NG 0.19.0",
+      "commit": "v0.19.0",
+      "version": "0.19.0",
       "sha256": "1bf48c8ed4b055afc84af5b8a74f13ae8d25926462fad3af787c8983628d60ca"
     }
   },

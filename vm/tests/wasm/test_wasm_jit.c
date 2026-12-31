@@ -238,7 +238,119 @@ static const char *DIFF_SUITE_JS =
     "  }\n"
     "  for (let k = 0; k < 12; k++) out.push(nestedTailDeopt(4, k));\n"
     "\n"
-    "  /* 7. Arguments proto delete/throw unwind + escaped ctor arguments + fn.call parity */\n"
+    "  /* 7. Elided read-only arguments (strict & mapped), Function.prototype.call peeling,\n"
+    "   *    sloppy primitive thisArg, ES6 class .call rejection, and Object.prototype getter coherence */\n"
+    "  function sloppyEmit(type) {\n"
+    "    const len = arguments.length;\n"
+    "    const fn = this.handlers[type];\n"
+    "    if (len === 1) return fn.call(this);\n"
+    "    if (len === 2) return fn.call(this, arguments[1]);\n"
+    "    if (len === 3) return fn.call(this, arguments[1], arguments[2]);\n"
+    "    let acc = 0;\n"
+    "    for (let i = 1; i < len; i++) acc += fn.call(this, arguments[i]);\n"
+    "    return acc;\n"
+    "  }\n"
+    "  function strictEmit(type) {\n"
+    "    'use strict';\n"
+    "    const len = arguments.length;\n"
+    "    const fn = this.handlers[type];\n"
+    "    if (len === 2) return fn.call(this, arguments[1]);\n"
+    "    if (len === 3) return fn.call(this, arguments[1], arguments[2]);\n"
+    "    return fn.call(this, arguments[1], arguments[2], arguments[3]);\n"
+    "  }\n"
+    "  const emitter = {\n"
+    "    base: 7,\n"
+    "    handlers: {\n"
+    "      a(x, y) { return this.base + (x | 0) + ((y || 0) * 2); },\n"
+    "      b(x, y, z) { 'use strict'; return this.base + x + y + z; },\n"
+    "      c(x) { if (x < 0) throw new RangeError('emit:' + x); return this.base + x; },\n"
+    "    },\n"
+    "    emit: sloppyEmit,\n"
+    "    semit: strictEmit,\n"
+    "  };\n"
+    "  for (let k = 0; k < 40; k++) {\n"
+    "    out.push(emitter.emit('a'));\n"
+    "    out.push(emitter.emit('a', k));\n"
+    "    out.push(emitter.emit('a', k, k + 1));\n"
+    "    out.push(emitter.emit('a', 1, 2, 3));\n"
+    "    out.push(emitter.semit('b', k, 2, 3));\n"
+    "  }\n"
+    "  let emitErr = '';\n"
+    "  try { emitter.emit('c', -5); } catch (e) { emitErr = e.message; }\n"
+    "  out.push(emitErr);\n"
+    "\n"
+    "  function sloppyThisType(a) { return typeof this + ':' + (this instanceof String ? this.valueOf() : '') + ':' + a; }\n"
+    "  function strictThisType(a) { 'use strict'; return typeof this + ':' + String(this) + ':' + a; }\n"
+    "  for (let k = 0; k < 35; k++) {\n"
+    "    const dyn = 's' + k;\n"
+    "    out.push(sloppyThisType.call(dyn, k));\n"
+    "    out.push(sloppyThisType.call(null, k));\n"
+    "    out.push(strictThisType.call(dyn, k));\n"
+    "    out.push(strictThisType.call(undefined, k));\n"
+    "  }\n"
+    "  class BaseCtor {}\n"
+    "  class SubCtor extends BaseCtor {}\n"
+    "  let clsErr = 0;\n"
+    "  for (let k = 0; k < 25; k++) {\n"
+    "    try { BaseCtor.call({}); } catch (e) { if (e instanceof TypeError) clsErr++; }\n"
+    "    try { SubCtor.call({}); } catch (e) { if (e instanceof TypeError) clsErr++; }\n"
+    "  }\n"
+    "  out.push(clsErr);\n"
+    "\n"
+    "  function mappedCalleeCheck(x, kCallee, kToStr) {\n"
+    "    return arguments.length + ':' + arguments[0] + ':' + arguments[5] + ':' + (arguments[kCallee] === mappedCalleeCheck) + ':' + (arguments[kToStr] === Object.prototype.toString);\n"
+    "  }\n"
+    "  function strictCalleeCheck(x) {\n"
+    "    'use strict';\n"
+    "    return arguments[x];\n"
+    "  }\n"
+    "  for (let k = 0; k < 35; k++) {\n"
+    "    out.push(mappedCalleeCheck(k, 'callee', 'toString'));\n"
+    "    out.push(strictCalleeCheck(0));\n"
+    "  }\n"
+    "  let strictCalleeErr = 0;\n"
+    "  try { strictCalleeCheck('callee'); } catch (e) { if (e instanceof TypeError) strictCalleeErr = 1; }\n"
+    "  out.push(strictCalleeErr);\n"
+    "\n"
+    "  function protoSyncCheck(a, hk) {\n"
+    "    const k1 = arguments[0];\n"
+    "    const k2 = arguments[hk];\n"
+    "    const k3 = arguments[0];\n"
+    "    return a + ':' + k1 + ':' + k2 + ':' + k3 + ':' + arguments.length;\n"
+    "  }\n"
+    "  for (let k = 0; k < 35; k++) out.push(protoSyncCheck(10 + k, '__wjit_ev_hook__'));\n"
+    "  Object.defineProperty(Object.prototype, '__wjit_ev_hook__', {\n"
+    "    configurable: true,\n"
+    "    get() { this[0] = 999; this.length = 77; return 42; },\n"
+    "  });\n"
+    "  try {\n"
+    "    out.push(protoSyncCheck(10, '__wjit_ev_hook__'));\n"
+    "    out.push(protoSyncCheck(20, '__wjit_ev_hook__'));\n"
+    "  } finally {\n"
+    "    delete Object.prototype.__wjit_ev_hook__;\n"
+    "  }\n"
+    "\n"
+    "  function midFrameProtoMut(a, keyObj) {\n"
+    "    const r = arguments[keyObj];\n"
+    "    return a + ':' + r + ':' + arguments[0] + ':' + arguments.length;\n"
+    "  }\n"
+    "  for (let k = 0; k < 35; k++) out.push(midFrameProtoMut(10, 0));\n"
+    "  const mutKey = {\n"
+    "    toString() {\n"
+    "      Object.defineProperty(Object.prototype, '__wjit_mid_hook__', {\n"
+    "        configurable: true,\n"
+    "        get() { this[0] = 888; this.length = 55; return 33; },\n"
+    "      });\n"
+    "      return '__wjit_mid_hook__';\n"
+    "    },\n"
+    "  };\n"
+    "  try {\n"
+    "    out.push(midFrameProtoMut(10, mutKey));\n"
+    "  } finally {\n"
+    "    delete Object.prototype.__wjit_mid_hook__;\n"
+    "  }\n"
+    "\n"
+    "  /* 8. Arguments proto delete/throw unwind + escaped ctor arguments (incl. elided) + fn.call parity */\n"
     "  function wUnderArgDel(a, b) {\n"
     "    let s = 0;\n"
     "    for (let k = 0; k < 8; k++) s += (Number(arguments[1]) || 0) + (Number(a) || 0);\n"
@@ -250,10 +362,12 @@ static const char *DIFF_SUITE_JS =
     "    return hit + ':' + a + ':' + arguments[0];\n"
     "  }\n"
     "  function WSloppyCtor(x) { x = x + 5; return arguments; }\n"
+    "  function WSloppyElidedCtor(x) { this.x = x; return arguments[1]; }\n"
     "  function wCallLeaf(u, v) { return (this ? (this.w | 0) : 0) + (u | 0) * 2 + (v | 0); }\n"
     "  for (let k = 0; k < 25; k++) {\n"
     "    wUnderArgDel(k);\n"
     "    wGetterThrow(k);\n"
+    "    new WSloppyElidedCtor(k);\n"
     "    wCallLeaf.call({ w: k }, k, k + 1);\n"
     "  }\n"
     "  try {\n"
@@ -267,6 +381,13 @@ static const char *DIFF_SUITE_JS =
     "      configurable: true, get() { this[0] = 333; throw new Error('wboom'); }\n"
     "    });\n"
     "    out.push('wth=' + wGetterThrow(8));\n"
+    "  } finally { delete Object.prototype[1]; }\n"
+    "  try {\n"
+    "    Object.defineProperty(Object.prototype, '1', {\n"
+    "      configurable: true, get() { this[0] = 444; return this; }\n"
+    "    });\n"
+    "    const wElCtor = new WSloppyElidedCtor(17);\n"
+    "    out.push('welctor=' + wElCtor[0] + ':' + wElCtor.length);\n"
     "  } finally { delete Object.prototype[1]; }\n"
     "  const wEsc = [];\n"
     "  for (let k = 0; k < 20; k++) wEsc.push(new WSloppyCtor(k));\n"
@@ -514,6 +635,108 @@ int main(void)
         JS_FreeContext(cap_ctx);
         JS_FreeRuntime(cap_rt);
         assert(cap_ta.live_allocs == 0 && cap_ta.live_bytes == 0);
+    }
+
+    /* 4. Verify elided `arguments` functions recover cleanly to WJIT after Object.prototype
+     *    JS_AutoInitProperty (both outside & inside active WJIT stack) AND invalidate across realms. */
+    if (active_layer > 0u) {
+        TrackAlloc ev_ta = {0};
+        JSRuntime *ev_rt = JS_NewRuntime2(&track_mf, &ev_ta);
+        assert(ev_rt != NULL);
+        JSContext *ev_ctx = JS_NewContext(ev_rt);
+        assert(ev_ctx != NULL);
+
+        const char *ev_setup =
+            "function evEmit(type) {\n"
+            "  const fn = this.h[type];\n"
+            "  const len = arguments.length;\n"
+            "  if (len === 2) return fn.call(this, arguments[1]);\n"
+            "  return fn.call(this, arguments[1], arguments[2]);\n"
+            "}\n"
+            "var __evObj = {\n"
+            "  base: 5,\n"
+            "  h: {\n"
+            "    a(x, y) { return this.base + x + (y || 0); },\n"
+            "    init(x) { ({}).hasOwnProperty('base'); ({}).valueOf(); return this.base + x; },\n"
+            "  },\n"
+            "  emit: evEmit,\n"
+            "};\n"
+            "function runEv(n, key) {\n"
+            "  let s = 0;\n"
+            "  for (let i = 0; i < n; i++) s += __evObj.emit(key, i & 7, 1);\n"
+            "  return s;\n"
+            "}\n";
+        JSValue sv =
+            JS_Eval(ev_ctx, ev_setup, strlen(ev_setup), "<wjit-ev-setup>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(sv));
+        JS_FreeValue(ev_ctx, sv);
+
+        /* Warm up evEmit into WJIT (L1/L2) */
+        JSValue v1 = JS_Eval(ev_ctx, "runEv(50, 'a')", 14, "<wjit-ev-warm>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(v1));
+        JS_FreeValue(ev_ctx, v1);
+
+        /* Trigger Object.prototype JS_AutoInitProperty both externally (`toString`)
+         * and while `evEmit` is active on the WJIT stack (`hasOwnProperty` + `valueOf`) */
+        JSValue v2 = JS_Eval(ev_ctx, "({}).toString(); __evObj.emit('init', 3);", 41,
+                             "<wjit-ev-autoinit>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(v2));
+        JS_FreeValue(ev_ctx, v2);
+
+        /* Subsequent calls MUST re-warm and re-enter WJIT (NOT permanently DECLINED!) */
+        uint32_t eb[QJS_WJIT_STAT_COUNT] = {0}, ea[QJS_WJIT_STAT_COUNT] = {0};
+        (void)QJS_WasmJitGetStats(eb);
+        JSValue v3 = JS_Eval(ev_ctx, "runEv(80, 'a')", 14, "<wjit-ev-rewarm>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(v3));
+        JS_FreeValue(ev_ctx, v3);
+        (void)QJS_WasmJitGetStats(ea);
+        uint32_t ent_idx =
+            (active_layer == 2u) ? QJS_WJIT_STAT_L2_ENTRIES : QJS_WJIT_STAT_L1_ENTRIES;
+        assert(ea[ent_idx] >= eb[ent_idx] + 20u);
+
+        /* Cross-realm invalidation: realm B mutates realm A's Object.prototype */
+        JSContext *ev_ctx2 = JS_NewContext(ev_rt);
+        assert(ev_ctx2 != NULL);
+        const char *xr_setup =
+            "function xrCheck(a, hk) {\n"
+            "  const k1 = arguments[0];\n"
+            "  const k2 = arguments[hk];\n"
+            "  const k3 = arguments[0];\n"
+            "  return a + ':' + k1 + ':' + k2 + ':' + k3 + ':' + arguments.length;\n"
+            "}\n"
+            "for (let i = 0; i < 40; i++) xrCheck(10, '__xr_hook__');\n";
+        JSValue xv1 =
+            JS_Eval(ev_ctx, xr_setup, strlen(xr_setup), "<wjit-xr-a>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(xv1));
+        JS_FreeValue(ev_ctx, xv1);
+
+        JSValue a_oproto =
+            JS_Eval(ev_ctx, "Object.prototype", 16, "<wjit-xr-op>", JS_EVAL_TYPE_GLOBAL);
+        assert(JS_IsObject(a_oproto));
+        JSValue g2 = JS_GetGlobalObject(ev_ctx2);
+        assert(JS_SetPropertyStr(ev_ctx2, g2, "__otherProto", a_oproto) >= 0);
+        JS_FreeValue(ev_ctx2, g2);
+
+        const char *xr_mut = "Object.defineProperty(__otherProto, '__xr_hook__', {\n"
+                             "  configurable: true,\n"
+                             "  get() { this[0] = 999; this.length = 77; return 42; },\n"
+                             "});\n";
+        JSValue xm = JS_Eval(ev_ctx2, xr_mut, strlen(xr_mut), "<wjit-xr-b>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(xm));
+        JS_FreeValue(ev_ctx2, xm);
+
+        JSValue xr_res =
+            JS_Eval(ev_ctx, "xrCheck(10, '__xr_hook__')", 26, "<wjit-xr-chk>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(xr_res));
+        const char *xr_s = JS_ToCString(ev_ctx, xr_res);
+        assert(xr_s != NULL && strcmp(xr_s, "999:10:42:999:77") == 0);
+        JS_FreeCString(ev_ctx, xr_s);
+        JS_FreeValue(ev_ctx, xr_res);
+
+        JS_FreeContext(ev_ctx2);
+        JS_FreeContext(ev_ctx);
+        JS_FreeRuntime(ev_rt);
+        assert(ev_ta.live_allocs == 0 && ev_ta.live_bytes == 0);
     }
     return 0;
 }

@@ -120,7 +120,7 @@ JSValue JS_FrameArgumentsRootBridge(JSContext *,JSValueConst,JSValueConst,JSValu
         core = replace_one(
             core, marker, "\n" + decl + marker, "actual typed argument root declarations"
         )
-        has_tjit = "JSRuntime.tjit_rt" in layout["offsets"]
+        has_tjit = "tjit_rt" in core or "JSRuntime.tjit_rt" in layout["offsets"]
         tjit_arg_bump = (
             "        JSFunctionBytecode *_ab=JS_VALUE_GET_OBJ(func_obj)->u.func.function_bytecode;\n"
             "        if (unlikely(ctx->rt->tjit_rt!=NULL) && !_ab->tjit_code && _ab->tjit_hotness!=UINT32_MAX && tjit_is_enabled_rt(ctx->rt)) {\n"

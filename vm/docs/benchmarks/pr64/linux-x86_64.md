@@ -1,5 +1,7 @@
 # v0.18.0-turbo.pr64 · Linux x86-64 (`LINUX_X86_64`)
 
+> **Reference version.** The archived binary with SHA-256 `1bf48c8ed4b0…` in the table below reports `0.19.0` with `qjs-ng --version`. Turbo embeds QuickJS-NG `0.18.0`. The December 31 version correction leaves the measurements unchanged.
+
 Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 · GCC 13.3.0 (-O3)` · Date: `2026-12-29` · Affinity: `taskset -c 2`
 
 > **Session note**: `QuickJS-Turbo TJIT` was built at `9cabaf0b` (x86-64 codegen identical to `ff5ddf55` / `43e39488`) and benchmarked on the same host (`taskset -c 2`) against the `03a91cc8` peer cohort (`turbo-tvm`, `portable`, `bellard`, `ng`); `nsh_jscall` was measured in 5 interleaved rounds across all 4 engines. `micro56` reports the true 56-case geometric mean (`ns/op`, excluding `sort_bench`); `sort_bench` (`sum_us`) and the legacy 57-case index are listed separately below.
@@ -10,7 +12,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | QuickJS-Turbo TVM (0.18.0-turbo.pr64) | 2,337.0 | 30.51 | 134.95 | 73.17 | 285.90 |
 | QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64) | 1,643.0 | 41.57 | 185.74 | 78.33 | 292.42 |
 | Bellard QuickJS 2026-06-04 | 1,320.0 | — | — | — | — |
-| QuickJS-NG 0.18.0 | 1,147.0 | 53.49 | 385.34 | 99.93 | 429.70 |
+| QuickJS-NG 0.19.0 | 1,147.0 | 53.49 | 385.34 | 99.93 | 429.70 |
 
 ## Sorting and legacy micro57 index
 
@@ -19,7 +21,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | QuickJS-Turbo TJIT (0.18.0-turbo.pr64) | 0.470 | 16.29 |
 | QuickJS-Turbo TVM (0.18.0-turbo.pr64) | 0.460 | 28.35 |
 | QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64) | 1.680 | 39.29 |
-| QuickJS-NG 0.18.0 | 1.480 | 50.23 |
+| QuickJS-NG 0.19.0 | 1.480 | 50.23 |
 
 > **Summary (`v0.18.0-turbo.pr64`, `taskset -c 2`)**: Turbo TJIT V8-v7 `3,765.0` (`1.61×` TVM, `2.29×` PORTABLE, `2.85×` Bellard, `3.28×` NG; RayTrace `4,556.0`), micro56 `17.35 ns/op` (`1.76×` TVM, `2.40×` PORTABLE, `3.08×` NG), JetStream-10 `80.79 ms` (`1.67×` TVM, `2.30×` PORTABLE, `4.77×` NG), and nsh_jscall `64.47 ns` all-6 / `238.35 ns` reactive (`1.55×` / `1.80×` NG).
 
@@ -136,7 +138,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | QuickJS-Turbo TVM (0.18.0-turbo.pr64) | 03a91cc85e6e | c1a068dff4df3834cf58955be96cf662a87e1b22bd657af5074e9764eb5fcb75 |
 | QuickJS-Turbo PORTABLE (0.18.0-turbo.pr64) | 03a91cc85e6e | 1c96c9982343754da78744be3c4b2de823c5831a0adad70524d69d1fa43d7cc4 |
 | Bellard QuickJS 2026-06-04 | 2026-06-04 | 543c0fc5895c3ad6fe2aee524a28a8e2b1cf28a99b2f89ec197b25e9f7ea4632 |
-| QuickJS-NG 0.18.0 | latest | 1bf48c8ed4b055afc84af5b8a74f13ae8d25926462fad3af787c8983628d60ca |
+| QuickJS-NG 0.19.0 | v0.19.0 | 1bf48c8ed4b055afc84af5b8a74f13ae8d25926462fad3af787c8983628d60ca |
 | QuickJS-Turbo TJIT (0.18.0-turbo.pr64) (`nsh_jscall`) | 9cabaf0bd3fce0654f96ad3953b3b8eafa46486a | 6c12740ca89d1c4bc27ae989a288ca554d4ab1c510e9541a76712cea50d3f6af |
 
 [Raw runs, inputs and validation fingerprints](linux-x86_64.json)

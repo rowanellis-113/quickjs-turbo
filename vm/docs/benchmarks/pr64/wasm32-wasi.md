@@ -1,5 +1,7 @@
 # v0.18.0-turbo.pr64 · WebAssembly 32-bit WASI (`WASM32_TURBO` + WJIT)
 
+> **Reference version.** The archived binary with SHA-256 `b4e3e7a28f05…` in the table below reports `0.19.0` with `wasmtime qjs-wasm-ng.wasm --version`. Turbo embeds QuickJS-NG `0.18.0`. The December 31 version correction leaves the measurements unchanged.
+
 Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 · wasmtime 48.0.11` · Date: `2026-12-29` · Engine commit: `03a91cc85e6e` (WASI/WJIT codegen unchanged) · Affinity: `taskset -c 2`
 
 | Engine | V8-v7 score ↑ | JetStream-11 body ms ↓ | micro56 ns/op ↓ | nsh_jscall all-6 ns ↓ | nsh_jscall reactive ns ↓ |
@@ -7,7 +9,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | QuickJS-Turbo TVM+WJIT (`WASM32_TURBO`) | 1,051.0 | 180.53 | 71.26 | 143.94 | 493.89 |
 | QuickJS-Turbo PORTABLE+WJIT | 933.0 | 191.93 | 82.06 | 158.71 | 527.49 |
 | Bellard QuickJS WASI | 783.0 | 244.52 | — | — | — |
-| QuickJS-NG WASI | 712.0 | 274.33 | 108.07 | 160.94 | 699.01 |
+| QuickJS-NG 0.19.0 WASI | 712.0 | 274.33 | 108.07 | 160.94 | 699.01 |
 
 ## Sorting and legacy micro57 index
 
@@ -15,13 +17,13 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | --- | ---: | ---: |
 | QuickJS-Turbo TVM+WJIT (`WASM32_TURBO`) | 2.830 | 67.34 |
 | QuickJS-Turbo PORTABLE+WJIT | 2.830 | 77.36 |
-| QuickJS-NG WASI | 2.710 | 101.30 |
+| QuickJS-NG 0.19.0 WASI | 2.710 | 101.30 |
 
 > **Same-host WASI comparison (`wasmtime 48.0.11`, `taskset -c 2`)**: Turbo TVM+WJIT V8-v7 `1,051.0` (`1.13×` PORTABLE+WJIT, `1.34×` Bellard, `1.48×` NG), JetStream-11 `180.53 ms` (`1.06×` PORTABLE+WJIT, `1.35×` Bellard, `1.52×` NG), micro56 `71.26 ns/op` (`1.15×` PORTABLE+WJIT, `1.52×` NG), and nsh_jscall `143.94 ns` all-6 (`1.10×` PORTABLE+WJIT, `1.12×` NG).
 
 ## V8-v7 scores ↑
 
-| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | Bellard WASI | QuickJS-NG WASI |
+| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | Bellard WASI | QuickJS-NG 0.19.0 WASI |
 | --- | ---: | ---: | ---: | ---: |
 | Richards | 530.0 | 444.0 | 498.0 | 465.0 |
 | DeltaBlue | 651.0 | 515.0 | 586.0 | 559.0 |
@@ -35,7 +37,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 
 ## JetStream-11 body time (ms) ↓
 
-| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | Bellard WASI | QuickJS-NG WASI |
+| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | Bellard WASI | QuickJS-NG 0.19.0 WASI |
 | --- | ---: | ---: | ---: | ---: |
 | Air | 63.67 | 72.60 | 86.75 | 99.52 |
 | Babylon | 117.03 | 128.22 | 139.78 | 149.96 |
@@ -52,7 +54,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 
 ## micro56 latency (ns/op) ↓
 
-| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | QuickJS-NG WASI |
+| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | QuickJS-NG 0.19.0 WASI |
 | --- | ---: | ---: | ---: |
 | empty_loop | 9.22 | 10.35 | 31.20 |
 | date_now | 182.90 | 197.20 | 211.00 |
@@ -114,7 +116,7 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 
 ## C-to-JS reactive root `JS_Call` (`nsh_jscall`, ns ↓)
 
-| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | QuickJS-NG WASI |
+| Workload | Turbo TVM+WJIT | Turbo PORTABLE+WJIT | QuickJS-NG 0.19.0 WASI |
 | --- | ---: | ---: | ---: |
 | 0a. leaf_floor (non-closure) | 37.3 | 40.8 | 25.8 |
 | 0b. closure_leaf (captured k) | 38.5 | 41.7 | 27.7 |
@@ -132,6 +134,6 @@ Host: `AMD Ryzen 3 3300X 4-Core Processor · Linux 6.6.87.2-microsoft-standard-W
 | QuickJS-Turbo TVM+WJIT (`WASM32_TURBO`) | qjs-wasm-turbo-tjit.wasm | f7dded293f240b64f6ebfe514eb87f653d715da278199a178e2657d0d0944f4c |
 | QuickJS-Turbo PORTABLE+WJIT | qjs-wasm-portable.wasm | a8ce04b5b69c6f6aa277566d44d5846f7048796c1cc55516dbceb684194052c7 |
 | Bellard QuickJS WASI | qjs-wasm-bellard.wasm | e8be973317114f86f5cc003d5db13e439642c18110abbe99139596ef39ec67ed |
-| QuickJS-NG WASI | qjs-wasm-ng.wasm | b4e3e7a28f05f29c3c199263b6a581334d886300af3a53704d90d0b32a91afea |
+| QuickJS-NG 0.19.0 WASI | qjs-wasm-ng.wasm | b4e3e7a28f05f29c3c199263b6a581334d886300af3a53704d90d0b32a91afea |
 
 [Raw runs, inputs and validation fingerprints](wasm32-wasi.json)

@@ -206,6 +206,100 @@ function updateThemeButton() {
   btn.setAttribute("aria-pressed", String(isLight));
 }
 
+function renderReleaseComparison(target) {
+  const release = DATA.releaseComparison;
+  const wasm = target === "wasm";
+  const rows = release[target];
+  const primary = rows.default;
+  const baseline = rows.off;
+  const labels = {
+    default: wasm ? "WJIT L1" : "TJIT + RJIT",
+    off: wasm ? "WJIT off" : "JIT off",
+    ng: `QuickJS-NG ${release.ngVersion}`,
+  };
+
+  document.getElementById("release-build").textContent =
+    `${release.version} · ${release.commit.slice(0, 8)} · ${release.date}`;
+  document.getElementById("release-report").href =
+    `https://github.com/rowanellis-113/quickjs-turbo/blob/${DATA.sourceRef}/${release.report}`;
+  for (const key of ["linux", "wasm"]) {
+    document.getElementById("release-" + key).setAttribute("aria-pressed", String(target === key));
+  }
+
+  const format = (n) => n.toLocaleString("en-US", {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+  });
+  function chart(field, title, caption) {
+    const max = Math.max(...Object.values(rows).map((r) => r[field]));
+    const bars = ["default", "off", "ng"].map((key) => {
+      const n = rows[key][field];
+      return `<div class="mode-row mode-${key}">
+        <span>${labels[key]}</span>
+        <span class="mode-track" aria-hidden="true"><span style="width:${100 * n / max}%"></span></span>
+        <b class="mono">${format(n)}</b>
+      </div>`;
+    }).join("");
+    return `<div class="mode-chart">
+      <h3>${title}</h3>
+      ${bars}
+      <p>${caption}</p>
+    </div>`;
+  }
+
+  const rss = primary.peakMiB - baseline.peakMiB;
+  const setting = wasm ? "QJS_WASM_JIT=0" : "QJS_BASELINE_JIT=0";
+  const note = wasm
+    ? "Each mode won two runs. L2 requires a host callback. RSS includes Wasmtime. We calculate differences before rounding."
+    : "Peak RSS covers the whole CLI process. TJIT and RJIT are on by default.";
+  const ratio = (peer) => {
+    const value = primary.score / peer.score;
+    return value.toFixed(Math.abs(value - 1) < 0.01 ? 3 : 2) + "×";
+  };
+  const memoryChange = (rss > 0 ? "+" : rss < 0 ? "−" : "") + format(Math.abs(rss));
+  const keys = ["default", "off", "ng"];
+  const scores = release.blocks[target];
+  const headings = keys.map((key) => `<th scope="col" class="num">${labels[key]}</th>`).join("");
+  const table = (title, cases, digits) => `
+    <div class="table-wrap"><table>
+      <thead><tr><th scope="col">${title}</th>${headings}</tr></thead>
+      <tbody>${cases.map(([name, values]) =>
+        `<tr><th scope="row">${name}</th>${values.map((v) =>
+          `<td class="num">${v.toFixed(digits)}</td>`).join("")}</tr>`
+      ).join("")}</tbody>
+    </table></div>`;
+  const samples = table("V8-v7 score ↑", scores.map((values, i) => [`Block ${i + 1}`, values]), 0);
+  const calls = wasm ? "" : table("C → JS · ns/call ↓", [
+    ["Leaf", release.calls.leaf],
+    ["Captured add", release.calls.captured],
+    ["Reactive thunk", release.calls.reactive],
+    ["Property getter", release.calls.getter],
+    ["Mount component", release.calls.mount],
+    ["Five-case aggregate", release.calls.aggregate],
+  ], 2);
+  document.getElementById("release-results").innerHTML = `
+    <div class="mode-charts">
+      ${chart("score", "Median V8-v7 score ↑",
+        `<strong>${ratio(baseline)}</strong> vs JIT off · ${ratio(rows.ng)} vs QuickJS-NG`)}
+      ${chart("peakMiB", "Peak RSS in MiB ↓",
+        `<strong>${memoryChange} MiB</strong> vs JIT off`)}
+    </div>
+    <div class="mode-note">
+      <span>${note}</span>
+      <code>${setting}</code>
+    </div>
+    <details class="compact-details mode-details">
+      <summary>
+        <span>Individual V8-v7 runs${wasm ? "" : " and C → JS calls"}</span>
+        <span class="mono details-hint">Data ▾</span>
+      </summary>
+      <div class="details-body">
+        <p>Each configuration starts in a fresh process. The order reverses after each block.</p>
+        ${samples}
+        ${wasm ? "" : `<p>Call times are medians of 32 blocks. The aggregate takes the geometric mean of five cases per block and excludes the JavaScript loop.</p>${calls}`}
+      </div>
+    </details>`;
+}
+
 function renderPeerSummary() {
   const metric = (id) => DATA.heroMetrics.find((m) => m.id === id).engines;
   const scores = metric("v8v7");
@@ -712,7 +806,6 @@ function renderCallComparison(p) {
   const shortVersion = (tag) => tag.split("-").pop().replace(/^turbo/, "Turbo");
   const current = shortVersion(DATA.benchmarkCohort);
   const previous = shortVersion(DATA.versionHistory.at(-2).version);
-  const status = DATA.benchmarkCohort === DATA.latestVersion ? "" : " candidate";
   const delta = (c.turbo / c.previous - 1) * 100;
   const change = `${delta > 0 ? "+" : ""}${delta.toFixed(2)}%`;
   const href = `https://github.com/rowanellis-113/quickjs-turbo/blob/${DATA.sourceRef}/${c.report}`;
@@ -724,7 +817,7 @@ function renderCallComparison(p) {
         <a class="link-accent" href="${href}" target="_blank" rel="noopener">Case results ↗</a>
       </div>
       <dl>
-        <div><dt>${current}${status}</dt><dd class="accent">${c.turbo.toFixed(2)}</dd></div>
+        <div><dt>${current}</dt><dd class="accent">${c.turbo.toFixed(2)}</dd></div>
         <div><dt>${previous}</dt><dd>${c.previous.toFixed(2)}</dd></div>
         <div><dt>Time change</dt><dd>${change}</dd></div>
         <div><dt>Stock NG</dt><dd>${c.ng.toFixed(2)}</dd></div>
@@ -1652,6 +1745,12 @@ async function init() {
     }
   });
 
+  for (const target of ["linux", "wasm"]) {
+    document.getElementById("release-" + target).addEventListener("click", () => {
+      renderReleaseComparison(target);
+    });
+  }
+  renderReleaseComparison("linux");
   renderPeerSummary();
   renderHero();
   renderPlatformTabs();
