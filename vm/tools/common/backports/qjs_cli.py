@@ -25,11 +25,12 @@ def compiler_input(root, build):
         raise ValueError("upstream qjs.c changed: review the CLI inspector overlay")
     text = data.decode("utf-8")
 
-    # 1. Include debugger header (when enabled) and CLI inspector helpers.
+    # 1. Include quickjs-turbo.h, debugger header (when enabled), and CLI inspector helpers.
     text = _replace_once(
         text,
         '#include "quickjs-libc.h"\n',
         '#include "quickjs-libc.h"\n'
+        '#include "quickjs-turbo.h"\n'
         "#ifdef QJS_DEBUGGER\n"
         '#include "quickjs-turbo-debug.h"\n'
         "#endif\n"
@@ -37,7 +38,7 @@ def compiler_input(root, build):
         "qjs.c header includes",
     )
 
-    # 2. Document --inspect / --inspect-brk / --inspect-wait in help() when QJS_DEBUGGER=ON.
+    # 2. Document --no-jit and --inspect / --inspect-brk / --inspect-wait in help().
     text = _replace_once(
         text,
         "    printf(\"    --memory-limit n       limit the memory usage to 'n' Kbytes\\n\"\n"
@@ -45,6 +46,7 @@ def compiler_input(root, build):
         '           "-q  --quit         just instantiate the interpreter and quit\\n");\n',
         "    printf(\"    --memory-limit n       limit the memory usage to 'n' Kbytes\\n\"\n"
         "           \"    --stack-size n         limit the stack size to 'n' Kbytes\\n\"\n"
+        '           "    --no-jit               disable JIT compilation (use interpreter only)\\n"\n'
         "#ifdef QJS_DEBUGGER\n"
         '           "    --inspect[=[host:]port]      activate CDP inspector server\\n"\n'
         '           "    --inspect-brk[=[host:]port]  activate inspector and break on start\\n"\n'
@@ -54,12 +56,13 @@ def compiler_input(root, build):
         "qjs.c help()",
     )
 
-    # 3. Declare inspector options & session handle in main().
+    # 3. Declare CLI turbo/inspector options & session handle in main().
     text = _replace_once(
         text,
         "    int64_t memory_limit = -1;\n    int64_t stack_size = -1;\n",
         "    int64_t memory_limit = -1;\n"
         "    int64_t stack_size = -1;\n"
+        "    int no_jit = 0;\n"
         "    int inspect_mode = 0;\n"
         "    int inspect_brk = 0;\n"
         "    int inspect_wait = 0;\n"
@@ -72,7 +75,7 @@ def compiler_input(root, build):
         "qjs.c main() locals",
     )
 
-    # 4. Parse --inspect / --inspect-brk / --inspect-wait (optional =addr only, never eat filename).
+    # 4. Parse --no-jit and --inspect / --inspect-brk / --inspect-wait (optional =addr only, never eat filename).
     text = _replace_once(
         text,
         '            if (!strcmp(longopt, "std")) {\n'
@@ -81,6 +84,10 @@ def compiler_input(root, build):
         "            }\n",
         '            if (!strcmp(longopt, "std")) {\n'
         "                load_std = 1;\n"
+        "                continue;\n"
+        "            }\n"
+        '            if (!strcmp(longopt, "no-jit")) {\n'
+        "                no_jit = 1;\n"
         "                continue;\n"
         "            }\n"
         "#ifndef QJS_DEBUGGER\n"
@@ -114,6 +121,21 @@ def compiler_input(root, build):
         "            }\n"
         "#endif\n",
         "qjs.c option parsing",
+    )
+
+    # 4b. Apply --no-jit before JS_NewRuntime() so no JIT runtime or W^X pages are allocated.
+    text = _replace_once(
+        text,
+        "start:\n\n    if (trace_memory) {\n",
+        "start:\n\n"
+        "    if (no_jit) {\n"
+        "        QJSTurboOptions turbo_opts;\n"
+        "        QJS_TurboOptionsInit(&turbo_opts);\n"
+        "        turbo_opts.flags = QJS_TURBO_OPT_JIT_OFF;\n"
+        "        (void)QJS_SetTurboDefaults(&turbo_opts);\n"
+        "    }\n\n"
+        "    if (trace_memory) {\n",
+        "qjs.c --no-jit startup",
     )
 
     # 5. Start CDP inspector after --std stub and before user includes/scripts/REPL.
@@ -182,10 +204,10 @@ def compiler_input(root, build):
         shared_source_sha256=hashlib.sha256(inc.read_bytes()).hexdigest(),
         compiler_input=str(target),
         compiler_input_sha256=hashlib.sha256(content).hexdigest(),
-        mechanism="Isolated CLI overlay for --inspect / --inspect-brk / --inspect-wait",
+        mechanism="Isolated CLI overlay for --no-jit and --inspect / --inspect-brk / --inspect-wait",
         scope=(
-            "qjs_exe target (QJS_DEBUGGER=ON debugger integration and "
-            "QJS_DEBUGGER=OFF diagnostic guard); pinned qjs.c unchanged"
+            "qjs_exe target (--no-jit process JIT default, QJS_DEBUGGER=ON debugger "
+            "integration, and QJS_DEBUGGER=OFF diagnostic guard); pinned qjs.c unchanged"
         ),
     )
     (directory / "QJS-CLI.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

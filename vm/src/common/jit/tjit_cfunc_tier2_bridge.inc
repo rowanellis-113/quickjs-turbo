@@ -6417,11 +6417,14 @@ static __maybe_unused TJitCode *tjit_upgrade_to_tier2(JSContext *ctx, JSFunction
     TJitCode *old_jc = b ? b->tjit_code : NULL;
     if (!old_jc || old_jc->tier >= 2 || old_jc->disabled)
         return old_jc;
-    old_jc->tier2_countdown = 0;
     TJitRuntime *jrt = ctx->rt->tjit_rt;
+    if (!jrt || !jrt->enabled) {
+        old_jc->tier2_countdown = 1;
+        return old_jc;
+    }
+    old_jc->tier2_countdown = 0;
     tjit_sync_code_call_entries(jrt, old_jc);
-    if (tjit_tier2_env_disabled() || !jrt || !jrt->enabled ||
-        jrt->total_bytes >= (jrt->max_bytes * 3u) / 4u) {
+    if (tjit_tier2_env_disabled() || jrt->total_bytes >= (jrt->max_bytes * 3u) / 4u) {
         old_jc->tier = 2;
         return old_jc;
     }
