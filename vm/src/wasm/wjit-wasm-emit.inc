@@ -3111,7 +3111,7 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
     JSRuntime *rt = wf->rt;
     JSFunctionBytecode *b = wf->b;
     if (unlikely(qjs_wjit_call_depth >= 32u || !qjs_wasm_debug_inactive(rt) ||
-                 qjs_wjit_mode() == 0))
+                 qjs_wjit_mode_rt(rt) == 0))
         return -1;
     QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
     if (unlikely(!jrt || b->wjit_slot >= jrt->funcs_used))
@@ -3123,7 +3123,7 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
     /* Lazy upgrade from Layer 1 -> Layer 2 (either host bound after warmup, or deferred large
      * loop reached `QJS_WJIT_L2_LARGE_PROMOTE_WORK` in Layer 1)! */
     if (b->wjit_state == QJS_WJIT_L1 && fn->l2_state != 2u && qjs_wjit_host_compile_cb > 0 &&
-        qjs_wjit_mode() == 1) {
+        qjs_wjit_mode_rt(rt) == 1) {
         if (fn->l2_state == 0u) {
             if (qjs_wjit_compile_l2(jrt, fn, b->wjit_aot_l2 != 0) > 0)
                 b->wjit_state = QJS_WJIT_L2;
@@ -3140,7 +3140,7 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
 #endif
     int res;
     if (b->wjit_state == QJS_WJIT_L2 && fn->l2_table_idx > 0 && qjs_wjit_host_compile_cb > 0 &&
-        qjs_wjit_mode() == 1) {
+        qjs_wjit_mode_rt(rt) == 1) {
         QJSWjitL2Fn l2fn = (QJSWjitL2Fn)(uintptr_t)fn->l2_table_idx;
         int32_t rc = l2fn(wf, entry_pc_off);
         if (likely(rc >= 0)) {
@@ -3178,8 +3178,9 @@ static __attribute__((noinline)) int qjs_wjit_warmup_and_enter(QJSWasmFrame *wf,
         qjs_wjit_env_need_refresh = 0;
         qjs_wjit_init_env_slow();
     }
-    if (unlikely(qjs_wjit_mode() == 0)) {
-        b->wjit_state = QJS_WJIT_DECLINED;
+    if (unlikely(qjs_wjit_mode_rt(rt) == 0)) {
+        if (rt->jit_policy == 0u)
+            b->wjit_state = QJS_WJIT_DECLINED;
         return -1;
     }
     if (unlikely(!qjs_wasm_debug_inactive(rt)))
@@ -3257,8 +3258,9 @@ static __attribute__((noinline, cold)) int qjs_wjit_dispatch_cold(QJSWasmFrame *
 static __attribute__((noinline, cold)) int qjs_wjit_top_entry(QJSWasmFrame *wf, JSValue *out_ret)
 {
     JSFunctionBytecode *b = wf->b;
-    if (unlikely(qjs_wjit_mode() == 0)) {
-        b->wjit_state = QJS_WJIT_DECLINED;
+    if (unlikely(qjs_wjit_mode_rt(wf->rt) == 0)) {
+        if (wf->rt->jit_policy == 0u)
+            b->wjit_state = QJS_WJIT_DECLINED;
         qjs_wasm_next_wf = wf;
         return 0;
     }

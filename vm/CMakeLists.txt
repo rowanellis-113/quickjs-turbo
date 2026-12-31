@@ -1490,7 +1490,7 @@ if(QJS_BUILD_CLI)
             "${qjs_cli_gen}"
             PROPERTIES
                 OBJECT_DEPENDS
-                "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+                "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
         )
     elseif(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
         if(QJS_PREGEN_HAS_CLI)
@@ -1499,7 +1499,7 @@ if(QJS_BUILD_CLI)
                 "${qjs_cli_gen}"
                 PROPERTIES
                     OBJECT_DEPENDS
-                    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
             )
         endif()
     else()
@@ -1522,7 +1522,7 @@ if(QJS_BUILD_CLI)
                 "${qjs_cli_gen}"
                 PROPERTIES
                     OBJECT_DEPENDS
-                    "${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-turbo.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/inspect-spec.h;${CMAKE_CURRENT_SOURCE_DIR}/src/common/debug/qjs-cli-inspect.inc"
             )
         endif()
     endif()

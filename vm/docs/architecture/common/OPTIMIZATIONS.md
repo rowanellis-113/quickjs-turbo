@@ -68,8 +68,8 @@ The `QJS_DISABLE_*` environment variables below are **diagnostic/ablation switch
 
 | Environment Variable | Semantics | Purpose |
 | --- | --- | --- |
-| `QJS_BASELINE_JIT` | `0` / `1` (default `1` when built with `QJS_BASELINE_JIT=AUTO\|ON`) | Runtime toggle for native three-tier Baseline JIT + RegExp JIT (`QJS_BASELINE_JIT=0` keeps Tier-0 native ASM VM with zero `PROT_EXEC` / `RWX` allocation) |
-| `QJS_WASM_JIT` | `0` / `1` (default `1` when built with `QJS_WASM_JIT=AUTO\|ON`) | Runtime toggle for dual-layer adaptive `WASM-JIT` on `WASM32_TURBO` / `PORTABLE` Wasm32 |
+| `QJS_BASELINE_JIT` | `0` / `1` (default `1` when built with `QJS_BASELINE_JIT=AUTO\|ON`) | Runtime toggle for native three-tier Baseline JIT + RegExp JIT (`QJS_BASELINE_JIT=0`, CLI `qjs --no-jit`, or C API `opts.flags = QJS_TURBO_OPT_JIT_OFF` keeps Tier-0 native ASM VM with zero `PROT_EXEC` / `RWX` allocation; `QJS_TURBO_OPT_JIT_*` takes precedence and is observable via `QJSTurboInfo.{jit_compiled,jit_enabled}`) |
+| `QJS_WASM_JIT` | `0` / `1` (default `1` when built with `QJS_WASM_JIT=AUTO\|ON`) | Runtime toggle for dual-layer adaptive `WASM-JIT` on `WASM32_TURBO` / `PORTABLE` Wasm32 (CLI `qjs --no-jit` and C API `QJS_TURBO_OPT_JIT_*` take precedence) |
 | `QJS_PROPERTY_IC_WARMUP` | Unsigned decimal `0..2047` (default `0`; values `> 2047` clamp to `2047`; negative or non-numeric values fall back to `0`) | Number of executions before a Property IC site lazily allocates its slab entry (`QJS_SetTurboDefaults` / `JS_SetRuntimeTurboOptions` take precedence) |
 | `QJS_DISABLE_PROPERTY_IC` | Presence disables | Disable Property IC lookup/learning and fall back to upstream property access |
 | `QJS_DISABLE_HYBRID_GC` | Presence disables | Disable Hybrid GC allocation/reclaim fast paths |

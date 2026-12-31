@@ -66,6 +66,8 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
                                          JSValueConst this_val, JSValueConst new_target, int argc,
                                          JSValue *call_argv, JSValue *pret, int is_ctor)
 {
+    if (unlikely(!ctx->rt->tjit_rt || !ctx->rt->tjit_rt->enabled))
+        return -1;
     if (unlikely(JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT))
         return -1;
     JSObject *p = JS_VALUE_GET_OBJ(func_obj);
@@ -435,6 +437,8 @@ static __maybe_unused __attribute__((hot)) int tjit_fast_array_sort(JSContext *c
         return -1;
     JSFunctionBytecode *cb = cb_obj->u.func.function_bytecode;
     JSRuntime *rt = ctx->rt;
+    if (unlikely(!rt->tjit_rt || !rt->tjit_rt->enabled))
+        return -1;
     if (unlikely(!cb || cb->func_kind != JS_FUNC_NORMAL || cb->realm != ctx ||
                  js_check_stack_overflow(rt, 8192)))
         return -1;
@@ -774,6 +778,8 @@ static int tjit_fast_array_hof_ex(JSContext *ctx, TJitState *caller_st, JSObject
     JSObject *arr = JS_VALUE_GET_OBJ(tval);
     JSObject *cb_obj = JS_VALUE_GET_OBJ(call_argv[0]);
     JSRuntime *rt = ctx->rt;
+    if (unlikely(!rt->tjit_rt || !rt->tjit_rt->enabled))
+        return -1;
     const int is_frozen_dense = 0;
     int32_t len = 0;
     if (unlikely(arr->class_id != JS_CLASS_ARRAY || !arr->fast_array || arr->is_prototype ||
@@ -1788,6 +1794,8 @@ static inline int tjit_direct_call_cfunc(JSContext *ctx, JSValueConst func_obj,
                                          JSValueConst this_val, int argc, JSValue *call_argv,
                                          JSValue *pret)
 {
+    if (unlikely(!ctx->rt->tjit_rt || !ctx->rt->tjit_rt->enabled))
+        return -1;
     if (unlikely(JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT))
         return -1;
     if (unlikely(--ctx->interrupt_counter <= 0)) {
@@ -2262,6 +2270,8 @@ static inline int tjit_direct_call_coro_fn(JSContext *ctx, JSValueConst func_obj
                                            JSValueConst this_val, int argc, JSValue *call_argv,
                                            JSValue *pret)
 {
+    if (unlikely(!ctx->rt->tjit_rt || !ctx->rt->tjit_rt->enabled))
+        return -1;
     if (unlikely(JS_VALUE_GET_TAG(func_obj) != JS_TAG_OBJECT))
         return -1;
     JSObject *p = JS_VALUE_GET_OBJ(func_obj);

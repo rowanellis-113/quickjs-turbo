@@ -36,6 +36,7 @@ static QJS_TURBO_ATOMIC_I32 g_frame_backend = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_hybrid_gc = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_binding_cell = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_I32 g_fast_value_pools = QJS_TURBO_DEFAULT;
+static QJS_TURBO_ATOMIC_I32 g_jit = QJS_TURBO_DEFAULT;
 static QJS_TURBO_ATOMIC_U32 g_runtime_mega_serial = 0;
 
 static QJS_TURBO_ATOMIC_PTR(qjs_turbo_tail_apply_fn) g_tail_apply_hook;
@@ -143,6 +144,16 @@ int qjs_turbo_default_fast_value_pools(void)
     return QJS_TURBO_DEFAULT;
 }
 
+int qjs_turbo_default_jit_disabled(void)
+{
+    int32_t v = QJS_TURBO_LOAD_I32(&g_jit);
+    if (v == QJS_TURBO_OFF)
+        return 1;
+    if (v == QJS_TURBO_ON)
+        return 0;
+    return -1; /* defer to environment variable check */
+}
+
 JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
 {
     if (!qjs_turbo_valid_options(opts))
@@ -175,12 +186,19 @@ JS_EXTERN int QJS_SetTurboDefaults(const QJSTurboOptions *opts)
         QJS_TURBO_STORE_I32(&g_fast_value_pools, QJS_TURBO_OFF);
     else if (opts->flags & QJS_TURBO_OPT_FAST_POOLS_DEFAULT)
         QJS_TURBO_STORE_I32(&g_fast_value_pools, QJS_TURBO_DEFAULT);
+    if (opts->flags & QJS_TURBO_OPT_JIT_ON)
+        QJS_TURBO_STORE_I32(&g_jit, QJS_TURBO_ON);
+    else if (opts->flags & QJS_TURBO_OPT_JIT_OFF)
+        QJS_TURBO_STORE_I32(&g_jit, QJS_TURBO_OFF);
+    else if (opts->flags & QJS_TURBO_OPT_JIT_DEFAULT)
+        QJS_TURBO_STORE_I32(&g_jit, QJS_TURBO_DEFAULT);
     return 0;
 }
 
 JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts)
 {
     int32_t fp;
+    int32_t jit;
     if (!opts)
         return;
     QJS_TurboOptionsInit(opts);
@@ -195,6 +213,11 @@ JS_EXTERN void QJS_GetTurboDefaults(QJSTurboOptions *opts)
         opts->flags |= QJS_TURBO_OPT_FAST_POOLS_ON;
     else if (fp == QJS_TURBO_OFF)
         opts->flags |= QJS_TURBO_OPT_FAST_POOLS_OFF;
+    jit = QJS_TURBO_LOAD_I32(&g_jit);
+    if (jit == QJS_TURBO_ON)
+        opts->flags |= QJS_TURBO_OPT_JIT_ON;
+    else if (jit == QJS_TURBO_OFF)
+        opts->flags |= QJS_TURBO_OPT_JIT_OFF;
 }
 
 JS_EXTERN int QJS_DebugIsSupported(void)

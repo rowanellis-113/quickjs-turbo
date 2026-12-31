@@ -1437,6 +1437,18 @@ if(QJS_DEBUGGER)
                              PROPERTIES TIMEOUT 180)
     endif()
 endif()
+if(QJS_BUILD_CLI
+   AND Python3_EXECUTABLE
+   AND NOT EMSCRIPTEN
+   AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
+    add_test(
+        NAME interpreter-cli-no-jit
+        COMMAND
+            "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_cli_no_jit.py" --exe
+            "$<TARGET_FILE:qjs_exe>" --runner ${CMAKE_CROSSCOMPILING_EMULATOR})
+    set_tests_properties(interpreter-cli-no-jit PROPERTIES TIMEOUT 90)
+endif()
 if(QJS_PROPERTY_IC)
     add_test(NAME interpreter-property-ic-pic-only
              COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_property_ic.js")
