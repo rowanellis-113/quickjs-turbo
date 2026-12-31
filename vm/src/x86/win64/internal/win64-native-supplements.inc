@@ -393,16 +393,14 @@ static WIN64_HOST_COLD_CODE int win64_host_direct_extra(JSFrameRegisterState *st
                 if (!FRAME_CHECKPOINT(frame))
                     frame->sf.cur_sp = NULL;
                 js_frame_finish_c(state);
-                if (likely(rc != 0)) {
+                if (unlikely(rc == 0)) {
+                    rt->json_fast_skip_once = 1;
+                } else {
                     ctx->interrupt_counter--;
                     state->result = rc < 0 ? JS_EXCEPTION : res;
                     state->exception_pending = rc < 0;
                     return rc < 0;
                 }
-                qjs_json_decline_set(ctx, argv[0]);
-                int host_r = JS_FrameInterpHostDirectShared(state, argv, argc, method);
-                qjs_json_decline_clear();
-                return host_r;
             }
         } else if (fp == (void *)js_reflect_apply && argc >= 3 && JS_IsObject(argv[0]) &&
                    JS_IsObject(argv[2])) {

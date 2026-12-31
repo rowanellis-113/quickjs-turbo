@@ -2884,7 +2884,7 @@ static inline int tjit_fast_cf_num_uri_json(JSContext *ctx, TJitState *st, JSObj
         if (unlikely(JS_VALUE_GET_TAG(call_argv[0]) != JS_TAG_STRING))
             tjit_ensure_sf_for_cfunc(st);
         int jp_ok = 0;
-        JSValue res = tjit_fast_json_parse(ctx, call_argv[0], &jp_ok);
+        JSValue res = qjs_json_parse_fast(ctx, call_argv[0], &jp_ok);
         if (!jp_ok)
             return -1;
         if (unlikely(JS_IsException(res)))
@@ -2894,12 +2894,13 @@ static inline int tjit_fast_cf_num_uri_json(JSContext *ctx, TJitState *st, JSObj
     }
     if (gf == TJIT_CFUNC_JSON_STRINGIFY && argc >= 1 &&
         (argc < 2 || JS_IsUndefined(call_argv[1])) && (argc < 3 || JS_IsUndefined(call_argv[2]))) {
-        int js_ok = 0;
-        JSValue res =
-            tjit_fast_json_stringify(ctx, call_argv[0], JS_UNDEFINED, JS_UNDEFINED, &js_ok);
-        if (!js_ok)
+        JSValue res = JS_UNDEFINED;
+        int rc = qjs_json_stringify_fast(ctx, call_argv[0], &res);
+        if (unlikely(rc == 0)) {
+            ctx->rt->json_fast_skip_once = 1;
             return -1;
-        if (unlikely(JS_IsException(res)))
+        }
+        if (unlikely(rc < 0))
             return 1;
         *pret = res;
         return 0;

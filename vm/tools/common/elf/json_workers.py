@@ -144,6 +144,12 @@ JSValue JS_FrameJSONToJSONProperty(JSContext *, JSValueConst, JSAtom, JSValueCon
         ("JS_JSONStringify", "JS_LegacyJSONStringify"),
     ):
         core = re.sub(r"\b" + old + r"\b", new, core)
+    core = replace_one(
+        core,
+        "/* qjs_json_fast_entry */ if (1 &&",
+        "/* qjs_json_fast_entry */ if (0 &&",
+        "disable redundant fast-stringify retry inside JS_LegacyJSONStringify",
+    )
     old_check = originals["js_json_check"]
     if core.count(old_check) != 1:
         raise ValueError("Original JSON toJSON check changed")

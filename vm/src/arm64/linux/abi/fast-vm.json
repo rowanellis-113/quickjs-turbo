@@ -35,7 +35,7 @@
     "src/common/kernel/fast-array-from.inc": "998c6c39e22f82656797184d7885550b534097cad1f596170100dac60733232e",
     "src/common/linux/virtual-arguments-fast.inc": "2bc5f788f4a85dcc7c612eacd8784f2ed7006bb2f996a6e810f8ba69d86fcaaf",
     "src/arm64/linux/interpreter-literals-fast.inc": "c1b61ab348f524b22b9ee5c34b84ccff76840da93498587eea3c96ba7abf08bd",
-    "src/arm64/linux/interpreter-c-entry-fast.inc": "5208c9105217ec08210f44bedc71652e4be09c273e605979355d214eff83254a",
+    "src/arm64/linux/interpreter-c-entry-fast.inc": "a13935945b52fd92fefdf431dc3fd55619f526959b6b2efcde8e9104e8fa5f89",
     "src/arm64/linux/interpreter-call-leaves-fast.inc": "7c89c97d73c6ec8181508035d6883b389ca8922dec136bce944dbd6fa5013d93"
   },
   "physical_frame_growth": 0,

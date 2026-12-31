@@ -107,3 +107,44 @@ def replace_one(text, before, after):
         if not tail.strip() and line_end < len(text):
             end = line_end + 1
     return text[:start] + after + text[end:]
+
+
+JSRUNTIME_EXTRA_FIELDS_ANCHOR = "/* QJS_TURBO_RUNTIME_EXTRA_FIELDS */"
+
+
+def init_jsruntime_extra_fields(text):
+    """Install the single zero-line-delta JSRuntime extension anchor once."""
+    if JSRUNTIME_EXTRA_FIELDS_ANCHOR in text:
+        return text
+    anchor = "    JSRuntimeFinalizerState *finalizers;\n};"
+    if text.count(anchor) != 1:
+        raise ValueError("JSRuntime finalizers anchor missing or ambiguous")
+    return text.replace(
+        anchor,
+        f"    JSRuntimeFinalizerState *finalizers; {JSRUNTIME_EXTRA_FIELDS_ANCHOR}\n}};",
+        1,
+    )
+
+
+def append_jsruntime_fields(text, fields, *, after_closing_brace=""):
+    """Append C struct fields to JSRuntime via the unified anchor with 0 line-count delta."""
+    clean = fields.strip()
+    if "\n" in clean or "\n" in after_closing_brace:
+        raise ValueError("JSRuntime extra fields must not add physical newlines")
+    marker = f"{JSRUNTIME_EXTRA_FIELDS_ANCHOR}\n}};"
+    if marker in text:
+        if text.count(marker) != 1:
+            raise ValueError("JSRuntime extra-fields anchor is ambiguous")
+        return text.replace(
+            marker,
+            f"{clean} {JSRUNTIME_EXTRA_FIELDS_ANCHOR}\n}};{after_closing_brace}",
+            1,
+        )
+    fallback = "    JSRuntimeFinalizerState *finalizers;\n};"
+    if text.count(fallback) == 1:
+        return text.replace(
+            fallback,
+            f"    JSRuntimeFinalizerState *finalizers; {clean}\n}};{after_closing_brace}",
+            1,
+        )
+    raise ValueError("JSRuntime extra-fields anchor missing: " + clean[:80])

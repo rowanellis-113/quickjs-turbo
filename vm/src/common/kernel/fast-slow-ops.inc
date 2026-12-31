@@ -1751,6 +1751,46 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastAddBrand(JSFrameRegisterState *state)
     return 3;
 }
 
+static inline uint32_t qjs_fast_prop_cap(const JSObject *p, const JSShape *sh)
+{
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+    if (qjs_inline_property_current(p))
+        return qjs_inline_property_header(p)->property_capacity;
+#else
+    (void)p;
+#endif
+    return (uint32_t)sh->prop_size;
+}
+
+static inline JSProperty *qjs_fast_prop_realloc(JSContext *ctx, JSObject *p, const JSShape *next_sh)
+{
+    size_t need = sizeof(JSProperty) * (size_t)next_sh->prop_size;
+#ifdef QJS_HYBRID_INLINE_PROPERTIES
+    return qjs_inline_property_realloc(ctx, p, need);
+#else
+    return js_realloc(ctx, p->prop, need);
+#endif
+}
+
+static inline void qjs_fast_str_key_cache_record(JSRuntime *rt, JSShape *next_sh, JSString *str,
+                                                 JSAtom atom, uint32_t slot)
+{
+    if (str->hash == 0)
+        return;
+    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
+    if (likely(kc != NULL)) {
+        uint32_t kh = str->hash;
+        uint32_t kidx = (uint32_t)((((uintptr_t)next_sh >> 5) ^ kh ^ (kh >> 8)) & 255u);
+        StrKeySlotCache *ke = &kc[kidx];
+        ke->rt_id = (uintptr_t)rt;
+        ke->shape_id = (uintptr_t)next_sh;
+        ke->hash = kh;
+        ke->atom = (uint32_t)atom;
+        ke->slot = slot;
+        ke->len = str->len;
+    }
+}
+
 #if !defined(_WIN32)
 /* Fast OP_get_private_field: zero-C-frame TLS shape-slot load when object and
  * private symbol do not trigger destruction. */
@@ -1818,33 +1858,8 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutPrivateField(JSFrameRegisterState *state)
     JSValue name = sp[-1];
     if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT && JS_VALUE_GET_TAG(name) == JS_TAG_SYMBOL)) {
         JSObject *p = JS_VALUE_GET_OBJ(obj);
-        JSRuntime *rt = state->rt;
-        JSShape *sh = p->shape;
         JSAtom prop = js_symbol_to_atom(ctx, name);
-        uint32_t idx =
-            (uint32_t)((((uintptr_t)sh >> 5) ^ (uint32_t)prop ^ ((uint32_t)prop >> 8)) & 255u);
-        PrivFieldSlotCache *pfc = js_priv_field_cache_rt_ptr(rt);
-        PrivFieldSlotCache *e = pfc ? &pfc[idx] : NULL;
-        JSProperty *pr = NULL;
-        if (likely(e != NULL && e->rt_id == (uintptr_t)rt && e->shape_id == (uintptr_t)sh &&
-                   e->atom == (uint32_t)prop && e->slot < (uint32_t)sh->prop_count)) {
-            JSShapeProperty *prs = &get_shape_prop(sh)[e->slot];
-            if (likely(prs->atom == prop && !(prs->flags & JS_PROP_TMASK)))
-                pr = &p->prop[e->slot];
-        }
-        if (unlikely(!pr)) {
-            JSProperty *found_pr = NULL;
-            JSShapeProperty *prs = find_own_property(&found_pr, p, prop);
-            if (likely(prs && !(prs->flags & JS_PROP_TMASK))) {
-                if (likely(e != NULL)) {
-                    e->rt_id = (uintptr_t)rt;
-                    e->shape_id = (uintptr_t)sh;
-                    e->atom = (uint32_t)prop;
-                    e->slot = (uint32_t)(found_pr - p->prop);
-                }
-                pr = found_pr;
-            }
-        }
+        JSProperty *pr = qjs_priv_field_lookup_fast(state->rt, p, prop);
         if (likely(pr != NULL)) {
             uint8_t *next_pc = pc + 1;
             JSValue old_val = pr->u.value;
@@ -1918,13 +1933,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefinePrivateField(JSFrameRegisterState *state)
                    !__JS_AtomIsTaggedInt(prop))) {
             JSShape *next_sh = find_hashed_shape_prop(rt, sh, prop, JS_PROP_C_W_E);
             if (likely(next_sh != NULL)) {
-                uint32_t cap =
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                    qjs_inline_property_current(p)
-                        ? qjs_inline_property_header(p)->property_capacity
-                        :
-#endif
-                        (uint32_t)sh->prop_size;
+                uint32_t cap = qjs_fast_prop_cap(p, sh);
                 uint8_t *next_pc = pc + 1;
                 JSAtomStruct *sym = (JSAtomStruct *)JS_VALUE_GET_PTR(name);
                 if (likely(p->prop != NULL && (uint32_t)next_sh->prop_size <= cap &&
@@ -1953,8 +1962,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefinePrivateField(JSFrameRegisterState *state)
                 js_frame_begin_c(state);
 #endif
                 if ((uint32_t)next_sh->prop_size > cap || unlikely(!p->prop)) {
-                    size_t need = sizeof(JSProperty) * (size_t)next_sh->prop_size;
-                    JSProperty *new_prop = qjs_inline_property_realloc(ctx, p, need);
+                    JSProperty *new_prop = qjs_fast_prop_realloc(ctx, p, next_sh);
                     if (unlikely(!new_prop)) {
                         JS_FreeValue(ctx, val);
                         if (JS_REF_COUNT(sym) > 1)
@@ -2169,33 +2177,14 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElStrObj(JSFrameRegisterState *state)
                        js_proto_chain_clean_for_add(sh->proto, atom))) {
                 JSShape *next_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
                 if (likely(next_sh != NULL)) {
-                    uint32_t cap =
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                        qjs_inline_property_current(obj)
-                            ? qjs_inline_property_header(obj)->property_capacity
-                            :
-#endif
-                            (uint32_t)sh->prop_size;
+                    uint32_t cap = qjs_fast_prop_cap(obj, sh);
                     uint32_t added_slot = (uint32_t)sh->prop_count;
                     if (likely(obj->prop != NULL && (uint32_t)next_sh->prop_size <= cap)) {
                         obj->prop[added_slot].u.value = val;
                         obj->shape = js_dup_shape(next_sh);
                         js_free_shape(rt, sh);
-                        if (can_cache && str->hash != 0) {
-                            StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
-                            if (likely(kc != NULL)) {
-                                uint32_t kh = str->hash;
-                                uint32_t kidx =
-                                    (uint32_t)((((uintptr_t)next_sh >> 5) ^ kh ^ (kh >> 8)) & 255u);
-                                StrKeySlotCache *ke = &kc[kidx];
-                                ke->rt_id = (uintptr_t)rt;
-                                ke->shape_id = (uintptr_t)next_sh;
-                                ke->hash = kh;
-                                ke->atom = (uint32_t)atom;
-                                ke->slot = added_slot;
-                                ke->len = str->len;
-                            }
-                        }
+                        if (can_cache)
+                            qjs_fast_str_key_cache_record(rt, next_sh, str, atom, added_slot);
                         --JS_REF_COUNT(obj);
                         sp[-3] = JS_UNDEFINED;
                         sp[-2] = JS_UNDEFINED;
@@ -2229,33 +2218,14 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElStrObj(JSFrameRegisterState *state)
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
                     js_frame_begin_c(state);
 #endif
-                    size_t need_bytes = sizeof(JSProperty) * (size_t)next_sh->prop_size;
-                    JSProperty *new_prop =
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                        qjs_inline_property_realloc(ctx, obj, need_bytes);
-#else
-                        js_realloc(ctx, obj->prop, need_bytes);
-#endif
+                    JSProperty *new_prop = qjs_fast_prop_realloc(ctx, obj, next_sh);
                     if (likely(new_prop != NULL)) {
                         obj->prop = new_prop;
                         obj->prop[added_slot].u.value = val;
                         obj->shape = js_dup_shape(next_sh);
                         js_free_shape(rt, sh);
-                        if (can_cache && str->hash != 0) {
-                            StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
-                            if (likely(kc != NULL)) {
-                                uint32_t kh = str->hash;
-                                uint32_t kidx =
-                                    (uint32_t)((((uintptr_t)next_sh >> 5) ^ kh ^ (kh >> 8)) & 255u);
-                                StrKeySlotCache *ke = &kc[kidx];
-                                ke->rt_id = (uintptr_t)rt;
-                                ke->shape_id = (uintptr_t)next_sh;
-                                ke->hash = kh;
-                                ke->atom = (uint32_t)atom;
-                                ke->slot = added_slot;
-                                ke->len = str->len;
-                            }
-                        }
+                        if (can_cache)
+                            qjs_fast_str_key_cache_record(rt, next_sh, str, atom, added_slot);
                         sp[-3] = JS_UNDEFINED;
                         sp[-2] = JS_UNDEFINED;
                         sp[-1] = JS_UNDEFINED;
@@ -2395,13 +2365,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineArrayElStrObj(JSFrameRegisterState *state
         if (likely(!may_num && atom != JS_ATOM_NULL && !__JS_AtomIsTaggedInt(atom))) {
             JSShape *next_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
             if (likely(next_sh != NULL)) {
-                uint32_t cap =
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                    qjs_inline_property_current(o)
-                        ? qjs_inline_property_header(o)->property_capacity
-                        :
-#endif
-                        (uint32_t)sh->prop_size;
+                uint32_t cap = qjs_fast_prop_cap(o, sh);
                 uint32_t added_slot = (uint32_t)sh->prop_count;
                 if (unlikely(o->prop == NULL || (uint32_t)next_sh->prop_size > cap)) {
                     sf->cur_sp = sp;
@@ -2410,13 +2374,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineArrayElStrObj(JSFrameRegisterState *state
 #if defined(QJS_INTERP_FRAME_INTERNAL_ENTRY) || defined(_WIN32)
                     js_frame_begin_c(state);
 #endif
-                    size_t need_bytes = sizeof(JSProperty) * (size_t)next_sh->prop_size;
-                    JSProperty *new_prop =
-#ifdef QJS_HYBRID_INLINE_PROPERTIES
-                        qjs_inline_property_realloc(ctx, o, need_bytes);
-#else
-                        js_realloc(ctx, o->prop, need_bytes);
-#endif
+                    JSProperty *new_prop = qjs_fast_prop_realloc(ctx, o, next_sh);
                     if (unlikely(!new_prop)) {
                         JSValue v_free = sp[-1];
                         sp[-1] = JS_UNDEFINED;
@@ -2437,21 +2395,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastDefineArrayElStrObj(JSFrameRegisterState *state
                 o->prop[added_slot].u.value = sp[-1];
                 o->shape = js_dup_shape(next_sh);
                 js_free_shape(rt, sh);
-                if (s->hash != 0) {
-                    StrKeySlotCache *kc = js_str_key_cache_rt_ptr(rt);
-                    if (likely(kc != NULL)) {
-                        uint32_t kh = s->hash;
-                        uint32_t kidx =
-                            (uint32_t)((((uintptr_t)next_sh >> 5) ^ kh ^ (kh >> 8)) & 255u);
-                        StrKeySlotCache *ke = &kc[kidx];
-                        ke->rt_id = (uintptr_t)rt;
-                        ke->shape_id = (uintptr_t)next_sh;
-                        ke->hash = kh;
-                        ke->atom = (uint32_t)atom;
-                        ke->slot = added_slot;
-                        ke->len = s->len;
-                    }
-                }
+                qjs_fast_str_key_cache_record(rt, next_sh, s, atom, added_slot);
                 sp[-1] = JS_UNDEFINED;
                 sp -= 1;
                 state->pc = next_pc;
@@ -2638,139 +2582,6 @@ static no_inline JSValue qjs_linux_find_hof_dispatch(JSContext *ctx, JSValueCons
                kind == (writable ? 1u : 3u) && call->reserved == (writable ? 1u : 0u) &&
                !b->var_ref_count)) {
         unsigned window = (writable || b->arg_count > 3) ? b->arg_count : 0;
-        if (!writable && likely(JS_VALUE_GET_TAG(this_val) == JS_TAG_OBJECT)) {
-            JSObject *ao = JS_VALUE_GET_OBJ(this_val);
-            uint32_t len = ao->u.array.count;
-            size_t bytes = call->frame_bytes;
-            JSFrameRegisterState *state = &call->native_state;
-            if (likely(qjs_json_is_dense_fast_array(ao) && len <= (uint32_t)INT32_MAX &&
-                       !call->segment.next && !call->segment.used && !state->frame &&
-                       !js_check_stack_overflow(rt, bytes + 4096))) {
-                int is_index = (mode == ArrayFindIndex || mode == ArrayFindLastIndex);
-                int is_last = (mode == ArrayFindLast || mode == ArrayFindLastIndex);
-                if (len == 0)
-                    return is_index ? js_int32(-1) : JS_UNDEFINED;
-                JSFrame *frame = (JSFrame *)call->data;
-                JSStackFrame *sf = &frame->sf;
-                JSValue *args_base = (JSValue *)(call->data + FRAME_HEADER_BYTES);
-                JSValue *vars = args_base + window;
-                JSValue *stack0 = vars + b->var_count;
-                uint8_t *pc0 = b->byte_code_buf;
-                int var_count = b->var_count;
-                JSValue obj = js_dup(this_val);
-                JSValue val = JS_UNDEFINED;
-                JSValue ret = is_index ? js_int32(-1) : JS_UNDEFINED;
-                JSValueConst func = argv[0];
-                JSValueConst this_arg = argc > 1 ? argv[1] : JS_UNDEFINED;
-                JSValue local_args[3];
-                JSValue *arg_ptr = window ? args_base : local_args;
-                arg_ptr[2] = obj;
-                sf->prev_frame = rt->current_stack_frame;
-                sf->cur_func = call->callee;
-                sf->arg_buf = arg_ptr;
-                sf->var_buf = vars;
-                sf->var_refs = NULL;
-                sf->var_ref_count = 0;
-                sf->arg_count = window ? window : 3u;
-                sf->is_strict_mode = b->is_strict_mode;
-                FRAME_CLEAR_STACK_AUX(sf);
-                FRAME_ROOT(frame) = 1;
-                frame->bytecode = b;
-                frame->this_value = unsafe_unconst(this_arg);
-                frame->segment = &call->segment;
-                frame->frame_bytes = bytes;
-                frame->owned_args = 0;
-                state->shared_stack_limit = rt->stack_limit;
-                state->native_stack_limit = rt->stack_limit ? rt->stack_limit - bytes : 0;
-                call->barrier.prev = host;
-                call->barrier.state = state;
-                call->barrier.kind = 4;
-
-                int64_t k = is_last ? (int64_t)len - 1 : 0;
-                int64_t end = is_last ? -1 : (int64_t)len;
-                int64_t dir = is_last ? -1 : 1;
-                for (; k != end; k += dir) {
-                    JSValue res;
-                    if (unlikely(js_poll_interrupts(ctx)))
-                        goto ro_exception;
-                    if (likely(ao->fast_array && (uint64_t)k < ao->u.array.count)) {
-                        val = js_dup(ao->u.array.u.values[k]);
-                    } else {
-                        val = JS_GetPropertyInt64(ctx, obj, k);
-                        if (unlikely(JS_IsException(val)))
-                            goto ro_exception;
-                    }
-                    arg_ptr[0] = val;
-                    arg_ptr[1] = js_int32((int32_t)k);
-                    if (likely(!call->segment.next && !call->segment.used && !state->frame &&
-                               ctx->interrupt_counter > 1)) {
-                        --ctx->interrupt_counter;
-                        for (int vi = 0; vi < var_count; ++vi)
-                            vars[vi] = JS_UNDEFINED;
-                        sf->cur_pc = NULL;
-                        sf->cur_sp = NULL;
-                        FRAME_FLAGS(frame) = 0;
-                        frame->saved_sp = NULL;
-                        frame->pending = 0;
-                        call->segment.used = bytes;
-                        state->frame = frame;
-                        state->segment = &call->segment;
-                        state->pc = pc0;
-                        state->sp = stack0;
-                        state->used_bytes = bytes;
-                        state->committed_bytes = bytes;
-                        state->result = JS_UNDEFINED;
-                        state->exception_pending = false;
-                        state->arities = 0;
-                        state->iterator_checkpoint_depth = 0;
-                        js_frame_charge_stack(rt, bytes);
-                        rt->current_stack_frame = sf;
-                        *slot = &call->barrier;
-                        qjs_linux_callback_run_vm(state);
-                        if (unlikely(state->used_bytes != state->committed_bytes))
-                            js_frame_charge_stack(rt, state->used_bytes - state->committed_bytes);
-                        *slot = host;
-                        res = state->result;
-                    } else {
-                        JSValueConst cargs[3] = {val, arg_ptr[1], obj};
-                        res = JS_CallInternal(ctx, func, this_arg, JS_UNDEFINED, 3, cargs,
-                                              JS_CALL_FLAG_COPY_ARGV);
-                    }
-                    if (unlikely(JS_IsException(res)))
-                        goto ro_exception;
-                    {
-                        uint32_t rtag = JS_VALUE_GET_TAG(res);
-                        int truthy = likely(rtag == JS_TAG_BOOL)
-                                         ? JS_VALUE_GET_BOOL(res)
-                                         : (rtag == JS_TAG_INT ? (JS_VALUE_GET_INT(res) != 0)
-                                                               : JS_ToBoolFree(ctx, res));
-                        if (unlikely(truthy)) {
-                            if (is_index) {
-                                ret = js_int32((int32_t)k);
-                            } else {
-                                ret = val;
-                                val = JS_UNDEFINED;
-                            }
-                            break;
-                        }
-                    }
-                    if (JS_VALUE_HAS_REF_COUNT(val)) {
-                        if (likely(JS_REF_COUNT(JS_VALUE_GET_PTR(val)) > 1))
-                            --JS_REF_COUNT(JS_VALUE_GET_PTR(val));
-                        else
-                            JS_FreeValue(ctx, val);
-                    }
-                    val = JS_UNDEFINED;
-                }
-                JS_FreeValue(ctx, val);
-                JS_FreeValue(ctx, obj);
-                return ret;
-            ro_exception:
-                JS_FreeValue(ctx, val);
-                JS_FreeValue(ctx, obj);
-                return JS_EXCEPTION;
-            }
-        }
         QjsLinuxHofInvokeCtx hctx;
         hctx.call = call;
         hctx.slot = slot;

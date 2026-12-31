@@ -384,11 +384,6 @@ def adapt_c_entry_fast(raw, *, inline_counts=None):
             "js_arm_zero_sf_extra signature",
         ),
         (
-            "            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method);",
-            "            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method, slot);",
-            "js_arm_zero_sf_extra json decline call",
-        ),
-        (
             "                        JSFrameSharedAnchor **slot, anchor;\n"
             "                        unsigned char active;\n"
             "                        frame->saved_sp = state->sp;\n"

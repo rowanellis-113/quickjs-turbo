@@ -1627,9 +1627,8 @@ static inline int tjit_direct_call_coro_fn(JSContext *ctx, JSValueConst func_obj
                                            JSValueConst this_val, int argc, JSValue *call_argv,
                                            JSValue *pret);
 static int tjit_slow_call(TJitState *st, int argc, int is_method);
-static JSValue tjit_fast_json_parse(JSContext *ctx, JSValueConst text_val, int *p_ok);
-static JSValue tjit_fast_json_stringify(JSContext *ctx, JSValueConst obj, JSValueConst replacer,
-                                        JSValueConst space0, int *p_ok);
+static JSValue qjs_json_parse_fast(JSContext *ctx, JSValueConst text_val, int *p_ok);
+static int qjs_json_stringify_fast(JSContext *ctx, JSValueConst obj, JSValue *out);
 static int tjit_fast_regexp_exec_zbt(JSContext *ctx, JSValueConst rx_val, JSValueConst str_val,
                                      int from_match, JSValue *pret);
 static int tjit_fast_regexp_replace_plain8(JSContext *ctx, JSString *sp, JSValueConst rx_val,

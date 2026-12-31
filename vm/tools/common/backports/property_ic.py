@@ -15,6 +15,8 @@ def replace_once(text, old, new):
 
 
 def private_types(text, conditional=False):
+    from c_source_match import append_jsruntime_fields
+
     fields = [
         ("    uint8_t is_hashed;", "uint8_t property_ic_refs[3];"),
         (
@@ -36,6 +38,8 @@ def private_types(text, conditional=False):
             else:
                 new = old + "\n#ifdef QJS_PROPERTY_IC\n    " + extra + "\n#endif"
             text = text.replace(old, new, 1)
+        elif old == "    JSRuntimeFinalizerState *finalizers;":
+            text = append_jsruntime_fields(text, extra)
         else:
             new = old.replace(";\n}", "; " + extra + "\n}") if "\n}" in old else old + " " + extra
             text = replace_once(text, old, new)

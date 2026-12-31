@@ -58,7 +58,14 @@ static inline void js_arm_c_publish(JSFrameRegisterState *state, JSAArch64CInvok
     scope->anchor.kind = 0;
     rt->current_stack_frame = &scope->frame.sf;
     FRAME_SHARED_BITS(rt) |= 4;
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 12
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdangling-pointer"
+#endif
     *scope->slot = &scope->anchor;
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 12
+#pragma GCC diagnostic pop
+#endif
 }
 static inline JSValue js_arm_c_restore(JSFrameRegisterState *state, JSAArch64CInvokeScope *scope,
                                        JSValue result)
@@ -996,18 +1003,16 @@ static ARM_C_COLD bool js_arm_zero_sf_extra(JSFrameRegisterState *state, JSConte
             if (!FRAME_CHECKPOINT(frame))
                 frame->sf.cur_sp = NULL;
             js_frame_finish_c(state);
-            if (likely(rc != 0)) {
-                --ctx->interrupt_counter;
-                JSValue out = rc < 0 ? JS_EXCEPTION : res;
-                state->exception_pending = rc < 0;
-                if (unlikely(state->exception_pending))
-                    state->result = out;
-                *out_res = out;
-                return true;
+            if (unlikely(rc == 0)) {
+                rt->json_fast_skip_once = 1;
+                return false;
             }
-            qjs_json_decline_set(ctx, argv[0]);
-            *out_res = js_arm_generic_invoke_inl(state, argv, argc, method);
-            qjs_json_decline_clear();
+            --ctx->interrupt_counter;
+            JSValue out = rc < 0 ? JS_EXCEPTION : res;
+            state->exception_pending = rc < 0;
+            if (unlikely(state->exception_pending))
+                state->result = out;
+            *out_res = out;
             return true;
         } else if (fp == (void *)js_reflect_apply && argc >= 3 && JS_IsObject(argv[0]) &&
                    JS_IsObject(argv[2]) && ctx->interrupt_counter > 2 &&

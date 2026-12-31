@@ -18,10 +18,12 @@ def core_overlay(text):
         '#include "dtoa.h"\n#include "src/common/jit/tjit_arena.h"\n',
     )
     # 1. Add private TJIT fields to JSRuntime and JSFunctionBytecode (0 extra lines)
-    text = replace_once(
+    from c_source_match import append_jsruntime_fields
+
+    text = append_jsruntime_fields(
         text,
-        "    JSRuntimeFinalizerState *finalizers;",
-        "    JSRuntimeFinalizerState *finalizers; struct TJitRuntime *tjit_rt; uint8_t empty_arena_cnt[JS_ARENA_BLOCK_SIZE_COUNT]; void *med_blk_pool[6][32]; uint8_t med_blk_pool_n[6];",
+        "struct TJitRuntime *tjit_rt; uint8_t empty_arena_cnt[JS_ARENA_BLOCK_SIZE_COUNT]; "
+        "void *med_blk_pool[6][32]; uint8_t med_blk_pool_n[6];",
     )
     text = replace_once(
         text,
@@ -366,16 +368,18 @@ def core_overlay(text):
         "        if (it->kind == JS_ITERATOR_KIND_VALUE) {\n            return js_dup(args[1]);\n        } else {\n            return js_create_array(ctx, 2, args);\n        }",
         "        if (it->kind == JS_ITERATOR_KIND_VALUE) {\n            return js_dup(args[1]);\n        } else {\n            return tjit_create_pair_array_fast(ctx, args[0], args[1]);\n        }",
     )
-    # 7. LB-6: Gated fast JSON.parse & JSON.stringify (0 net line-count delta in generated quickjs.c)
+    # 7. Include fast RegExp exec/match/search helper right before js_json_parse (0 net line delta)
     text = replace_once(
         text,
-        "static JSValue js_json_parse(JSContext *ctx, JSValueConst this_val,\n                             int argc, JSValueConst *argv)\n{\n    JSValue obj;\n    const char *str;\n    size_t len;\n\n    str = JS_ToCStringLen(ctx, &len, argv[0]);",
-        '#include "src/common/jit/tjit_json_fast.inc"\nstatic JSValue js_json_parse(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)\n{\n    JSValue obj;\n    const char *str;\n    size_t len;\n\n    if (!(argc > 1 && JS_IsFunction(ctx, argv[1]))) { int _jp_ok = 0; JSValue _jpr = tjit_fast_json_parse(ctx, argv[0], &_jp_ok); if (_jp_ok) return _jpr; } str = JS_ToCStringLen(ctx, &len, argv[0]);',
+        "static JSValue qjs_json_parse_fast(JSContext *ctx, JSValueConst text_val, int *p_ok);\n",
+        '#include "src/common/jit/tjit_regexp_exec_fast.inc"\n'
+        "static JSValue qjs_json_parse_fast(JSContext *ctx, JSValueConst text_val, int *p_ok);",
     )
-    text = replace_once(
-        text,
-        "    StringBuffer b_s; if (JS_IsUndefined(replacer) && JS_IsUndefined(space0) && !qjs_json_decline_consume(ctx, obj))",
-        "    { int _js_ok = 0; JSValue _jsr = tjit_fast_json_stringify(ctx, obj, replacer, space0, &_js_ok); if (_js_ok) return _jsr; } StringBuffer b_s; if (JS_IsUndefined(replacer) && JS_IsUndefined(space0) && !qjs_json_decline_consume(ctx, obj))",
+    # 7b. Undo single-line collapse from the #include above by keeping the newline after prototype.
+    text = text.replace(
+        "static JSValue qjs_json_parse_fast(JSContext *ctx, JSValueConst text_val, int *p_ok);static JSValue js_json_parse(",
+        "static JSValue qjs_json_parse_fast(JSContext *ctx, JSValueConst text_val, int *p_ok); static JSValue js_json_parse(",
+        1,
     )
     # 8. H2: Zero-copy medium-string slice (>= 64B) with root-parent >64KB pinning guard (0 net line delta)
     text = replace_once(

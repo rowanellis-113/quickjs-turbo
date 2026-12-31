@@ -233,6 +233,12 @@ def _build_foundation_c(core_path, output_dir, layout, source):
         ("JS_JSONStringify", "JS_LegacyJSONStringify"),
     ):
         original = re.sub(r"\b" + old_api + r"\b", new_api, original)
+    original = replace_once(
+        original,
+        "/* qjs_json_fast_entry */ if (1 &&",
+        "/* qjs_json_fast_entry */ if (0 &&",
+        "Win64 disable redundant fast-stringify retry inside JS_LegacyJSONStringify",
+    )
     for old_fn, new_fn in (
         ("js_json_parse", "JS_FrameJSONParse"),
         ("js_json_stringify", "JS_FrameJSONStringify"),

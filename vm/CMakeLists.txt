@@ -344,15 +344,45 @@ if(NOT _qjs_jit_requested STREQUAL "OFF"
 endif()
 
 include(cmake/common/InterpreterOptions.cmake)
+# Canonical backend classification derived once from QJS_FRAME_BACKEND_EFFECTIVE.
+set(QJS_BACKEND_IS_X86_64 FALSE)
+set(QJS_BACKEND_IS_ARM64 FALSE)
+set(QJS_BACKEND_IS_APPLE_NATIVE FALSE)
+set(QJS_BACKEND_CMAKE_DIR "")
+if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
+    set(QJS_BACKEND_IS_X86_64 TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "x86/linux")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
+    set(QJS_BACKEND_IS_X86_64 TRUE)
+    set(QJS_BACKEND_IS_APPLE_NATIVE TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "x86/macos")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
+    set(QJS_BACKEND_IS_X86_64 TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "x86/android")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
+    set(QJS_BACKEND_IS_X86_64 TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "x86/win64")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
+    set(QJS_BACKEND_IS_ARM64 TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "arm64")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
+    set(QJS_BACKEND_IS_ARM64 TRUE)
+    set(QJS_BACKEND_IS_APPLE_NATIVE TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "arm64/macos")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
+    set(QJS_BACKEND_IS_ARM64 TRUE)
+    set(QJS_BACKEND_CMAKE_DIR "arm64/android")
+elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
+    set(QJS_BACKEND_CMAKE_DIR "wasm")
+endif()
+set(QJS_BACKEND_IS_NATIVE_TVM FALSE)
+if(QJS_BACKEND_IS_X86_64 OR QJS_BACKEND_IS_ARM64)
+    set(QJS_BACKEND_IS_NATIVE_TVM TRUE)
+endif()
+
 set(_qjs_jit_supported_backend FALSE)
-if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
-   OR ((QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64" OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL
-                                                               "MACOS_ARM64")
-       AND _qjs_darwin_macos_jit_ok))
+if((QJS_BACKEND_IS_NATIVE_TVM AND NOT QJS_BACKEND_IS_APPLE_NATIVE)
+   OR (QJS_BACKEND_IS_APPLE_NATIVE AND _qjs_darwin_macos_jit_ok))
     set(_qjs_jit_supported_backend TRUE)
 endif()
 set(_qjs_jit_tvm_active FALSE)
@@ -683,14 +713,7 @@ if(QJS_ENABLE_UBSAN)
 endif()
 
 set(qjs_use_turbo_regexp OFF)
-if(QJS_BACKPORT_PORTABLE_REGEXP
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
-   OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
+if(QJS_BACKPORT_PORTABLE_REGEXP OR QJS_BACKEND_IS_NATIVE_TVM)
     # Native workers share this common engine and its wire translation;
     # the portable backend selects the same ordinary C through its option.
     set(qjs_use_turbo_regexp ON)
@@ -702,10 +725,7 @@ if(QJS_BACKPORT_PORTABLE_REGEXP
         SOURCE src/common/regexp/libregexp.c
         APPEND
         PROPERTY COMPILE_DEFINITIONS QJS_FRAME_REGEXP_PRIVATE_UNICODE=1)
-    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
-       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
-       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
-       OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
+    if(QJS_BACKEND_IS_X86_64
        OR (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "PORTABLE"
            AND NOT EMSCRIPTEN
            AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI"
@@ -766,32 +786,22 @@ endif()
 # Always compile the runtime configuration API and environment helpers into qjs.
 list(APPEND qjs_sources src/common/internal/turbo-config.c src/common/internal/interpreter-env.c)
 
-set(qjs_turbo_backend_id 0)
-set(qjs_turbo_backend_name "C_FALLBACK")
-if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
-    set(qjs_turbo_backend_id 1)
-    set(qjs_turbo_backend_name "LINUX_X86_64")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
-    set(qjs_turbo_backend_id 2)
-    set(qjs_turbo_backend_name "LINUX_AARCH64")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
-    set(qjs_turbo_backend_id 3)
-    set(qjs_turbo_backend_name "MACOS_X86_64")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64")
-    set(qjs_turbo_backend_id 4)
-    set(qjs_turbo_backend_name "WIN_X86_64")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
-    set(qjs_turbo_backend_id 5)
-    set(qjs_turbo_backend_name "MACOS_ARM64")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
-    set(qjs_turbo_backend_id 6)
-    set(qjs_turbo_backend_name "ANDROID_ARM64")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO")
-    set(qjs_turbo_backend_id 7)
-    set(qjs_turbo_backend_name "WASM32_TURBO")
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
-    set(qjs_turbo_backend_id 8)
-    set(qjs_turbo_backend_name "ANDROID_X86_64")
+set(_qjs_backend_id_table
+    "C_FALLBACK"
+    "LINUX_X86_64"
+    "LINUX_AARCH64"
+    "MACOS_X86_64"
+    "WIN_X86_64"
+    "MACOS_ARM64"
+    "ANDROID_ARM64"
+    "WASM32_TURBO"
+    "ANDROID_X86_64")
+list(FIND _qjs_backend_id_table "${QJS_FRAME_BACKEND_EFFECTIVE}" qjs_turbo_backend_id)
+if(qjs_turbo_backend_id LESS 0)
+    set(qjs_turbo_backend_id 0)
+    set(qjs_turbo_backend_name "C_FALLBACK")
+else()
+    set(qjs_turbo_backend_name "${QJS_FRAME_BACKEND_EFFECTIVE}")
 endif()
 if(QJS_USE_PREGEN_ASM AND QJS_ENABLE_INTERP_FRAME)
     set(qjs_turbo_pregen_asm 1)
@@ -2004,24 +2014,14 @@ if(QJS_ENABLE_INSTALL)
 endif()
 
 option(QJS_FRAME_BUILD_TESTS "Build and register frame integration tests" OFF)
-if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
-    include(cmake/x86/linux/Install.cmake)
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
-    include(cmake/x86/macos/Install.cmake)
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
-    include(cmake/x86/android/Install.cmake)
-endif()
-if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
-    include(cmake/arm64/Install.cmake)
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
-    include(cmake/arm64/macos/Install.cmake)
-elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64")
-    include(cmake/arm64/android/Install.cmake)
+if(QJS_BACKEND_CMAKE_DIR
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/${QJS_BACKEND_CMAKE_DIR}/Install.cmake")
+    include("cmake/${QJS_BACKEND_CMAKE_DIR}/Install.cmake")
 endif()
 if(QJS_ENABLE_INSTALL
    AND TARGET qjs_exe
    AND NOT QJS_USE_PREGEN_ASM
-   AND QJS_FRAME_BACKEND_EFFECTIVE MATCHES "^MACOS_(ARM64|X86_64)$")
+   AND QJS_BACKEND_IS_APPLE_NATIVE)
     cmake_policy(SET CMP0087 NEW)
     include(cmake/common/InstallArchiveReceipt.cmake)
 endif()
@@ -2038,32 +2038,18 @@ if(QJS_FRAME_BUILD_TESTS)
     # Internal tests may include vm/src/* headers without exposing vm/ on qjs's PUBLIC interface.
     include_directories("${CMAKE_CURRENT_SOURCE_DIR}")
     include(cmake/common/InterpreterTests.cmake)
-    if(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64")
-        include(cmake/arm64/InterpreterTests.cmake)
-    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64")
-        include(cmake/arm64/macos/InterpreterTests.cmake)
-    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64")
-        include(cmake/x86/linux/InterpreterTests.cmake)
-    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64")
-        include(cmake/x86/macos/InterpreterTests.cmake)
-    elseif(QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64")
-        include(cmake/x86/android/InterpreterTests.cmake)
-    elseif(
-        QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WASM32_TURBO"
-        OR CMAKE_SYSTEM_NAME STREQUAL "WASI"
-        OR EMSCRIPTEN)
+    if(QJS_BACKEND_CMAKE_DIR
+       AND EXISTS
+           "${CMAKE_CURRENT_SOURCE_DIR}/cmake/${QJS_BACKEND_CMAKE_DIR}/InterpreterTests.cmake")
+        include("cmake/${QJS_BACKEND_CMAKE_DIR}/InterpreterTests.cmake")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "WASI" OR EMSCRIPTEN)
         include(cmake/wasm/InterpreterTests.cmake)
     endif()
     if(TARGET linux-argument-constructor OR TARGET aarch64-arguments-constructor)
         set(qjs_test_has_argument_counter ON)
     endif()
     include(cmake/common/OptimizationTests.cmake)
-    if(QJS_BASELINE_JIT_EFFECTIVE
-       AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_X86_64"
-            OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_X86_64"
-            OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_X86_64"
-            OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "WIN_X86_64"
-           ))
+    if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_BACKEND_IS_X86_64)
         add_executable(tjit-test-emitter-wx tests/x86/linux/test_tjit_emitter_wx.c)
         target_compile_features(tjit-test-emitter-wx PRIVATE c_std_11)
         target_include_directories(tjit-test-emitter-wx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -2071,11 +2057,7 @@ if(QJS_FRAME_BUILD_TESTS)
         set_tests_properties(
             tjit-x86-emitter-wx PROPERTIES LABELS "baseline-jit" PASS_REGULAR_EXPRESSION
                                            "TJIT_X86_EMITTER_WX_PASS")
-    elseif(
-        QJS_BASELINE_JIT_EFFECTIVE
-        AND (QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "LINUX_AARCH64"
-             OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "ANDROID_ARM64"
-             OR QJS_FRAME_BACKEND_EFFECTIVE STREQUAL "MACOS_ARM64"))
+    elseif(QJS_BASELINE_JIT_EFFECTIVE AND QJS_BACKEND_IS_ARM64)
         add_executable(tjit-test-aarch64-emitter-wx tests/arm64/linux/test_tjit_emitter_wx.c)
         target_compile_features(tjit-test-aarch64-emitter-wx PRIVATE c_std_11)
         target_include_directories(tjit-test-aarch64-emitter-wx

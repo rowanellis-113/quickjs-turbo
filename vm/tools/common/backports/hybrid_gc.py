@@ -51,11 +51,10 @@ def core_overlay(text):
     rt_part = block[:gc_enum_idx]
     gc_part = block[gc_enum_idx:]
 
-    rt_final_re = re.compile(r"(    JSRuntimeFinalizerState \*finalizers;[^\n]*)\n(\};)")
-    if not rt_final_re.search(rt_part):
-        raise ValueError("JSRuntime finalizers anchor missing")
+    from c_source_match import append_jsruntime_fields
+
     rt_fields = (
-        " JSHybridGCBoundary hybrid_gc_boundary;"
+        "JSHybridGCBoundary hybrid_gc_boundary;"
         " JSGCObjectHeader *hybrid_free_stack, *hybrid_deferred_free_stack;"
         " size_t hybrid_gc_full_malloc;"
         " uint64_t hybrid_gc_full_count, hybrid_gc_minor_count, hybrid_gc_skipped_count, hybrid_gc_fast_frees, hybrid_last_pruned_ic_epoch, hybrid_gc_last_minor_us;"
@@ -63,7 +62,7 @@ def core_overlay(text):
         " uint8_t hybrid_gc_boundary_linked, hybrid_gc_report, drc_ok, hybrid_free_active, hybrid_gc_in_frame, hybrid_gc_full_pending, hybrid_draining_deferred, startup_gc_window_depth, startup_gc_prev_in_frame, arena_slab_pool_ok;"
         " struct JSArenaSlabPool *arena_slab_pool;"
     )
-    rt_part = rt_final_re.sub(r"\1" + rt_fields + r"\n\2", rt_part, count=1)
+    rt_part = append_jsruntime_fields(rt_part, rt_fields)
 
     boundary_decl = (
         "typedef struct JSHybridGCBoundary {"
