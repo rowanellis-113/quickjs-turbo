@@ -2,7 +2,7 @@
 
 This module carries the accepted GNU algorithms into the actual Linux core TU.
 tools/x86/linux/varargs_native.py derives direct_call_text/fusion_call_text from
-tools/x86/common/codegen/varargs.py and intrinsic apply from mingw-apply-forward.c.
+tools/x86/common/codegen/varargs.py and intrinsic apply from src/common/kernel/apply-forward.c.
 tools/x86/linux/literal_shapes.py derives iterator-literal.py, ordinary_literal.c and
 its native assembly kernels. Frozen owners and normal generation receipts bind
 the source, actual compiler types and native dispatch. No COFF object, Windows

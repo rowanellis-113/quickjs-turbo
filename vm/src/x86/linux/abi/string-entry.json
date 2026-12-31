@@ -2,7 +2,7 @@
   "schema": 1,
   "owners": {
     "asm/x86/win64/mingw64/mingw-string_index_entry.S": "25fca53ce1616912e1dbd3507bf521436fbdabab4365789272f4f5890f75533f",
-    "src/x86/win64/mingw64/mingw-string_index.c": "52b05fc68bb9e82e3bd4d8851719cf72154ff3cc982d83daa4718306456feec0"
+    "src/common/kernel/string-index.c": "52b05fc68bb9e82e3bd4d8851719cf72154ff3cc982d83daa4718306456feec0"
   },
   "profile": "Actual measured inline JSString/JSValue fields,SysV helper and existing VM CFA144;complete Clean/Dirty source equivalence",
   "frame_growth": 0,

@@ -4,7 +4,7 @@
 tools/x86/linux/json_workers.py assembles the accepted common parser/writer,
 reviver/replacer traversal, source records, Unicode code-unit handling and
 direct quote algorithms in the actual generated Linux core translation unit.
-It reuses tools/x86/common/codegen/json-callback.py source preparation; default Win64
+It reuses tools/common/c_extract/json_callback_c.py source preparation; default Win64
 source output remains unchanged. No COFF input, copied private struct ABI or
 Windows TLS/assembly/unwind carrier is used by this Linux owner.
 

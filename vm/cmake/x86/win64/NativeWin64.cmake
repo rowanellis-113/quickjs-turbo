@@ -121,6 +121,9 @@ else()
         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/*.inc"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/*.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/x86/win64/internal/*.inc")
+    list(FILTER qjs_win64_generator_inputs EXCLUDE REGEX "/src/common/jit/.*\\.(inc|h)$")
+    list(APPEND qjs_win64_generator_inputs
+         "${CMAKE_CURRENT_SOURCE_DIR}/src/common/jit/tjit_arena.h")
     add_custom_command(
         OUTPUT "${qjs_win64_core}" "${qjs_win64_vm_masm}" "${qjs_win64_vm_gas}"
                "${qjs_win64_native_dir}/quickjs-interpreter-slow.h"

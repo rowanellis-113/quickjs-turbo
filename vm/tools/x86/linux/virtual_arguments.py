@@ -31,7 +31,7 @@ def generate(source, output, actual_input, layout):
     helpers[2] = helpers[2].replace(
         "static JSValue", "static inline __attribute__((always_inline)) JSValue", 1
     )
-    owner = (source / "src/x86/win64/mingw64/mingw-arguments.c").read_text()
+    owner = (source / "src/common/kernel/ordinary-arguments.c").read_text()
     records = owner[
         owner.index("typedef enum {") : owner.index('__attribute__((section(".qjzzpm"),')
     ]
@@ -97,7 +97,7 @@ int JS_LinuxVirtualArgumentsStep(JSFrameRegisterState *state)
                 "src/common/linux/virtual-arguments-fast.inc",
                 "src/x86/linux/interpreter-private-compat.inc",
                 "src/common/call/interpreter-retained-context.inc",
-                "src/x86/win64/mingw64/mingw-arguments.c",
+                "src/common/kernel/ordinary-arguments.c",
             ]
         },
         actual_input_sha256=hashlib.sha256(actual_input.encode()).hexdigest(),

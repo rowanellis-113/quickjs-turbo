@@ -398,9 +398,8 @@
       },
       "proof_test_examples": [
         "interpreter-aarch64-global-family-on",
-        "interpreter-aarch64-global-family-global-zero",
         "interpreter-aarch64-global-family-global-one",
-        "interpreter-aarch64-global-family-undefined-zero"
+        "interpreter-aarch64-global-family-undefined-one"
       ],
       "proof_test_count": 50,
       "fallback_is_native_parity": false

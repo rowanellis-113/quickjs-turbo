@@ -4712,6 +4712,12 @@ static uint8_t *tjit_a64_ensure_direct_call_stub(TJitRuntime *jrt)
             a64_ldr64(c, A64_X14, A64_TJIT_ST, (int64_t)offsetof(TJitState, b));
             a64_ldrh(c, A64_X12, A64_X14, (int64_t)offsetof(JSFunctionBytecode, var_ref_count));
             a64_cbnz_lbl(c, 0, A64_X12, gcf_slow_sf);
+#ifdef QJS_DEBUGGER
+            a64_ldr64(c, A64_X12, A64_X14, (int64_t)offsetof(JSFunctionBytecode, tjit_code));
+            a64_cbz_lbl(c, 1, A64_X12, gcf_slow_sf);
+            a64_ldr32(c, A64_X12, A64_X12, (int64_t)offsetof(TJitCode, flags));
+            a64_tbnz_lbl(c, A64_X12, 22, gcf_slow_sf); /* TJIT_FLAG_ELIDED_ARGS == 1<<22 */
+#endif
 
             /* Inline root leaf sf init at X12 = st - sizeof(JSStackFrame) (X13 = rt, X14 = b) */
             a64_sub_ri(c, 1, A64_X12, A64_TJIT_ST, (int64_t)sizeof(JSStackFrame));

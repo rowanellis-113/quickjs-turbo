@@ -4,8 +4,8 @@ import hashlib, json, re
 from c_workers import replace_one
 
 OWNERS = (
-    "src/x86/win64/mingw64/mingw-arguments.c",
-    "src/x86/win64/mingw64/mingw-argument-constructor.c",
+    "src/common/kernel/ordinary-arguments.c",
+    "src/common/kernel/argument-constructor.c",
     "asm/x86/win64/mingw64/mingw-arguments_entry.S",
     "asm/x86/win64/mingw64/mingw-arguments_access.S",
     "asm/x86/win64/mingw64/mingw-arguments_forward.S",

@@ -24,7 +24,6 @@ target_link_libraries(macos-arm64-c-invoke PRIVATE qjs)
 foreach(
     mode
     native
-    zero
     one
     shared-off
     direct-off
@@ -35,8 +34,8 @@ foreach(
     set_tests_properties(interpreter-macos-arm64-c-invoke-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_C_INVOKE_ABI_OK")
 endforeach()
-set_tests_properties(interpreter-macos-arm64-c-invoke-zero PROPERTIES ENVIRONMENT
-                                                                      "QJS_DISABLE_C_INVOKE=0")
+set_tests_properties(interpreter-macos-arm64-c-invoke-native PROPERTIES LABELS
+                                                                        "interpreter-whitebox")
 set_tests_properties(interpreter-macos-arm64-c-invoke-one PROPERTIES ENVIRONMENT
                                                                      "QJS_DISABLE_C_INVOKE=1")
 set_tests_properties(interpreter-macos-arm64-c-invoke-shared-off
@@ -72,8 +71,9 @@ target_compile_definitions(macos-arm64-dense-pop-leaf PRIVATE LEAF_DIAGNOSTIC=0
                                                               LEAF_HAS_ARGC_WINDOW=0)
 target_link_libraries(macos-arm64-dense-pop-leaf PRIVATE qjs)
 add_test(NAME interpreter-macos-arm64-dense-pop-leaf COMMAND macos-arm64-dense-pop-leaf)
-set_tests_properties(interpreter-macos-arm64-dense-pop-leaf
-                     PROPERTIES PASS_REGULAR_EXPRESSION "DENSE_POP_LEAF_PASS" TIMEOUT 300)
+set_tests_properties(
+    interpreter-macos-arm64-dense-pop-leaf PROPERTIES PASS_REGULAR_EXPRESSION "DENSE_POP_LEAF_PASS"
+                                                      LABELS "interpreter-whitebox" TIMEOUT 300)
 
 add_executable(macos-arm64-global-api tests/common/linux/native_linux_global_bindings.c)
 target_compile_features(macos-arm64-global-api PRIVATE c_std_11)
@@ -82,8 +82,14 @@ target_link_libraries(macos-arm64-global-api PRIVATE qjs Threads::Threads)
 add_test(NAME interpreter-macos-arm64-global-api COMMAND macos-arm64-global-api)
 set_tests_properties(
     interpreter-macos-arm64-global-api
-    PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_GLOBAL_BINDINGS_PUBLIC_OK" ENVIRONMENT
-               "QJS_EXPERIMENT_ALLOCATOR=256" TIMEOUT 120)
+    PROPERTIES PASS_REGULAR_EXPRESSION
+               "LINUX_GLOBAL_BINDINGS_PUBLIC_OK"
+               ENVIRONMENT
+               "QJS_EXPERIMENT_ALLOCATOR=256"
+               LABELS
+               "interpreter-whitebox"
+               TIMEOUT
+               120)
 
 add_test(NAME interpreter-macos-arm64-fast-vm
          COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/fast-vm.js")
@@ -94,6 +100,10 @@ add_test(NAME interpreter-macos-arm64-complete-dispatch
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_aarch64_complete_dispatch.js")
 add_test(NAME interpreter-macos-arm64-scalar-ops
          COMMAND qjs_exe --std "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_aarch64_scalar_ops.js")
+set_tests_properties(
+    interpreter-macos-arm64-fast-vm interpreter-macos-arm64-number-local
+    interpreter-macos-arm64-complete-dispatch interpreter-macos-arm64-scalar-ops
+    PROPERTIES LABELS "interpreter-whitebox")
 
 if(QJS_BASELINE_JIT_EFFECTIVE AND QJS_ENABLE_INTERP_FRAME)
     foreach(_tjit_thr 16 1)

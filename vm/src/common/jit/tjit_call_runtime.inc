@@ -159,6 +159,9 @@ static inline int tjit_direct_call_js_nt(JSContext *ctx, JSValueConst func_obj,
     sf.cur_sp = NULL;
     sf.cur_gc_obj = NULL;
     rt->current_stack_frame = &sf;
+#ifdef QJS_DEBUGGER
+    tjit_dbg_record_elided_argc(rt->tjit_rt, &sf, cb, var_buf, arg_buf, argc);
+#endif
 
     TJitState cst;
     cst.ctx = callee_ctx;

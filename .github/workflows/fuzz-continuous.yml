@@ -171,6 +171,55 @@ jobs:
           python3 -c 'import os, re; v = os.environ["TJIT_FUZZ_RUNS"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100000, f"Invalid tjit_fuzz_runs: {v!r}"'
           ./build/tjit-fuzz/tjit-test-fuzz-diff -runs="${TJIT_FUZZ_RUNS}" -seed="${GITHUB_RUN_ID}"
 
+  wjit-diff-nightly:
+    name: WASM-JIT L1 & L2 Differential Fuzz (WASI SDK 34 + Wasmtime + Node)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install WASI SDK 34, Wasmtime 48.0.11 & Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build xz-utils
+          TOOLS_DIR="$RUNNER_TEMP/wasm-tools"
+          mkdir -p "$TOOLS_DIR"
+          curl -fsSL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            | tar -xz -C "$TOOLS_DIR"
+          curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux.tar.xz \
+            | tar -xJ -C "$TOOLS_DIR"
+          echo "WASI_SDK=$TOOLS_DIR/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASMTIME=$TOOLS_DIR/wasmtime-v48.0.11-x86_64-linux/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Build wjit-test-fuzz-diff & run 5000 seeds on L1 (Wasmtime) and L2 (Node)
+        shell: bash
+        env:
+          WJIT_SEEDS: ${{ inputs.tjit_fuzz_runs || '5000' }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import os, re; v = os.environ["WJIT_SEEDS"]; assert re.fullmatch(r"[1-9][0-9]*", v) and 1 <= int(v) <= 100000, f"Invalid WJIT_SEEDS: {v!r}"'
+          cmake -S . -B build/wasi-fuzz -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$WASI_SDK/share/cmake/wasi-sdk-p1.cmake" \
+            -DWASI_SDK_PREFIX="$WASI_SDK" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQJS_BUILD_CLI=ON \
+            -DQJS_FRAME_BUILD_TESTS=ON \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$WASMTIME;--dir=/"
+          cmake --build build/wasi-fuzz --target wjit-test-fuzz-diff --parallel 4
+          WASM_BIN="build/wasi-fuzz/vm/wjit-test-fuzz-diff"
+          if [ ! -f "$WASM_BIN" ] && [ -f "${WASM_BIN}.wasm" ]; then
+            WASM_BIN="${WASM_BIN}.wasm"
+          fi
+          "$WASMTIME" --dir=/ "$WASM_BIN" "$WJIT_SEEDS"
+          node --no-warnings vm/tests/wasm/run_wasi_jit_cli.mjs --require-l2 -- "$WASM_BIN" "$WJIT_SEEDS"
+
   differential-grammar-nightly:
     name: Differential Grammar Fuzz (${{ matrix.label }}, JIT T=16 & T=1 & IC=OFF)
     strategy:

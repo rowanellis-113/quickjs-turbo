@@ -386,7 +386,7 @@ target_link_libraries(qjs_jni_consumer PRIVATE {link_target})
         require_bionic_only=True,
         is_shared_lib=True,
     )
-    if verify_qemu and abi in ("arm64-v8a", "x86_64") and api >= 29 and not use_subdirectory:
+    if verify_qemu and abi in ("arm64-v8a", "x86_64") and api >= 21 and not use_subdirectory:
         qemu = _qemu_for_abi(abi)
         clang = _clang_for_abi(llvm_bin, abi, api)
         driver_c = bld_dir / "jni_smoke_driver.c"
@@ -488,9 +488,9 @@ def verify_qemu_bionic(
     baseline_jit: bool = False,
     baseline_jit_smoke_only: bool = False,
 ) -> None:
-    if api < 29:
+    if api < 21:
         raise RuntimeError(
-            f"--verify-qemu requires --api >= 29 (native Bionic static ELF TLS); got API {api}"
+            f"--verify-qemu requires --api >= 21 (64-bit Android Bionic); got API {api}"
         )
     qemu = _qemu_for_abi(abi)
     clang = _clang_for_abi(llvm_bin, abi, api)
@@ -856,7 +856,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verify-qemu",
         action="store_true",
-        help="Link static Bionic 64-bit test suites and execute under qemu-aarch64 / qemu-x86_64 (requires --api >= 29)",
+        help="Link static Bionic 64-bit test suites and execute under qemu-aarch64 / qemu-x86_64 (requires --api >= 21)",
     )
     parser.add_argument("--jobs", type=int, default=4, help="Parallel ninja jobs (default: 4)")
     args = parser.parse_args(argv)
@@ -945,7 +945,8 @@ def main(argv: list[str] | None = None) -> int:
             if debugger_on:
                 targets.extend(["interpreter-test-debugger_core", "interpreter-test-cdp_protocol"])
             if abi in ("arm64-v8a", "x86_64"):
-                targets.extend(st_name for st_name, _, _ in STABILITY_SUITES)
+                if args.api >= 29 or not args.baseline_jit_smoke_only:
+                    targets.extend(st_name for st_name, _, _ in STABILITY_SUITES)
                 if abi_jit_on:
                     emitter_tgt = (
                         "tjit-test-aarch64-emitter-wx"
@@ -1020,7 +1021,7 @@ def main(argv: list[str] | None = None) -> int:
                 work_dir=build_root / f"qemu-{abi}",
                 abi=abi,
                 vm_root=vm_root,
-                include_stability=True,
+                include_stability=(args.api >= 29 or not args.baseline_jit_smoke_only),
                 include_hybrid_gc=True,
                 baseline_jit=abi_jit_on,
                 baseline_jit_smoke_only=args.baseline_jit_smoke_only,

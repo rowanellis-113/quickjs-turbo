@@ -3145,6 +3145,150 @@ static bool qjs_dbg_is_internal_var(JSAtom atom)
            atom == JS_ATOM_new_target || atom == JS_ATOM_this;
 }
 
+static void qjs_dbg_materialize_elided_arguments(JSContext *ctx, JSStackFrame *sf,
+                                                 JSFunctionBytecode *b, uint32_t pc_off)
+{
+    const uint8_t *bc;
+    uint32_t bc_len, pos = 0, put_end = 0;
+    uint8_t sarg, pop0;
+    int32_t aloc = -1;
+    JSValue aobj;
+
+    if (!ctx || !sf || !b || !b->arguments_allowed || !b->vardefs || !b->byte_code_buf ||
+        !sf->var_buf)
+        return;
+    bc = b->byte_code_buf;
+    bc_len = (uint32_t)b->byte_code_len;
+    /* Skip stack-neutral local prologue (OP_set_loc_uninitialized, OP_push_this + OP_put_loc*)
+     * matching the TJIT / WJIT elided-arguments prologue detector. */
+    while (pos < bc_len) {
+        uint8_t op = bc[pos];
+        if (op == OP_set_loc_uninitialized && pos + 3u <= bc_len) {
+            pos += 3u;
+            continue;
+        }
+        if (op == OP_push_this && pos + 2u <= bc_len) {
+            uint8_t pl_op = bc[pos + 1u];
+            if (pl_op >= OP_put_loc0 && pl_op <= OP_put_loc3) {
+                pos += 2u;
+                continue;
+            }
+            if (pl_op == OP_put_loc8 && pos + 3u <= bc_len) {
+                pos += 3u;
+                continue;
+            }
+            if (pl_op == OP_put_loc && pos + 4u <= bc_len) {
+                pos += 4u;
+                continue;
+            }
+        }
+        break;
+    }
+    if (pos + 3u > bc_len || bc[pos] != OP_special_object)
+        return;
+    sarg = bc[pos + 1u];
+    if (sarg != OP_SPECIAL_OBJECT_ARGUMENTS && sarg != OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS)
+        return;
+    pop0 = bc[pos + 2u];
+    if (pop0 >= OP_put_loc0 && pop0 <= OP_put_loc3) {
+        aloc = (int32_t)(pop0 - OP_put_loc0);
+        put_end = pos + 3u;
+    } else if (pop0 == OP_put_loc8 && pos + 4u <= bc_len) {
+        aloc = (int32_t)bc[pos + 3u];
+        put_end = pos + 4u;
+    } else if (pop0 == OP_put_loc && pos + 5u <= bc_len) {
+        aloc = (int32_t)get_u16(bc + pos + 3u);
+        put_end = pos + 5u;
+    }
+    if (aloc < 0 || aloc >= b->var_count || pc_off < put_end)
+        return;
+    if (b->vardefs[b->arg_count + aloc].scope_level != 0 ||
+        b->vardefs[b->arg_count + aloc].var_name != JS_ATOM_arguments ||
+        b->vardefs[b->arg_count + aloc].is_captured)
+        return;
+    /* Elided arguments remain JS_UNDEFINED (or JS_UNINITIALIZED) because the JIT skipped
+     * `OP_special_object + OP_put_loc*(aloc)`. Verify `aloc` is never written after `put_end`
+     * so user code that explicitly wrote `arguments = undefined` is preserved verbatim. */
+    if (!JS_IsUndefined(sf->var_buf[aloc]) && !JS_IsUninitialized(sf->var_buf[aloc]))
+        return;
+    for (uint32_t sp_pos = put_end; sp_pos < bc_len;) {
+        uint8_t op = bc[sp_pos];
+        uint32_t sz = (uint32_t)short_opcode_info(op).size;
+        int32_t wloc = -1;
+        if (sz == 0u || sp_pos + sz > bc_len)
+            return;
+        if (op == OP_eval || op == OP_apply_eval || op == OP_make_loc_ref ||
+            op == OP_with_put_var || op == OP_with_delete_var || op == OP_with_make_ref)
+            return;
+        if (op >= OP_put_loc0 && op <= OP_put_loc3)
+            wloc = (int32_t)(op - OP_put_loc0);
+        else if (op >= OP_set_loc0 && op <= OP_set_loc3)
+            wloc = (int32_t)(op - OP_set_loc0);
+        else if (op == OP_put_loc8 || op == OP_set_loc8 || op == OP_inc_loc || op == OP_dec_loc ||
+                 op == OP_add_loc)
+            wloc = (int32_t)bc[sp_pos + 1u];
+        else if (op == OP_put_loc || op == OP_set_loc || op == OP_set_loc_uninitialized ||
+                 op == OP_put_loc_check || op == OP_put_loc_check_init)
+            wloc = (int32_t)get_u16(bc + sp_pos + 1u);
+        if (wloc == aloc)
+            return;
+        sp_pos += sz;
+    }
+    int actual_argc = (int)sf->arg_count;
+#if defined(QJS_TJIT_ARCH_OK)
+    int has_tjit_frame = tjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
+#endif
+#if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+    {
+        extern int qjs_wjit_dbg_lookup_elided_argc(JSRuntime * rt, JSStackFrame * sf,
+                                                   JSFunctionBytecode * b, int *out_argc);
+        (void)qjs_wjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
+    }
+#endif
+    if (actual_argc > 0 && !sf->arg_buf)
+        return;
+    {
+        JSValue saved_exc = ctx->rt->current_exception;
+        ctx->rt->current_exception = JS_UNINITIALIZED;
+        if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
+            int mapped_cnt = min_int(actual_argc, (int)b->arg_count);
+#if defined(QJS_TJIT_ARCH_OK)
+            int alloc_vrefs = 0;
+            if (mapped_cnt > 0 && sf->var_refs == NULL && has_tjit_frame) {
+                alloc_vrefs = tjit_ensure_heap_vrefs_for_sf(ctx, sf, b);
+                if (unlikely(alloc_vrefs < 0)) {
+                    JS_FreeValue(ctx, ctx->rt->current_exception);
+                    ctx->rt->current_exception = saved_exc;
+                    return;
+                }
+            }
+#endif
+            int eff_mapped =
+                (mapped_cnt > 0 && sf->var_refs != NULL && mapped_cnt <= (int)sf->var_ref_count)
+                    ? mapped_cnt
+                    : 0;
+            JSStackFrame *saved_sf = ctx->rt->current_stack_frame;
+            ctx->rt->current_stack_frame = sf;
+            aobj = js_build_mapped_arguments(ctx, actual_argc, (JSValueConst *)sf->arg_buf, sf,
+                                             eff_mapped);
+            ctx->rt->current_stack_frame = saved_sf;
+#if defined(QJS_TJIT_ARCH_OK)
+            if (unlikely(JS_IsException(aobj)) && alloc_vrefs > 0)
+                tjit_close_var_refs_fast(ctx->rt, sf);
+#endif
+        } else {
+            aobj = js_build_arguments(ctx, actual_argc, (JSValueConst *)sf->arg_buf);
+        }
+        if (unlikely(JS_IsException(aobj))) {
+            JS_FreeValue(ctx, ctx->rt->current_exception);
+            ctx->rt->current_exception = saved_exc;
+            return;
+        }
+        ctx->rt->current_exception = saved_exc;
+    }
+    sf->var_buf[aloc] = aobj;
+}
+
 JS_EXTERN int QJS_DebugGetFrameScopes(JSContext *ctx, uint32_t frame_idx,
                                       QJSDebugScopeInfo *out_scopes, uint32_t max_scopes,
                                       uint32_t *out_count)
@@ -3175,6 +3319,7 @@ JS_EXTERN int QJS_DebugGetFrameScopes(JSContext *ctx, uint32_t frame_idx,
     m = qjs_dbg_find_bc_meta(s, b);
     pc_off = qjs_dbg_frame_pc_offset(s, frame_idx, sf, b);
     scope_first = qjs_dbg_lookup_scope_first(m, pc_off);
+    qjs_dbg_materialize_elided_arguments(b->realm ? b->realm : ctx, sf, b, pc_off);
 
     /* 1. Block scope (lexical vars with scope_level > 0, innermost first). */
     if (scope_first >= 0 && b->vardefs && count < max_scopes) {
@@ -3597,6 +3742,7 @@ JS_EXTERN int QJS_DebugEvalInFrame(JSContext *ctx, uint32_t frame_idx, const cha
     saved_in_bt = rt->in_build_stack_trace;
     rt->in_build_stack_trace = false;
     saved_top_sf = rt->current_stack_frame;
+    qjs_dbg_materialize_elided_arguments(frame_ctx, target_sf, target_b, pc_off);
 
     /* 3. Compile expression in target frame's Realm, lexical & closure scope. */
     host->head.debug_eval_force_this = qjs_dbg_bytecode_has_this(target_b) ? 0 : 1;

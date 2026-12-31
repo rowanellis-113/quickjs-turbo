@@ -51,6 +51,72 @@ def function(text, signature):
     return text[start:end] + "\n"
 
 
+def append(out, diagnostics=False):
+    path = out / "quickjs-interpreter-iterator-win64.S"
+    source = Path(__file__).resolve().parents[4]
+    ops = [
+        m[1]
+        for m in re.finditer(
+            r"^DEF\(\s*(\w+)\s*,", _frame_source_file(source, "quickjs-opcode.h").read_text(), re.M
+        )
+    ]
+    error = 2296 if diagnostics else 160
+    code = [
+        '.section .qjsitfa,"xr"',
+        ".p2align 4",
+        ".globl JS_FrameIteratorSelectEntry, JS_FrameIteratorSelectEntry_end",
+        ".def JS_FrameIteratorSelectEntry; .scl 2; .type 32; .endef",
+        "JS_FrameIteratorSelectEntry:",
+        "mov rax, QWORD PTR [rcx]",
+        "mov rdx, QWORD PTR [rax+80]",
+        "cmp BYTE PTR [rdx+22], 0",
+        "jne JS_FrameIteratorSlow",
+        "cmp BYTE PTR [rax+62], 0",
+        "jne JS_FrameInterpSlow",
+        "cmp BYTE PTR [rcx+" + str(error) + "], 0",
+        "jne JS_FrameIteratorSlowSelect",
+        "mov rdx, QWORD PTR [rcx+16]",
+        "movzx edx, BYTE PTR [rdx]",
+        # LiteralSelect only handles object/define_field and otherwise tail
+        # calls the ordinary selector. Partition those two opcodes here,
+        # retaining the original two-test leaf size and all guards above.
+        # Returns and other opcodes still use the inherited ordinary path,
+        # including its array readonly gateway behind InterpSlow.
+        "cmp edx, " + str(ops.index("object")),
+        "je JS_FrameIteratorSlowSelect",
+        "cmp edx, " + str(ops.index("define_field")),
+        "je JS_FrameIteratorSlowSelect",
+        "jmp JS_FrameInterpSlow",
+        "JS_FrameIteratorSelectEntry_end:",
+        ".p2align 2",
+        "JS_FrameIteratorSelectEntry_unwind:",
+        ".byte 1, 0, 0, 0",
+        '.section .pdata$zzzzzzzzzzzzzzzzfast0,"dr"',
+        ".p2align 2",
+        ".rva JS_FrameIteratorSelectEntry, JS_FrameIteratorSelectEntry_end, JS_FrameIteratorSelectEntry_unwind",
+    ]
+    with path.open("a", encoding="utf-8") as f:
+        f.write("\n" + "\n".join(code) + "\n")
+
+
+def route(source, paths, objdump):
+    parent = module(source, "iterator")
+    targets = {
+        "JS_FrameIteratorValidateSelect": "JS_FrameIteratorFastValidateSelect",
+        "JS_FrameIteratorSlowSelect": "JS_FrameIteratorSelectEntry",
+        "JS_FrameIteratorOp_for_of_next": "JS_FrameIteratorArrayNext",
+    }
+    for path in paths:
+        parent.route(
+            path,
+            source,
+            objdump,
+            targets=targets,
+            label="iterator-fast",
+            excluded_sections=(".qjsitfa",),
+        )
+
+
 def generate(source, build, out):
     core = _frame_source_file(source, "quickjs.c").read_text(encoding="utf-8")
     inherited = _frame_source_text(source, "quickjs-interpreter-loop.h")
@@ -198,140 +264,3 @@ slow:
         + "\n",
         encoding="utf-8",
     )
-
-
-def compile_extra(source, build, out):
-    compiler = module(source, "atod")
-    old = compiler.win_argv
-    compiler.win_argv = lambda command: [x for x in old(command) if not x.startswith("-g")] + [
-        "-g0"
-    ]
-    compiler.compile_extra(
-        source,
-        build,
-        out,
-        generator=lambda src, target: generate(src, build, target),
-        filename="quickjs-interpreter-iterator-fast.c",
-        late_name=".qjsitfa",
-    )
-    # The new C island follows the inherited iterator ASM ranges and the new
-    # leaf ASM route. Its runtime-function entries must follow both as well.
-    adapter = module(source, "object-adapter")
-    coff = adapter.Coff(out.read_bytes())
-    for rec in coff.section_records:
-        for i in range(rec["count"]):
-            offset, symbol, kind = struct.unpack_from("<IIH", coff.data, rec["reloc"] + i * 10)
-            assert kind != 1, (
-                "New iterator island must have no absolute64 relocation",
-                offset,
-                coff.all_symbols[symbol]["name"],
-            )
-    for section, rec in zip(coff.sections, coff.section_records):
-        name = section["name"]
-        if name.startswith("/"):
-            at = int(name[1:])
-            name = coff.strings[at : coff.strings.index(0, at)].decode()
-        if not name.startswith(".pdata"):
-            continue
-        newname = ".pdata$zzzzzzzzzzzzzzzzfast1"
-        at = len(coff.strings)
-        coff.strings += newname.encode() + b"\0"
-        coff.data[rec["pos"] : rec["pos"] + 8] = ("/" + str(at)).encode().ljust(8, b"\0")
-        sn = coff.section_records.index(rec) + 1
-        for index, symbol in coff.all_symbols.items():
-            if (
-                symbol["section"] == sn
-                and symbol["name"] == name
-                and symbol["storage"] == 3
-                and symbol["type"] == 0
-            ):
-                struct.pack_into("<II", coff.data, coff.table + index * coff.stride, 0, at)
-    out.write_bytes(coff.finish())
-    record = out.with_suffix(".compile.json")
-    j = json.loads(record.read_text())
-    j["object_sha256"] = sha(out)
-    j["pdata_policy"] = "After inherited iterator island and appended leaf selector."
-    j["no_absolute64_relocations"] = True
-    record.write_text(json.dumps(j, indent=2) + "\n", encoding="utf-8")
-
-
-def append(out, diagnostics=False):
-    path = out / "quickjs-interpreter-iterator-win64.S"
-    source = Path(__file__).resolve().parents[4]
-    ops = [
-        m[1]
-        for m in re.finditer(
-            r"^DEF\(\s*(\w+)\s*,", _frame_source_file(source, "quickjs-opcode.h").read_text(), re.M
-        )
-    ]
-    error = 2296 if diagnostics else 160
-    code = [
-        '.section .qjsitfa,"xr"',
-        ".p2align 4",
-        ".globl JS_FrameIteratorSelectEntry, JS_FrameIteratorSelectEntry_end",
-        ".def JS_FrameIteratorSelectEntry; .scl 2; .type 32; .endef",
-        "JS_FrameIteratorSelectEntry:",
-        "mov rax, QWORD PTR [rcx]",
-        "mov rdx, QWORD PTR [rax+80]",
-        "cmp BYTE PTR [rdx+22], 0",
-        "jne JS_FrameIteratorSlow",
-        "cmp BYTE PTR [rax+62], 0",
-        "jne JS_FrameInterpSlow",
-        "cmp BYTE PTR [rcx+" + str(error) + "], 0",
-        "jne JS_FrameIteratorSlowSelect",
-        "mov rdx, QWORD PTR [rcx+16]",
-        "movzx edx, BYTE PTR [rdx]",
-        # LiteralSelect only handles object/define_field and otherwise tail
-        # calls the ordinary selector. Partition those two opcodes here,
-        # retaining the original two-test leaf size and all guards above.
-        # Returns and other opcodes still use the inherited ordinary path,
-        # including its array readonly gateway behind InterpSlow.
-        "cmp edx, " + str(ops.index("object")),
-        "je JS_FrameIteratorSlowSelect",
-        "cmp edx, " + str(ops.index("define_field")),
-        "je JS_FrameIteratorSlowSelect",
-        "jmp JS_FrameInterpSlow",
-        "JS_FrameIteratorSelectEntry_end:",
-        ".p2align 2",
-        "JS_FrameIteratorSelectEntry_unwind:",
-        ".byte 1, 0, 0, 0",
-        '.section .pdata$zzzzzzzzzzzzzzzzfast0,"dr"',
-        ".p2align 2",
-        ".rva JS_FrameIteratorSelectEntry, JS_FrameIteratorSelectEntry_end, JS_FrameIteratorSelectEntry_unwind",
-    ]
-    with path.open("a", encoding="utf-8") as f:
-        f.write("\n" + "\n".join(code) + "\n")
-
-
-def route(source, paths, objdump):
-    parent = module(source, "iterator")
-    targets = {
-        "JS_FrameIteratorValidateSelect": "JS_FrameIteratorFastValidateSelect",
-        "JS_FrameIteratorSlowSelect": "JS_FrameIteratorSelectEntry",
-        "JS_FrameIteratorOp_for_of_next": "JS_FrameIteratorArrayNext",
-    }
-    for path in paths:
-        parent.route(
-            path,
-            source,
-            objdump,
-            targets=targets,
-            label="iterator-fast",
-            excluded_sections=(".qjsitfa",),
-        )
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--source", type=Path, required=True)
-    ap.add_argument("--build", type=Path)
-    ap.add_argument("--out", type=Path)
-    ap.add_argument("--compile", action="store_true")
-    ap.add_argument("--objdump", type=Path)
-    ap.add_argument("--route", nargs="*", type=Path)
-    a = ap.parse_args()
-    if a.compile:
-        compile_extra(a.source, a.build, a.out)
-    else:
-        assert a.route and a.objdump
-        route(a.source, a.route, a.objdump)

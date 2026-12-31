@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "owners": {
-    "tools/x86/common/codegen/regexp.py": "87985d6d5f836f8c324ab5b6b91d1687f688bb2ea1c21aede65ddce556e5501e",
+    "tools/x86/common/codegen/regexp.py": "b6ff0ba39a55f2cdb93ca1cca34b6897eb52a6686bd6f6bd20d4f8c79b474991",
     "tools/x86/common/codegen/regexp_split.py": "7ea5763c6a276b2ee7cc22caf0df715b61d218c1365ff415c9881182438b7f6e",
     "tools/common/backports/regexp_test.py": "93346d31787775ddba2aaefe26089016df26aa5f2bf6c4e2ed76d1a9aed48bdd",
     "src/common/regexp/exec.inc": "62caf9c39d38daee0892f4ffb6702a2ad060fed239fb95a00ebb6bcc38da7d98",

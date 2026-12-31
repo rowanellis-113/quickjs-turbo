@@ -757,6 +757,17 @@ typedef struct TJitRuntime {
     uint64_t prom_species_epoch;
     void *prom_catch_proto_shape;
     uint64_t prom_catch_epoch;
+#ifdef QJS_DEBUGGER
+#define TJIT_DBG_ELIDED_ARGC_CAP 128u
+    struct {
+        void *sf;
+        void *b;
+        void *var_buf;
+        void *arg_buf;
+        int32_t argc;
+    } dbg_elided_argc[TJIT_DBG_ELIDED_ARGC_CAP];
+    uint32_t dbg_elided_argc_next;
+#endif
 } TJitRuntime;
 #define TJIT_SHAPE_POOL_MAX 512u
 

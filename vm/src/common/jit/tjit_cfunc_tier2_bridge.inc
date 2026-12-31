@@ -830,6 +830,9 @@ static __maybe_unused void tjit_lazy_init_leaf_sf(TJitState *st)
     sf->is_constructor = !JS_IsUndefined(st->new_target);
     rt->current_stack_frame = sf;
     st->sf = sf;
+#ifdef QJS_DEBUGGER
+    tjit_dbg_record_elided_argc(rt->tjit_rt, sf, b, st->var_buf, st->arg_buf, st->argc);
+#endif
 }
 
 static __maybe_unused int tjit_slow_inline_tdz(TJitState *st)

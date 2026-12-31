@@ -429,7 +429,7 @@ static FUZZ_UNUSED void synthesize_program(uint32_t seed, char *out, size_t cap)
     const char *v2 = kVals[xorshift32(&rng) % 17u];
     const char *v3 = kVals[xorshift32(&rng) % 17u];
     int n_iters = 8 + (int)(xorshift32(&rng) % 26u);
-    uint32_t variant = seed % 10u;
+    uint32_t variant = seed % 11u;
 
     if (variant == 0) {
         /* Arithmetic + closure + polymorphic object IC */
@@ -617,7 +617,7 @@ static FUZZ_UNUSED void synthesize_program(uint32_t seed, char *out, size_t cap)
             "}\n"
             "build(%d);\n",
             v1, op1, v2, v3, n_iters);
-    } else {
+    } else if (variant == 9) {
         /* Tier-2 DFG edge merge + int32 overflow bailout + fast/sparse array + HOF sort/map/reduce */
         int base_ov = (xorshift32(&rng) & 1u) ? 2147483640 : -2147483640;
         snprintf(out, cap,
@@ -635,6 +635,49 @@ static FUZZ_UNUSED void synthesize_program(uint32_t seed, char *out, size_t cap)
                  "let r = ''; for (let k = 4; k < %d; k++) r = hofAndDfg(k);\n"
                  "r;\n",
                  base_ov, op1, 8 + (n_iters % 14));
+    } else {
+        /* Sloppy/strict elided arguments + fn.call/apply peeling + Object.prototype getter unwind */
+        int flip_iter = 4 + (n_iters >> 1);
+        snprintf(out, cap,
+                 "function strictArgs(a, b) {\n"
+                 "  'use strict';\n"
+                 "  let s = arguments.length;\n"
+                 "  for (let i = 0; i < arguments.length; i++) s += (Number(arguments[i]) || 0);\n"
+                 "  return s + ':' + String(a) + ':' + String(arguments[1]);\n"
+                 "}\n"
+                 "function sloppyArgs(a, b) {\n"
+                 "  let v = arguments[1];\n"
+                 "  if (arguments.length > 0) arguments[0] = (Number(arguments[0]) || 0) + 1;\n"
+                 "  return String(a) + ':' + String(v) + ':' + arguments.length;\n"
+                 "}\n"
+                 "function callLeaf(x, y) { return (this ? (this.k | 0) : 0) + ((x %s y) | 0); }\n"
+                 "function runArgsCall(n) {\n"
+                 "  const box = { k: 7 };\n"
+                 "  let acc = '';\n"
+                 "  try {\n"
+                 "    for (let i = 0; i < n; i++) {\n"
+                 "      if (i === %d) {\n"
+                 "        Object.defineProperty(Object.prototype, '1', {\n"
+                 "          configurable: true,\n"
+                 "          get() {\n"
+                 "            if (this && this.length === 1) { delete this[0]; return 55; }\n"
+                 "            return 99;\n"
+                 "          }\n"
+                 "        });\n"
+                 "      }\n"
+                 "      const c1 = callLeaf.call(box, i, i + 2);\n"
+                 "      const c2 = callLeaf.apply(box, [i, 3]);\n"
+                 "      const s1 = (i & 1) ? sloppyArgs(i) : sloppyArgs(i, i + 1);\n"
+                 "      const s2 = strictArgs(i, c1, c2);\n"
+                 "      acc = s1 + '|' + s2;\n"
+                 "    }\n"
+                 "  } finally {\n"
+                 "    delete Object.prototype[1];\n"
+                 "  }\n"
+                 "  return acc;\n"
+                 "}\n"
+                 "runArgsCall(%d);\n",
+                 op1, flip_iter, 10 + (n_iters % 18));
     }
 }
 
@@ -1380,6 +1423,125 @@ static int run_all_oom_sweeps(void)
     return 0;
 }
 
+static int run_cross_realm_and_qbc_diff_check(void)
+{
+    static const char kRealmSrc[] =
+        "function probe(a) { return String(a) + ':' + String(arguments[1]) + ':' + arguments.length; }\n"
+        "function runProbe(n) { let r = ''; for (let i = 0; i < n; i++) r = probe(i); return r; }\n";
+    static const char kQbcSrc[] =
+        "function qbcWork(n) {\n"
+        "  let s = 0;\n"
+        "  for (let i = 0; i < n; i++) s = (s + ((i * 3) ^ 5)) | 0;\n"
+        "  return s;\n"
+        "}\n"
+        "let total = 0;\n"
+        "for (let k = 0; k < 24; k++) total = (total + qbcWork(20)) | 0;\n"
+        "total;\n";
+    char results[2][256];
+
+    for (int mode = 0; mode < 2; mode++) {
+        LeakTracker trk = {0, 0, 0};
+        setenv("QJS_BASELINE_JIT", mode ? "1" : "0", 1);
+        setenv("QJS_BASELINE_JIT_THRESHOLD", "1", 1);
+        JSRuntime *rt = JS_NewRuntime2(&g_trk_mf, &trk);
+        if (!rt)
+            return 1;
+        JSContext *ctx_a = JS_NewContext(rt);
+        JSContext *ctx_b = JS_NewContext(rt);
+        if (!ctx_a || !ctx_b) {
+            if (ctx_b)
+                JS_FreeContext(ctx_b);
+            if (ctx_a)
+                JS_FreeContext(ctx_a);
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        /* 1. Cross-realm Object.prototype pollution parity */
+        JSValue r0 = JS_Eval(ctx_a, kRealmSrc, strlen(kRealmSrc), "<realm_a>", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(r0)) {
+            JS_FreeValue(ctx_a, JS_GetException(ctx_a));
+            JS_FreeContext(ctx_b);
+            JS_FreeContext(ctx_a);
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JS_FreeValue(ctx_a, r0);
+        JSValue warm = JS_Eval(ctx_a, "runProbe(20)", 12, "<warm_a>", JS_EVAL_TYPE_GLOBAL);
+        const char *ws = JS_ToCString(ctx_a, warm);
+        char wcopy[64];
+        snprintf(wcopy, sizeof(wcopy), "%s", ws ? ws : "?");
+        if (ws)
+            JS_FreeCString(ctx_a, ws);
+        JS_FreeValue(ctx_a, warm);
+
+        JSValue pb = JS_Eval(
+            ctx_b,
+            "Object.defineProperty(Object.prototype, '1', { configurable: true, get() { return 88; } });",
+            91, "<pollute_b>", JS_EVAL_TYPE_GLOBAL);
+        JS_FreeValue(ctx_b, pb);
+        JSValue after_b = JS_Eval(ctx_a, "runProbe(10)", 12, "<after_b>", JS_EVAL_TYPE_GLOBAL);
+        const char *ab = JS_ToCString(ctx_a, after_b);
+        char abcopy[64];
+        snprintf(abcopy, sizeof(abcopy), "%s", ab ? ab : "?");
+        if (ab)
+            JS_FreeCString(ctx_a, ab);
+        JS_FreeValue(ctx_a, after_b);
+
+        JSValue pa = JS_Eval(
+            ctx_a,
+            "Object.defineProperty(Object.prototype, '1', { configurable: true, get() { return 77; } });",
+            91, "<pollute_a>", JS_EVAL_TYPE_GLOBAL);
+        JS_FreeValue(ctx_a, pa);
+        JSValue after_a = JS_Eval(ctx_a, "runProbe(10)", 12, "<after_a>", JS_EVAL_TYPE_GLOBAL);
+        const char *aa = JS_ToCString(ctx_a, after_a);
+        char aacopy[64];
+        snprintf(aacopy, sizeof(aacopy), "%s", aa ? aa : "?");
+        if (aa)
+            JS_FreeCString(ctx_a, aa);
+        JS_FreeValue(ctx_a, after_a);
+
+        /* 2. QBC v2 lazy roundtrip -> JIT execution parity */
+        JSValue comp = JS_Eval(ctx_a, kQbcSrc, strlen(kQbcSrc), "<qbc_src>",
+                               JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        size_t qbc_len = 0;
+        uint8_t *qbc_buf = QJS_WriteLazyBytecode(ctx_a, &qbc_len, comp, 0);
+        JS_FreeValue(ctx_a, comp);
+        int32_t qbc_res = -1;
+        if (qbc_buf && qbc_len > 0) {
+            JSValue loaded = JS_ReadObject(ctx_a, qbc_buf, qbc_len, JS_READ_OBJ_BYTECODE);
+            js_free(ctx_a, qbc_buf);
+            if (!JS_IsException(loaded)) {
+                JSValue ev = JS_EvalFunction(ctx_a, loaded);
+                if (!JS_IsException(ev)) {
+                    (void)JS_ToInt32(ctx_a, &qbc_res, ev);
+                    JS_FreeValue(ctx_a, ev);
+                } else {
+                    JS_FreeValue(ctx_a, JS_GetException(ctx_a));
+                }
+            } else {
+                JS_FreeValue(ctx_a, JS_GetException(ctx_a));
+            }
+        }
+        snprintf(results[mode], sizeof(results[mode]), "%s|%s|%s|qbc=%" PRId32, wcopy, abcopy,
+                 aacopy, qbc_res);
+
+        JS_FreeContext(ctx_b);
+        JS_FreeContext(ctx_a);
+        JS_RunGC(rt);
+        JS_FreeRuntime(rt);
+        if (trk.live_blocks != 0 || trk.live_bytes != 0) {
+            fprintf(stderr, "CROSS_REALM_QBC_LEAK mode=%d blocks=%zu bytes=%zu\n", mode,
+                    trk.live_blocks, trk.live_bytes);
+            return 1;
+        }
+    }
+    if (strcmp(results[0], results[1]) != 0) {
+        fprintf(stderr, "CROSS_REALM_QBC_MISMATCH T0=%s JIT=%s\n", results[0], results[1]);
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int count = 300;
@@ -1403,6 +1565,9 @@ int main(int argc, char **argv)
             check_differential(prog, mlen);
         }
     }
+
+    if (run_cross_realm_and_qbc_diff_check() != 0)
+        return 1;
 
     if (run_all_interrupt_reentry_sweeps() != 0)
         return 1;

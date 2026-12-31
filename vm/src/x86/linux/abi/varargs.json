@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "owners": {
-    "tools/x86/common/codegen/varargs.py": "8fb167966c593b027543cd5265fd58bc2822a5ee093f5a3ae040cc05b17be0ae",
-    "tools/x86/common/codegen/call-forward.py": "7b8805cdfb881880b48c37ebce1a14e607e6899823a5d4b050cb8a6d5c3afee9",
-    "src/x86/win64/mingw64/mingw-apply-forward.c": "2508227e427447bf9f6b54337c24bbcad9617b5af2c1e76f1114f0b69489a65b",
-    "src/x86/win64/mingw64/mingw-arguments.c": "d4ef4a21982c7563a728576d35c0e56d39c53a4b975e6faa328ab4d04d01dd68"
+    "tools/x86/common/codegen/varargs.py": "356543e590375615a79aa4f2ed7ef3825921ff07289eca14debfd9e8bad066a4",
+    "tools/x86/common/codegen/call-forward.py": "fa8c9c0a60e11668fdf21f8e142a2a3ab5a4c92e8760ba9d1e0cc6a8b8306281",
+    "src/common/kernel/apply-forward.c": "2508227e427447bf9f6b54337c24bbcad9617b5af2c1e76f1114f0b69489a65b",
+    "src/common/kernel/ordinary-arguments.c": "d4ef4a21982c7563a728576d35c0e56d39c53a4b975e6faa328ab4d04d01dd68"
   },
   "ABI": "Actual C core types and SysV;source-owned guard/owned-copy2/root2 logical frames;no private clone",
   "direct_control": "FRAME_ITERATOR_OFFSET+1",

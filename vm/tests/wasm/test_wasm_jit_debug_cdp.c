@@ -719,6 +719,293 @@ static int test_d4_d5_cdp_profiler_and_heapsnapshot(bool expect_l2)
     return 0;
 }
 
+/* ---- D6: Pre-warmed WJIT arguments EvalInFrame + fn.call StepInto + live caller-frame inspection ---- */
+typedef struct D6State {
+    int strict_ok;
+    int sloppy_ok;
+    int call_bp_hits;
+    int stepped_into_target;
+    int scope_ok;
+    int fast_pauses;
+    int fast_strict_scope_ok;
+    int fast_strict_eval_ok;
+    int fast_sloppy_scope_ok;
+    int fast_sloppy_eval_ok;
+} D6State;
+
+static int d6_check_local_arguments(JSContext *ctx, uint32_t frame_idx, int32_t expect_arg0,
+                                    int32_t expect_len, const char *expect_callee_name)
+{
+    QJSDebugScopeInfo scopes[8];
+    uint32_t nscopes = 0;
+    int ok = 0;
+    if (QJS_DebugGetFrameScopes(ctx, frame_idx, scopes, 8, &nscopes) == 0) {
+        for (uint32_t i = 0; i < nscopes; i++) {
+            if (scopes[i].type == QJS_DEBUG_SCOPE_LOCAL) {
+                JSValue args_val = JS_GetPropertyStr(ctx, scopes[i].object, "arguments");
+                if (JS_IsObject(args_val)) {
+                    JSValue v0 = JS_GetPropertyUint32(ctx, args_val, 0);
+                    JSValue vlen = JS_GetPropertyStr(ctx, args_val, "length");
+                    int32_t a0 = -1, alen = -1;
+                    int callee_ok = 1;
+                    if (expect_callee_name) {
+                        callee_ok = 0;
+                        JSValue vcallee = JS_GetPropertyStr(ctx, args_val, "callee");
+                        if (JS_IsFunction(ctx, vcallee)) {
+                            JSValue vname = JS_GetPropertyStr(ctx, vcallee, "name");
+                            const char *cname = JS_ToCString(ctx, vname);
+                            if (cname && strcmp(cname, expect_callee_name) == 0)
+                                callee_ok = 1;
+                            if (cname)
+                                JS_FreeCString(ctx, cname);
+                            JS_FreeValue(ctx, vname);
+                        }
+                        JS_FreeValue(ctx, vcallee);
+                    }
+                    if (JS_ToInt32(ctx, &a0, v0) == 0 && JS_ToInt32(ctx, &alen, vlen) == 0 &&
+                        a0 == expect_arg0 && alen == expect_len && callee_ok)
+                        ok = 1;
+                    JS_FreeValue(ctx, v0);
+                    JS_FreeValue(ctx, vlen);
+                }
+                JS_FreeValue(ctx, args_val);
+            }
+            JS_FreeValue(ctx, scopes[i].object);
+        }
+    }
+    return ok;
+}
+
+static QJSDebugResumeAction d6_on_pause(JSContext *ctx, const QJSDebugPauseInfo *info, void *opaque)
+{
+    D6State *st = (D6State *)opaque;
+    if (info->reason == QJS_DEBUG_PAUSE_DEBUGGER_STMT) {
+        st->fast_pauses++;
+        if (st->fast_pauses == 1) {
+            st->fast_strict_scope_ok = d6_check_local_arguments(ctx, 1, 10, 3, NULL);
+            QJSDebugEvalResult eres;
+            if (QJS_DebugEvalInFrame(ctx, 1, "arguments[0] + ':' + arguments.length", 37, &eres) ==
+                    0 &&
+                eres.threw == 0) {
+                const char *s = JS_ToCString(ctx, eres.value);
+                if (s && strcmp(s, "10:3") == 0)
+                    st->fast_strict_eval_ok = 1;
+                if (s)
+                    JS_FreeCString(ctx, s);
+                JS_FreeValue(ctx, eres.value);
+            }
+        } else if (st->fast_pauses == 2) {
+            st->fast_sloppy_scope_ok = d6_check_local_arguments(ctx, 1, 20, 2, "sloppyOuter");
+            QJSDebugEvalResult eres;
+            const char *sloppy_eval =
+                "arguments[0] + ':' + arguments.length + ':' + (arguments.callee === sloppyOuter)";
+            if (QJS_DebugEvalInFrame(ctx, 1, sloppy_eval, strlen(sloppy_eval), &eres) == 0 &&
+                eres.threw == 0) {
+                const char *s = JS_ToCString(ctx, eres.value);
+                if (s && strcmp(s, "20:2:true") == 0)
+                    st->fast_sloppy_eval_ok = 1;
+                if (s)
+                    JS_FreeCString(ctx, s);
+                JS_FreeValue(ctx, eres.value);
+            }
+            /* Trigger post-call debug deopt in sloppyOuter to verify zero leak on sync! */
+            QJS_DebugSetDebugInterpEnabled(JS_GetRuntime(ctx), 1);
+        }
+        return QJS_DEBUG_RESUME_CONTINUE;
+    }
+    if (info->reason == QJS_DEBUG_PAUSE_BREAKPOINT) {
+        QJSDebugScopeInfo scopes[8];
+        uint32_t nscopes = 0;
+        if (QJS_DebugGetFrameScopes(ctx, 0, scopes, 8, &nscopes) == 0) {
+            if (nscopes > 0)
+                st->scope_ok = 1;
+            for (uint32_t i = 0; i < nscopes; i++)
+                JS_FreeValue(ctx, scopes[i].object);
+        }
+        if (info->location.line == 7) {
+            QJSDebugEvalResult eres;
+            if (QJS_DebugEvalInFrame(ctx, 0, "arguments[0] + ':' + arguments.length", 37, &eres) ==
+                    0 &&
+                eres.threw == 0) {
+                const char *s = JS_ToCString(ctx, eres.value);
+                if (s && strcmp(s, "10:3") == 0)
+                    st->strict_ok = 1;
+                if (s)
+                    JS_FreeCString(ctx, s);
+                JS_FreeValue(ctx, eres.value);
+            }
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+        if (info->location.line == 11) {
+            QJSDebugEvalResult eres;
+            if (QJS_DebugEvalInFrame(ctx, 0, "arguments[0] + ':' + a + ':' + arguments.length", 47,
+                                     &eres) == 0 &&
+                eres.threw == 0) {
+                const char *s = JS_ToCString(ctx, eres.value);
+                if (s && strcmp(s, "20:20:2") == 0)
+                    st->sloppy_ok = 1;
+                if (s)
+                    JS_FreeCString(ctx, s);
+                JS_FreeValue(ctx, eres.value);
+            }
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+        if (info->location.line == 14) {
+            st->call_bp_hits++;
+            return QJS_DEBUG_RESUME_STEP_INTO;
+        }
+    } else if (info->reason == QJS_DEBUG_PAUSE_STEP) {
+        if (info->location.line >= 1 && info->location.line <= 3) {
+            st->stepped_into_target = 1;
+            return QJS_DEBUG_RESUME_CONTINUE;
+        }
+        if (info->location.line == 14 && st->call_bp_hits < 6) {
+            st->call_bp_hits++;
+            return QJS_DEBUG_RESUME_STEP_INTO;
+        }
+    }
+    return QJS_DEBUG_RESUME_CONTINUE;
+}
+
+static int test_d6_elide_args_and_fncall_step_into(bool expect_l2)
+{
+    (void)expect_l2;
+    LeakCounter lc = {0, 0};
+    JSRuntime *rt = JS_NewRuntime2(&DBG_MF, &lc);
+    JSContext *ctx = JS_NewContext(rt);
+    QJSDebugScriptRegistry *reg = QJS_DebugRetainScripts(rt);
+    CHECK(reg != NULL, "D6 retain scripts");
+
+    const char *src = "function callTarget(x, y) {\n"                             /* line 1 */
+                      "  let t = this.base + x * 2;\n"                            /* line 2 */
+                      "  return t + y;\n"                                         /* line 3 */
+                      "}\n"                                                       /* line 4 */
+                      "function strictArgFn(a, b) {\n"                            /* line 5 */
+                      "  'use strict';\n"                                         /* line 6 */
+                      "  return arguments[0] + arguments.length + b;\n"           /* line 7 */
+                      "}\n"                                                       /* line 8 */
+                      "function sloppyArgFn(a, b) {\n"                            /* line 9 */
+                      "  let t = a + 0;\n"                                        /* line 10 */
+                      "  return arguments[0] + arguments.length + b + (t - a);\n" /* line 11 */
+                      "}\n"                                                       /* line 12 */
+                      "function callFwd(obj, x, y) {\n"                           /* line 13 */
+                      "  let r = callTarget.call(obj, x, y);\n"                   /* line 14 */
+                      "  return r;\n"                                             /* line 15 */
+                      "}\n"                                                       /* line 16 */
+                      "var d6ArmPause = 0;\n"                                     /* line 17 */
+                      "function pauseChild() {\n"                                 /* line 18 */
+                      "  if (d6ArmPause) debugger;\n"                             /* line 19 */
+                      "  return 1;\n"                                             /* line 20 */
+                      "}\n"                                                       /* line 21 */
+                      "function strictOuter(a, b) {\n"                            /* line 22 */
+                      "  'use strict';\n"                                         /* line 23 */
+                      "  let c = pauseChild();\n"                                 /* line 24 */
+                      "  return arguments[0] + arguments.length + b + c;\n"       /* line 25 */
+                      "}\n"                                                       /* line 26 */
+                      "function sloppyOuter(a, b) {\n"                            /* line 27 */
+                      "  let c = pauseChild();\n"                                 /* line 28 */
+                      "  return arguments[0] + arguments.length + b + c;\n"       /* line 29 */
+                      "}\n";
+    JSValue rv = JS_Eval(ctx, src, strlen(src), "d6_wjit_args_call.js", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(rv), "D6 compile");
+    JS_FreeValue(ctx, rv);
+
+    const char *run_expr =
+        "strictArgFn(10, 5, 1) + sloppyArgFn(20, 4) + callFwd({ base: 100 }, 3, 7)";
+    const char *fast_expr = "strictOuter(10, 5, 1) + sloppyOuter(20, 4)";
+    for (int k = 0; k < 15; k++) {
+        JSValue r = JS_Eval(ctx, run_expr, strlen(run_expr), "<d6_warm>", JS_EVAL_TYPE_GLOBAL);
+        int32_t v = 0;
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 157, "D6 warmup");
+        JS_FreeValue(ctx, r);
+        JSValue fr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d6_fwarm>", JS_EVAL_TYPE_GLOBAL);
+        int32_t fv = 0;
+        CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 46, "D6 fast warmup");
+        JS_FreeValue(ctx, fr);
+    }
+
+    D6State st;
+    memset(&st, 0, sizeof(st));
+    QJSDebugCallbacks cbs;
+    memset(&cbs, 0, sizeof(cbs));
+    cbs.struct_size = sizeof(cbs);
+    cbs.on_pause = d6_on_pause;
+    CHECK(QJS_DebugAttach(rt, ctx, &cbs, &st) == 0, "D6 attach");
+
+    /* Phase 1: pre-attached breakpoints + fn.call StepInto */
+    static const int kBpLines[3] = {7, 11, 14};
+    uint32_t bp_ids[3] = {0, 0, 0};
+    for (int i = 0; i < 3; i++) {
+        QJSDebugBreakpointSpec spec;
+        memset(&spec, 0, sizeof(spec));
+        spec.url_regex = ".*d6_wjit_args_call\\.js$";
+        spec.line = kBpLines[i];
+        uint32_t lcnt = 0;
+        QJSDebugLocation loc;
+        CHECK(QJS_DebugSetBreakpoint(rt, &spec, &bp_ids[i], &loc, 1, &lcnt) == 0 && lcnt >= 1,
+              "D6 set bp");
+    }
+
+    JSValue dr = JS_Eval(ctx, run_expr, strlen(run_expr), "<d6_dbg>", JS_EVAL_TYPE_GLOBAL);
+    int32_t dv = 0;
+    CHECK(!JS_IsException(dr) && JS_ToInt32(ctx, &dv, dr) == 0 && dv == 157, "D6 debug result 157");
+    JS_FreeValue(ctx, dr);
+    for (int i = 0; i < 3; i++)
+        (void)QJS_DebugRemoveBreakpoint(rt, bp_ids[i]);
+
+    /* Phase 2: fast-mode live in-flight WJIT caller frames with elided strict & mapped arguments */
+    QJS_DebugSetDebugInterpEnabled(rt, 0);
+    JSValue arm_v = JS_Eval(ctx, "d6ArmPause = 1", 14, "<d6_arm>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(arm_v), "D6 arm fast pause");
+    JS_FreeValue(ctx, arm_v);
+    JSValue fr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d6_fdbg>", JS_EVAL_TYPE_GLOBAL);
+    int32_t fv = 0;
+    CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 46, "D6 fast result 46");
+    JS_FreeValue(ctx, fr);
+    JSValue disarm_v = JS_Eval(ctx, "d6ArmPause = 0", 14, "<d6_disarm>", JS_EVAL_TYPE_GLOBAL);
+    CHECK(!JS_IsException(disarm_v), "D6 disarm fast pause");
+    JS_FreeValue(ctx, disarm_v);
+
+    if (!(st.scope_ok == 1 && st.strict_ok == 1 && st.sloppy_ok == 1 && st.call_bp_hits >= 1 &&
+          st.stepped_into_target == 1 && st.fast_pauses == 2 && st.fast_strict_scope_ok == 1 &&
+          st.fast_strict_eval_ok == 1 && st.fast_sloppy_scope_ok == 1 &&
+          st.fast_sloppy_eval_ok == 1)) {
+        fprintf(stderr,
+                "D6 diag: scope=%d strict=%d sloppy=%d call_bp=%d step=%d fp=%d fs=%d fe=%d "
+                "ls=%d le=%d\n",
+                st.scope_ok, st.strict_ok, st.sloppy_ok, st.call_bp_hits, st.stepped_into_target,
+                st.fast_pauses, st.fast_strict_scope_ok, st.fast_strict_eval_ok,
+                st.fast_sloppy_scope_ok, st.fast_sloppy_eval_ok);
+    }
+    CHECK(st.scope_ok == 1 && st.strict_ok == 1 && st.sloppy_ok == 1 && st.call_bp_hits >= 1 &&
+              st.stepped_into_target == 1 && st.fast_pauses == 2 && st.fast_strict_scope_ok == 1 &&
+              st.fast_strict_eval_ok == 1 && st.fast_sloppy_scope_ok == 1 &&
+              st.fast_sloppy_eval_ok == 1,
+          "D6 EvalInFrame(arguments) + fn.call StepInto + live caller-frame elided args verified");
+
+    QJS_DebugDetach(rt);
+
+    for (int k = 0; k < 30; k++) {
+        JSValue r = JS_Eval(ctx, run_expr, strlen(run_expr), "<d6_post>", JS_EVAL_TYPE_GLOBAL);
+        int32_t v = 0;
+        CHECK(!JS_IsException(r) && JS_ToInt32(ctx, &v, r) == 0 && v == 157, "D6 post-detach");
+        JS_FreeValue(ctx, r);
+        JSValue pr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d6_fpost>", JS_EVAL_TYPE_GLOBAL);
+        int32_t pv = 0;
+        CHECK(!JS_IsException(pr) && JS_ToInt32(ctx, &pv, pr) == 0 && pv == 46,
+              "D6 fast post-detach");
+        JS_FreeValue(ctx, pr);
+    }
+
+    QJS_DebugReleaseScripts(reg);
+    JS_RunGC(rt);
+    (void)JS_PurgePropertyIC(rt);
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    CHECK(lc.live_allocs == 0 && lc.live_bytes == 0, "D6 zero memory leaks");
+    return 0;
+}
+
 int main(void)
 {
     setenv("QJS_WASM_JIT", "1", 1);
@@ -736,6 +1023,8 @@ int main(void)
     if (test_d3_mid_loop_bailout_and_sync(expect_l2) != 0)
         return 1;
     if (test_d4_d5_cdp_profiler_and_heapsnapshot(expect_l2) != 0)
+        return 1;
+    if (test_d6_elide_args_and_fncall_step_into(expect_l2) != 0)
         return 1;
 
     uint32_t fin_st[QJS_WJIT_STAT_COUNT] = {0};

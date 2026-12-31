@@ -570,10 +570,19 @@ endif()
 
 if(QJS_ENABLE_ASAN)
     message(STATUS "Building with ASan")
-    add_compile_options(
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
-    )
-    add_link_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    if(MSVC)
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/fsanitize=address;/Oy->")
+        if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+            add_link_options(-fsanitize=address)
+        else()
+            add_link_options(/INCREMENTAL:NO)
+        endif()
+    else()
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address;-fno-sanitize-recover=all;-fno-omit-frame-pointer>"
+        )
+        add_link_options(-fsanitize=address -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    endif()
 endif()
 
 if(QJS_ENABLE_MSAN)
@@ -2077,6 +2086,24 @@ if(QJS_FRAME_BUILD_TESTS)
             tjit-aarch64-emitter-wx PROPERTIES LABELS "baseline-jit" PASS_REGULAR_EXPRESSION
                                                "PASS: test_tjit_emitter_aarch64_wx")
     endif()
+    # Automatically pin every Tier-0 internal probe labeled "interpreter-whitebox" to
+    # QJS_BASELINE_JIT=0 instead of maintaining per-backend regex blacklists.
+    get_property(
+        _qjs_all_registered_tests
+        DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        PROPERTY TESTS)
+    foreach(_qjs_wb_test IN LISTS _qjs_all_registered_tests)
+        get_test_property(${_qjs_wb_test} LABELS _qjs_wb_labels)
+        if(_qjs_wb_labels AND "interpreter-whitebox" IN_LIST _qjs_wb_labels)
+            get_test_property(${_qjs_wb_test} ENVIRONMENT _qjs_wb_env)
+            if(NOT _qjs_wb_env OR NOT _qjs_wb_env MATCHES "(^|;)QJS_BASELINE_JIT=")
+                set_property(
+                    TEST ${_qjs_wb_test}
+                    APPEND
+                    PROPERTY ENVIRONMENT "QJS_BASELINE_JIT=0")
+            endif()
+        endif()
+    endforeach()
 endif()
 
 if(QJS_ENABLE_INSTALL

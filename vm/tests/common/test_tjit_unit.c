@@ -11018,6 +11018,175 @@ static int test_u92_elide_mapped_args_and_fncall_peeling(void)
     return 0;
 }
 
+static int test_u93_elide_args_loop_proto_and_call_parity(void)
+{
+    static const char src[] =
+        "(function() {\n"
+        "  const out = [];\n"
+        "  /* 1. Hot-loop strict & sloppy arguments with mid-loop Object.prototype getter */\n"
+        "  function strictLoop(a, b) {\n"
+        "    'use strict';\n"
+        "    let s = 0;\n"
+        "    for (let k = 0; k < 16; k++) {\n"
+        "      s += (Number(arguments[0]) || 0) + (Number(arguments[2]) || 0) + arguments.length;\n"
+        "    }\n"
+        "    return s + ':' + a + ':' + b;\n"
+        "  }\n"
+        "  function sloppyLoop(a, b) {\n"
+        "    let s = 0;\n"
+        "    for (let k = 0; k < 16; k++) {\n"
+        "      const p = arguments[2];\n"
+        "      s += (Number(a) || 0) + (Number(p) || 0) + arguments.length;\n"
+        "    }\n"
+        "    return s + ':' + a + ':' + arguments[0];\n"
+        "  }\n"
+        "  /* 2. Under-arg sloppy delete this[0] inside Object.prototype getter */\n"
+        "  function underArgDel(a, b) {\n"
+        "    let s = 0;\n"
+        "    for (let k = 0; k < 12; k++) {\n"
+        "      const g = arguments[1];\n"
+        "      s += (Number(g) || 0) + (Number(a) || 0);\n"
+        "    }\n"
+        "    return s + ':' + a + ':' + String(arguments[0]) + ':' + (0 in arguments);\n"
+        "  }\n"
+        "  /* 3. Getter mutating this[0] then throwing */\n"
+        "  function getterThrow(a, b) {\n"
+        "    let hit = 'none';\n"
+        "    try {\n"
+        "      hit = String(arguments[1]);\n"
+        "    } catch (e) {\n"
+        "      hit = e.message;\n"
+        "    }\n"
+        "    return hit + ':' + a + ':' + arguments[0];\n"
+        "  }\n"
+        "  /* 4. Escaped mapped arguments from constructor + stack churn + GC */\n"
+        "  function SloppyCtor(x) {\n"
+        "    x = x + 5;\n"
+        "    return arguments;\n"
+        "  }\n"
+        "  function churn(n) { let s = 0; for (let i = 0; i < n; i++) s += i * 3; return s; }\n"
+        "  /* 5. fn.call / fn.apply polymorphic forwarding chain */\n"
+        "  function leafCall(u, v) { return (this ? (this.w | 0) : 0) + (u | 0) * 2 + (v | 0); }\n"
+        "  function fwdCall(obj, u, v) { return leafCall.call(obj, u, v) + leafCall.apply(obj, [u]); }\n"
+        "\n"
+        "  for (let i = 0; i < 30; i++) {\n"
+        "    strictLoop(i, i + 1);\n"
+        "    sloppyLoop(i, i + 1);\n"
+        "    underArgDel(i);\n"
+        "    getterThrow(i);\n"
+        "    fwdCall({ w: i }, i, i + 2);\n"
+        "  }\n"
+        "  try {\n"
+        "    Object.defineProperty(Object.prototype, '2', {\n"
+        "      configurable: true,\n"
+        "      get() { return 11; }\n"
+        "    });\n"
+        "    out.push('sl=' + strictLoop(3, 4));\n"
+        "  } finally {\n"
+        "    delete Object.prototype[2];\n"
+        "  }\n"
+        "  try {\n"
+        "    Object.defineProperty(Object.prototype, '2', {\n"
+        "      configurable: true,\n"
+        "      get() { if (this && this.length >= 1) this[0] = 77; return 11; }\n"
+        "    });\n"
+        "    out.push('mp=' + sloppyLoop(3, 4));\n"
+        "  } finally {\n"
+        "    delete Object.prototype[2];\n"
+        "  }\n"
+        "  try {\n"
+        "    Object.defineProperty(Object.prototype, '1', {\n"
+        "      configurable: true,\n"
+        "      get() { delete this[0]; return 42; }\n"
+        "    });\n"
+        "    out.push('del=' + underArgDel(9));\n"
+        "  } finally {\n"
+        "    delete Object.prototype[1];\n"
+        "  }\n"
+        "  try {\n"
+        "    Object.defineProperty(Object.prototype, '1', {\n"
+        "      configurable: true,\n"
+        "      get() { this[0] = 333; throw new Error('boom1'); }\n"
+        "    });\n"
+        "    out.push('th=' + getterThrow(8));\n"
+        "  } finally {\n"
+        "    delete Object.prototype[1];\n"
+        "  }\n"
+        "  const escaped = [];\n"
+        "  for (let i = 0; i < 25; i++) escaped.push(new SloppyCtor(i));\n"
+        "  churn(200);\n"
+        "  __u91_gc();\n"
+        "  escaped[12][0] += 100;\n"
+        "  out.push('esc=' + escaped[0][0] + ',' + escaped[12][0] + ',' + escaped[24].length);\n"
+        "  let fsum = 0;\n"
+        "  for (let i = 0; i < 25; i++) fsum += fwdCall({ w: i + 1 }, i, i - 1);\n"
+        "  out.push('fwd=' + fsum);\n"
+        "  return out.join('|');\n"
+        "})();\n";
+
+    char ref_buf[512];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue g = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, g, "__u91_gc", JS_NewCFunction(ctx, u91_run_gc, "__u91_gc", 0));
+        JS_FreeValue(ctx, g);
+
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u93>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        if (JS_IsException(rv)) {
+            JSValue exc = JS_GetException(ctx);
+            const char *es = JS_ToCString(ctx, exc);
+            fprintf(stderr, "U93 exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            if (es)
+                JS_FreeCString(ctx, es);
+            JS_FreeValue(ctx, exc);
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            if (!cs) {
+                bad = 1;
+            } else if (mode == 0) {
+                snprintf(ref_buf, sizeof(ref_buf), "%s", cs);
+            } else if (strcmp(cs, ref_buf) != 0) {
+                fprintf(stderr, "U93 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", cs, ref_buf);
+                bad = 1;
+            }
+            if (cs)
+                JS_FreeCString(ctx, cs);
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U93 elide_args hot-loop proto getter/delete/throw/ctor/call parity: PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     if (test_u1_tier_up_and_call_ic() != 0)
@@ -11202,6 +11371,8 @@ int main(void)
     if (test_u91_audit_80ea32a9_gate_ab_parity() != 0)
         return 1;
     if (test_u92_elide_mapped_args_and_fncall_peeling() != 0)
+        return 1;
+    if (test_u93_elide_args_loop_proto_and_call_parity() != 0)
         return 1;
     printf("TJIT_UNIT_PASS\n");
     return 0;

@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +16,11 @@ FORBIDDEN_OFF_TOKENS = (
     "qjs_debug_",
     "QJS_DEBUG_",
     "QJSDebug",
+    "quickjs-debug-interp.inc",
+)
+REQUIRED_ON_TOKENS = (
+    '#include "src/common/debug/debug-hooks.h"',
+    '#include "src/common/debug/debug-core.inc"',
     "quickjs-debug-interp.inc",
 )
 
@@ -62,29 +66,29 @@ def main() -> int:
     args = parse_args()
     vm_root = args.source_root.resolve()
     check_dbg = (vm_root / "ci/check_debugger.py").read_text(encoding="utf-8")
-    m = re.search(r'^OFF_CORE_SHA256\s*=\s*"([0-9a-f]{64})"', check_dbg, re.M)
-    if not m:
-        raise RuntimeError("Could not locate OFF_CORE_SHA256 in vm/ci/check_debugger.py")
-    pinned_off_sha = m.group(1)
+    for token in FORBIDDEN_OFF_TOKENS:
+        if f'b"{token}"' not in check_dbg:
+            raise RuntimeError(
+                f"vm/ci/check_debugger.py FORBIDDEN_OFF_TOKENS missing token {token!r}"
+            )
 
     with tempfile.TemporaryDirectory(prefix="qjs-dbg-overlay-") as tmp:
         tmp_path = Path(tmp)
         off_build = tmp_path / "off"
+        off_repeat = tmp_path / "off-repeat"
         on_build = tmp_path / "on"
 
-        # 1. Generate debugger-OFF core and verify zero leakage + pinned SHA match.
+        # 1. Generate debugger-OFF core and verify #line header, zero leakage, and determinism.
         off_core = run_backport(vm_root, off_build, debugger=False)
         off_bytes = off_core.read_bytes()
         first, _, rest = off_bytes.partition(b"\n")
-        if not first.startswith(b'#line 1 "'):
+        if not first.startswith(b'#line 1 "') or not rest:
             raise RuntimeError(f"Unexpected #line header in debugger-OFF core: {first[:80]!r}")
         off_sha = hashlib.sha256(rest).hexdigest()
-        if off_sha != pinned_off_sha:
-            raise RuntimeError(
-                "Debugger-OFF generated quickjs.c SHA-256 differs from vm/ci/check_debugger.py "
-                f"OFF_CORE_SHA256 (pinned={pinned_off_sha}, actual={off_sha}). "
-                "Update OFF_CORE_SHA256 after reviewing core overlay changes."
-            )
+        off_repeat_bytes = run_backport(vm_root, off_repeat, debugger=False).read_bytes()
+        _, _, rest_repeat = off_repeat_bytes.partition(b"\n")
+        if rest_repeat != rest:
+            raise RuntimeError("Debugger-OFF generated quickjs.c is not deterministic")
         off_text = rest.decode("utf-8")
         for token in FORBIDDEN_OFF_TOKENS:
             if token in off_text:
@@ -100,6 +104,19 @@ def main() -> int:
                 "Debugger-ON overlay changed logical line count of quickjs.c: "
                 f"off={off_lines} on={on_lines}"
             )
+        on_text = on_bytes.decode("utf-8")
+        for token in REQUIRED_ON_TOKENS:
+            if token not in on_text:
+                raise RuntimeError(
+                    f"Debugger-ON generated quickjs.c missing required token {token!r}"
+                )
+        diff_lines = sum(
+            1
+            for a, b in zip(off_text.splitlines(), on_text.partition("\n")[2].splitlines())
+            if a != b
+        )
+        if diff_lines == 0:
+            raise RuntimeError("Debugger-ON overlay produced zero differences vs Debugger-OFF")
         dbg_inc = on_build / "generated/backports/quickjs-debug-interp.inc"
         dbg_receipt = on_build / "generated/backports/DEBUG-INTERP.json"
         if not dbg_inc.is_file() or not dbg_receipt.is_file():

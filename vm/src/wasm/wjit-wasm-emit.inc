@@ -397,6 +397,8 @@ static void w2_emit_sync_locals(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn)
         w2_i32_load(eb, (uint32_t)offsetof(QJSWasmFrame, var_buf));
         w2_local_set(eb, W2_L_T0);
         for (uint8_t i = 0; i < fn->var_count; i++) {
+            if (fn->elide_args_loc >= 0 && i == (uint8_t)fn->elide_args_loc)
+                continue;
             w2_local_get(eb, W2_L_T0);
             w2_local_get(eb, W2_L_REG(fn->arg_count + i));
             w2_i64_store(eb, (uint32_t)i * 8u);
@@ -2406,14 +2408,8 @@ static void w2_emit_ir_inst(QJSWasmEmitBuf *eb, const QJSWjitFunc *fn, QJSW2Ctrl
         w2_emit_rc_inc(eb, W2_L_V0);
         w2_emit_store_dst_from_v0(eb, ins.dst);
         w2_else(eb);
-        if (fn->has_var_refs) {
+        if (fn->has_var_refs)
             w2_emit_sync_locals(eb, fn);
-        } else {
-            w2_local_get(eb, W2_L_WF);
-            w2_i32_load(eb, (uint32_t)offsetof(QJSWasmFrame, var_buf));
-            w2_local_get(eb, areg);
-            w2_i64_store(eb, aloc * 8u);
-        }
         w2_local_get(eb, W2_L_WF);
         w2_i32_const(eb, (int32_t)pc_off);
         w2_i32_const(eb, (int32_t)((uint32_t)WJIT_OP_ARGS_GET | (fl << 8)));
@@ -3138,6 +3134,10 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
     }
 
     qjs_wjit_call_depth++;
+#ifdef QJS_DEBUGGER
+    if (fn->elide_args_loc >= 0)
+        qjs_wjit_dbg_record_elided_argc(jrt, wf->sf, b, wf->var_buf, wf->arg_buf, wf->argc);
+#endif
     int res;
     if (b->wjit_state == QJS_WJIT_L2 && fn->l2_table_idx > 0 && qjs_wjit_host_compile_cb > 0 &&
         qjs_wjit_mode_rt(rt) == 1) {

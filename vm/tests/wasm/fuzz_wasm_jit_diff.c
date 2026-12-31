@@ -167,7 +167,50 @@ static void synthesize_program(uint32_t seed, char *out, size_t cap)
     gen_expr(&rng, 0, e2, sizeof(e2));
     gen_expr(&rng, 0, e3, sizeof(e3));
     uint32_t iters = 4u + (uint32_t)(xorshift64(&rng) % 24u);
-    uint32_t variant = seed % 5u;
+    uint32_t variant = seed % 6u;
+
+    if (variant == 5u) {
+        uint32_t flip_at = 2u + (iters >> 1);
+        snprintf(
+            out, cap,
+            "function strictArgs(a, b) {\n"
+            "  'use strict';\n"
+            "  let s = arguments.length;\n"
+            "  for (let i = 0; i < arguments.length; i++) s += (Number(arguments[i]) || 0);\n"
+            "  return s + ':' + String(a) + ':' + String(arguments[1]);\n"
+            "}\n"
+            "function sloppyArgs(a, b) {\n"
+            "  let v = arguments[1];\n"
+            "  if (arguments.length > 0) arguments[0] = (Number(arguments[0]) || 0) + 1;\n"
+            "  return String(a) + ':' + String(v) + ':' + arguments.length;\n"
+            "}\n"
+            "function callLeaf(x, y) { return (this ? (this.k | 0) : 0) + ((x + y) | 0); }\n"
+            "function runArgsCall(n) {\n"
+            "  const box = { k: 5 };\n"
+            "  let acc = '';\n"
+            "  try {\n"
+            "    for (let i = 0; i < n; i++) {\n"
+            "      if (i === %u) {\n"
+            "        Object.defineProperty(Object.prototype, '1', {\n"
+            "          configurable: true,\n"
+            "          get() { if (this && this.length === 1) { delete this[0]; return 55; } return 99; }\n"
+            "        });\n"
+            "      }\n"
+            "      const c1 = callLeaf.call(box, i, i + 2);\n"
+            "      const c2 = callLeaf.apply(box, [i, 3]);\n"
+            "      const s1 = (i & 1) ? sloppyArgs(i) : sloppyArgs(i, i + 1);\n"
+            "      const s2 = strictArgs(i, c1, c2);\n"
+            "      acc = s1 + '|' + s2;\n"
+            "    }\n"
+            "  } finally {\n"
+            "    delete Object.prototype[1];\n"
+            "  }\n"
+            "  return acc;\n"
+            "}\n"
+            "runArgsCall(%u);\n",
+            flip_at, iters + 6u);
+        return;
+    }
 
     snprintf(
         out, cap,
@@ -395,6 +438,129 @@ static int test_interrupt_reentry_and_oom(bool has_host_l2)
     return 0;
 }
 
+static int test_cross_realm_and_qbc_parity(bool has_host_l2)
+{
+    static const char kRealmSrc[] =
+        "function probe(a) { return String(a) + ':' + String(arguments[1]) + ':' + arguments.length; }\n"
+        "function runProbe(n) { let r = ''; for (let i = 0; i < n; i++) r = probe(i); return r; }\n";
+    static const char kQbcSrc[] =
+        "function qbcWork(n) {\n"
+        "  let s = 0;\n"
+        "  for (let i = 0; i < n; i++) s = (s + ((i * 3) ^ 5)) | 0;\n"
+        "  return s;\n"
+        "}\n"
+        "let total = 0;\n"
+        "for (let k = 0; k < 20; k++) total = (total + qbcWork(20)) | 0;\n"
+        "total;\n";
+    char results[3][256];
+    int max_layer = has_host_l2 ? 2 : 1;
+
+    for (int layer = 0; layer <= max_layer; layer++) {
+        FuzzLeak fl = {0, 0, 0};
+        if (layer == 0) {
+            setenv("QJS_WASM_JIT", "0", 1);
+            unsetenv("QJS_WASM_JIT_LAYER");
+        } else {
+            setenv("QJS_WASM_JIT", "1", 1);
+            setenv("QJS_WASM_JIT_LAYER", layer == 1 ? "1" : "2", 1);
+            setenv("QJS_WASM_JIT_HOT", "1", 1);
+            setenv("QJS_WASM_JIT_ALL", "1", 1);
+        }
+        JSRuntime *rt = JS_NewRuntime2(&WFUZZ_MF, &fl);
+        if (!rt)
+            return 1;
+        JSContext *ctx_a = JS_NewContext(rt);
+        JSContext *ctx_b = JS_NewContext(rt);
+        if (!ctx_a || !ctx_b) {
+            if (ctx_b)
+                JS_FreeContext(ctx_b);
+            if (ctx_a)
+                JS_FreeContext(ctx_a);
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue r0 =
+            JS_Eval(ctx_a, kRealmSrc, strlen(kRealmSrc), "<wrealm_a>", JS_EVAL_TYPE_GLOBAL);
+        JS_FreeValue(ctx_a, r0);
+        JSValue warm = JS_Eval(ctx_a, "runProbe(16)", 12, "<wwarm_a>", JS_EVAL_TYPE_GLOBAL);
+        const char *ws = JS_ToCString(ctx_a, warm);
+        char wcopy[64];
+        snprintf(wcopy, sizeof(wcopy), "%s", ws ? ws : "?");
+        if (ws)
+            JS_FreeCString(ctx_a, ws);
+        JS_FreeValue(ctx_a, warm);
+
+        JSValue pb = JS_Eval(
+            ctx_b,
+            "Object.defineProperty(Object.prototype, '1', { configurable: true, get() { return 88; } });",
+            91, "<wpollute_b>", JS_EVAL_TYPE_GLOBAL);
+        JS_FreeValue(ctx_b, pb);
+        JSValue after_b = JS_Eval(ctx_a, "runProbe(8)", 11, "<wafter_b>", JS_EVAL_TYPE_GLOBAL);
+        const char *ab = JS_ToCString(ctx_a, after_b);
+        char abcopy[64];
+        snprintf(abcopy, sizeof(abcopy), "%s", ab ? ab : "?");
+        if (ab)
+            JS_FreeCString(ctx_a, ab);
+        JS_FreeValue(ctx_a, after_b);
+
+        JSValue pa = JS_Eval(
+            ctx_a,
+            "Object.defineProperty(Object.prototype, '1', { configurable: true, get() { return 77; } });",
+            91, "<wpollute_a>", JS_EVAL_TYPE_GLOBAL);
+        JS_FreeValue(ctx_a, pa);
+        JSValue after_a = JS_Eval(ctx_a, "runProbe(8)", 11, "<wafter_a>", JS_EVAL_TYPE_GLOBAL);
+        const char *aa = JS_ToCString(ctx_a, after_a);
+        char aacopy[64];
+        snprintf(aacopy, sizeof(aacopy), "%s", aa ? aa : "?");
+        if (aa)
+            JS_FreeCString(ctx_a, aa);
+        JS_FreeValue(ctx_a, after_a);
+
+        JSValue comp = JS_Eval(ctx_a, kQbcSrc, strlen(kQbcSrc), "<wqbc_src>",
+                               JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        size_t qbc_len = 0;
+        uint8_t *qbc_buf = QJS_WriteLazyBytecode(ctx_a, &qbc_len, comp, 0);
+        JS_FreeValue(ctx_a, comp);
+        int32_t qbc_res = -1;
+        if (qbc_buf && qbc_len > 0) {
+            JSValue loaded = JS_ReadObject(ctx_a, qbc_buf, qbc_len, JS_READ_OBJ_BYTECODE);
+            js_free(ctx_a, qbc_buf);
+            if (!JS_IsException(loaded)) {
+                JSValue ev = JS_EvalFunction(ctx_a, loaded);
+                if (!JS_IsException(ev)) {
+                    (void)JS_ToInt32(ctx_a, &qbc_res, ev);
+                    JS_FreeValue(ctx_a, ev);
+                } else {
+                    JS_FreeValue(ctx_a, JS_GetException(ctx_a));
+                }
+            } else {
+                JS_FreeValue(ctx_a, JS_GetException(ctx_a));
+            }
+        }
+        snprintf(results[layer], sizeof(results[layer]), "%s|%s|%s|qbc=%" PRId32, wcopy, abcopy,
+                 aacopy, qbc_res);
+
+        JS_RunGC(rt);
+        (void)JS_PurgePropertyIC(rt);
+        JS_FreeContext(ctx_b);
+        JS_FreeContext(ctx_a);
+        JS_FreeRuntime(rt);
+        if (fl.live_blocks != 0 || fl.live_bytes != 0) {
+            fprintf(stderr, "WFUZZ_CROSS_REALM_QBC_LEAK layer=%d blocks=%zu bytes=%zu\n", layer,
+                    fl.live_blocks, fl.live_bytes);
+            return 1;
+        }
+    }
+    for (int layer = 1; layer <= max_layer; layer++) {
+        if (strcmp(results[0], results[layer]) != 0) {
+            fprintf(stderr, "WFUZZ_CROSS_REALM_QBC_MISMATCH T0=%s L%d=%s\n", results[0], layer,
+                    results[layer]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     uint32_t count = 120;
@@ -443,6 +609,9 @@ int main(int argc, char **argv)
                 total_l1, total_l2, (int)has_host_l2);
         return 1;
     }
+
+    if (test_cross_realm_and_qbc_parity(has_host_l2) != 0)
+        return 1;
 
     if (test_interrupt_reentry_and_oom(has_host_l2) != 0)
         return 1;

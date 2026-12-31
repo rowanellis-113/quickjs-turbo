@@ -218,6 +218,17 @@ typedef struct QJSWasmJitRuntime {
     uint32_t emit_cap;
     uint8_t has_elided_args_code;
     uint8_t has_deferred_retire;
+#ifdef QJS_DEBUGGER
+#define QJS_WJIT_DBG_ELIDED_ARGC_CAP 64u
+    struct {
+        void *sf;
+        void *b;
+        void *var_buf;
+        void *arg_buf;
+        int32_t argc;
+    } dbg_elided_argc[QJS_WJIT_DBG_ELIDED_ARGC_CAP];
+    uint32_t dbg_elided_argc_next;
+#endif
 } QJSWasmJitRuntime;
 
 static QJS_WASM_TLS QJSWasmJitRuntime *qjs_wjit_rt_head = NULL;
@@ -471,6 +482,49 @@ void qjs_wjit_invalidate_elided_args(JSContext *ctx, JSObject *p)
     if (!any_left)
         jrt->has_elided_args_code = 0u;
 }
+
+#ifdef QJS_DEBUGGER
+static inline void qjs_wjit_dbg_record_elided_argc(QJSWasmJitRuntime *jrt, JSStackFrame *sf,
+                                                   JSFunctionBytecode *b, JSValue *var_buf,
+                                                   JSValue *arg_buf, int argc)
+{
+    if (!jrt || !sf || !b)
+        return;
+    for (uint32_t i = 0; i < QJS_WJIT_DBG_ELIDED_ARGC_CAP; i++) {
+        if (jrt->dbg_elided_argc[i].sf == (void *)sf) {
+            jrt->dbg_elided_argc[i].b = (void *)b;
+            jrt->dbg_elided_argc[i].var_buf = (void *)var_buf;
+            jrt->dbg_elided_argc[i].arg_buf = (void *)arg_buf;
+            jrt->dbg_elided_argc[i].argc = (int32_t)argc;
+            return;
+        }
+    }
+    uint32_t slot = jrt->dbg_elided_argc_next++ & (QJS_WJIT_DBG_ELIDED_ARGC_CAP - 1u);
+    jrt->dbg_elided_argc[slot].sf = (void *)sf;
+    jrt->dbg_elided_argc[slot].b = (void *)b;
+    jrt->dbg_elided_argc[slot].var_buf = (void *)var_buf;
+    jrt->dbg_elided_argc[slot].arg_buf = (void *)arg_buf;
+    jrt->dbg_elided_argc[slot].argc = (int32_t)argc;
+}
+
+int qjs_wjit_dbg_lookup_elided_argc(JSRuntime *rt, JSStackFrame *sf, JSFunctionBytecode *b,
+                                    int *out_argc)
+{
+    QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
+    if (!jrt || !sf || !b)
+        return 0;
+    for (uint32_t i = 0; i < QJS_WJIT_DBG_ELIDED_ARGC_CAP; i++) {
+        if (jrt->dbg_elided_argc[i].sf == (void *)sf && jrt->dbg_elided_argc[i].b == (void *)b &&
+            jrt->dbg_elided_argc[i].var_buf == (void *)sf->var_buf &&
+            jrt->dbg_elided_argc[i].arg_buf == (void *)sf->arg_buf) {
+            if (out_argc)
+                *out_argc = (int)jrt->dbg_elided_argc[i].argc;
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
 
 static bool qjs_wjit_materialize_elided_args(QJSWasmFrame *wf, const QJSWjitFunc *fn,
                                              uint32_t pc_off)
@@ -1217,13 +1271,17 @@ static __attribute__((noinline)) JSValue qjs_wjit_h_call(QJSWasmFrame *wf, uint3
                     return JS_EXCEPTION;
             }
             if (likely(cb->func_kind == JS_FUNC_NORMAL && cb->byte_code_buf != NULL &&
-                       ctx->interrupt_counter > 1 && qjs_wasm_debug_inactive(rt))) {
+                       ctx->interrupt_counter > 1 && qjs_wasm_debug_inactive(rt)
+#ifdef QJS_DEBUGGER
+                       && !qjs_debug_session_active(rt)
+#endif
+                           )) {
                 if (unlikely(qjs_wasm_arena_ptr == NULL))
                     qjs_wasm_arena_ptr = qjs_wasm_arena_buf;
 #ifdef QJS_DEBUGGER
                 int arg_alloc =
                     ((int)call_argc < cb->arg_count || unlikely(qjs_debug_session_active(rt)))
-                        ? cb->arg_count
+                        ? max_int((int)call_argc, cb->arg_count)
                         : 0;
 #else
                 int arg_alloc = ((int)call_argc < cb->arg_count) ? cb->arg_count : 0;
@@ -4723,8 +4781,12 @@ static inline void qjs_wjit_sync_to_frame(QJSWasmFrame *wf, const QJSWjitFunc *f
 {
     for (uint8_t i = 0; i < fn->arg_count; i++)
         wf->arg_buf[i] = regs[i];
-    for (uint8_t i = 0; i < fn->var_count; i++)
+    for (uint8_t i = 0; i < fn->var_count; i++) {
+        if (fn->elide_args_loc >= 0 && i == (uint8_t)fn->elide_args_loc &&
+            JS_VALUE_GET_TAG(regs[fn->arg_count + i]) != JS_TAG_OBJECT)
+            continue;
         wf->var_buf[i] = regs[fn->arg_count + i];
+    }
 }
 
 static inline void qjs_wjit_load_from_frame(QJSWasmFrame *wf, const QJSWjitFunc *fn, JSValue *regs)
@@ -4874,7 +4936,8 @@ static __attribute__((noinline)) int qjs_wjit_run_l1(QJSWasmFrame *wf, QJSWjitFu
 #endif
             qjs_wjit_sync_to_frame(wf, fn, st.regs);
         else if (fn->elide_args_loc >= 0 && st.action == WJIT_L1_ACT_UNOP &&
-                 (st.aux0 & 0xffu) == WJIT_OP_ARGS_GET)
+                 (st.aux0 & 0xffu) == WJIT_OP_ARGS_GET &&
+                 JS_VALUE_GET_TAG(st.regs[fn->arg_count + fn->elide_args_loc]) == JS_TAG_OBJECT)
             wf->var_buf[fn->elide_args_loc] = st.regs[fn->arg_count + fn->elide_args_loc];
 
         if (st.action == WJIT_L1_ACT_CLOSE_LOC) {
