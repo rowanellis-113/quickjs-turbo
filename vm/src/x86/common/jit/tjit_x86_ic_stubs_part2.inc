@@ -43,9 +43,6 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     x_cmp32_mi(c, X_R13, -24, JS_TAG_OBJECT);
     x_jcc(c, X_CC_NE, miss_lbl);
 
-    uint8_t *rec_obj_st = tjit_ensure_recycle_rc1_obj_stub(jrt);
-    if (rec_obj_st && !tjit_ptr_in_arena_res(jrt, rec_obj_st))
-        rec_obj_st = NULL;
     x_mov_rm(c, X_R8, X_R13, -32);  /* JSObject *obj */
     x_mov_rm(c, X_RSI, X_R13, -16); /* JSString *str */
     int32_t at0_lbl = tb_new_label(c);
@@ -408,19 +405,6 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
     x_ret(c);
 
     tb_bind(c, drop_obj1_istr);
-    if (rec_obj_st) {
-        int32_t obj1_c = tb_new_label(c);
-        x_push(c, X_R8);
-        x_mov_rr(c, X_RAX, X_R8);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_call_stub(c, jrt, rec_obj_st);
-        x_pop(c, X_R8);
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_E, obj1_c);
-        x_xor32_rr(c, X_RAX, X_RAX);
-        x_ret(c);
-        tb_bind(c, obj1_c);
-    }
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_rr(c, X_RSI, X_R8);
     x_sub64_ri(c, X_RSP, 8);
@@ -779,21 +763,6 @@ static __maybe_unused uint8_t *tjit_ensure_str_key_stub(TJitRuntime *jrt)
         x_ret(c);
 
         tb_bind(c, drop_obj1_at0);
-        if (rec_obj_st) {
-            int32_t ao_c = tb_new_label(c);
-            x_push(c, X_RSI);
-            x_push(c, X_R8);
-            x_sub64_ri(c, X_RSP, 8);
-            x_mov_rr(c, X_RAX, X_R8);
-            x_mov_rr(c, X_RDI, X_R12);
-            x_call_stub(c, jrt, rec_obj_st);
-            x_add64_ri(c, X_RSP, 8);
-            x_pop(c, X_R8);
-            x_pop(c, X_RSI);
-            x_test32_rr(c, X_RAX, X_RAX);
-            x_jcc(c, X_CC_NE, after_obj_at0);
-            tb_bind(c, ao_c);
-        }
         x_push(c, X_RSI);
         x_mov_rr(c, X_RDI, X_R12);
         x_mov_rr(c, X_RSI, X_R8);

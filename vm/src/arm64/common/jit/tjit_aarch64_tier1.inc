@@ -441,8 +441,6 @@ static int a64_emit_folded_direct_frame_common(
     /* X1: Transactional Fast Inline Folded Epilogue for var_count <= 64, arbitrary argc & ASM RC==1 recycling */
     tb_bind_label(c, epilogue_lbl);
     {
-        uint8_t *rec_st =
-            (save_kind > 0 || reserve_t2_inl) ? tjit_a64_ensure_recycle_rc1_obj_stub(jrt) : NULL;
         int32_t go_tail = tb_new_label(c);
         int32_t arg_done = tb_new_label(c);
         int32_t th_done = tb_new_label(c);
@@ -450,12 +448,8 @@ static int a64_emit_folded_direct_frame_common(
         int32_t commit_nom = tb_new_label(c);
         int32_t commit_m = tb_new_label(c);
         int32_t ret_done = tb_new_label(c);
-        int32_t loc_rc1 = (!no_ref_locs && b->var_count > 0 && rec_st) ? tb_new_label(c) : -1;
         int32_t loc_nx = (!no_ref_locs && b->var_count > 0) ? tb_new_label(c) : -1;
-        int32_t arg_rc1 = rec_st ? tb_new_label(c) : -1;
         int32_t arg_nx = tb_new_label(c);
-        int32_t th_rc1 = rec_st ? tb_new_label(c) : -1;
-        int32_t fn_rc1 = rec_st ? tb_new_label(c) : -1;
 
         a64_ldr32(c, A64_X12, A64_TJIT_ST, (int64_t)offsetof(TJitState, exit_kind));
         a64_cbnz_lbl(c, 0, A64_X12, go_tail);
@@ -520,7 +514,7 @@ static int a64_emit_folded_direct_frame_common(
                 const TJitBitfieldLayout *bf_ep = tjit_bf_layout();
                 int32_t do_sub = tb_new_label(c);
                 a64_cmp_ri(c, 0, A64_X5, 2);
-                a64_b_cond_lbl(c, A64_CC_LT, loc_rc1 >= 0 ? loc_rc1 : go_tail);
+                a64_b_cond_lbl(c, A64_CC_LT, go_tail);
                 a64_b_cond_lbl(c, A64_CC_GT, do_sub);
                 a64_cmn_ri(c, 0, A64_X4, 1);
                 a64_b_cond_lbl(c, A64_CC_NE, do_sub);
@@ -557,7 +551,7 @@ static int a64_emit_folded_direct_frame_common(
             a64_tbz_lbl(c, A64_X4, 31, arg_nx);
             a64_ldr32(c, A64_X5, A64_X3, A64_QJS_REF_COUNT_OFF);
             a64_cmp_ri(c, 0, A64_X5, 1);
-            a64_b_cond_lbl(c, A64_CC_LE, arg_rc1 >= 0 ? arg_rc1 : go_tail);
+            a64_b_cond_lbl(c, A64_CC_LE, go_tail);
             a64_sub_ri(c, 0, A64_X5, A64_X5, 1);
             a64_str32(c, A64_X5, A64_X3, A64_QJS_REF_COUNT_OFF);
             a64_str64(c, A64_XZR, A64_X1, 8);
@@ -576,7 +570,7 @@ static int a64_emit_folded_direct_frame_common(
         a64_tbz_lbl(c, A64_X4, 31, th_done);
         a64_ldr32(c, A64_X12, A64_X3, A64_QJS_REF_COUNT_OFF);
         a64_cmp_ri(c, 0, A64_X12, 1);
-        a64_b_cond_lbl(c, A64_CC_LE, th_rc1 >= 0 ? th_rc1 : go_tail);
+        a64_b_cond_lbl(c, A64_CC_LE, go_tail);
         a64_sub_ri(c, 0, A64_X12, A64_X12, 1);
         a64_str32(c, A64_X12, A64_X3, A64_QJS_REF_COUNT_OFF);
         a64_str64(c, A64_XZR, A64_X9, -24);
@@ -587,7 +581,7 @@ static int a64_emit_folded_direct_frame_common(
         a64_tbz_lbl(c, A64_X4, 31, fn_done);
         a64_ldr32(c, A64_X12, A64_X3, A64_QJS_REF_COUNT_OFF);
         a64_cmp_ri(c, 0, A64_X12, 1);
-        a64_b_cond_lbl(c, A64_CC_LE, fn_rc1 >= 0 ? fn_rc1 : go_tail);
+        a64_b_cond_lbl(c, A64_CC_LE, go_tail);
         a64_sub_ri(c, 0, A64_X12, A64_X12, 1);
         a64_str32(c, A64_X12, A64_X3, A64_QJS_REF_COUNT_OFF);
         a64_str64(c, A64_XZR, A64_X9, -8);
@@ -634,51 +628,6 @@ static int a64_emit_folded_direct_frame_common(
         a64_add_ri(c, 1, A64_SP, A64_SP, fold_sz);
         a64_movz(c, 0, A64_X0, 0, 0);
         a64_ret(c);
-
-        if (loc_rc1 >= 0) {
-            tb_bind_label(c, loc_rc1);
-            a64_cmn_ri(c, 0, A64_X4, 1);
-            a64_b_cond_lbl(c, A64_CC_NE, go_tail);
-            a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-            a64_call_stub_ptr(c, jrt, rec_st);
-            a64_cbz_lbl(c, 0, A64_X3, go_tail);
-            a64_str64(c, A64_XZR, A64_X1, 8);
-            a64_b_lbl(c, loc_nx);
-        }
-        if (arg_rc1 >= 0) {
-            tb_bind_label(c, arg_rc1);
-            a64_cmn_ri(c, 0, A64_X4, 1);
-            a64_b_cond_lbl(c, A64_CC_NE, go_tail);
-            a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-            a64_call_stub_ptr(c, jrt, rec_st);
-            a64_cbz_lbl(c, 0, A64_X3, go_tail);
-            a64_str64(c, A64_XZR, A64_X1, 8);
-            a64_b_lbl(c, arg_nx);
-        }
-        if (th_rc1 >= 0) {
-            tb_bind_label(c, th_rc1);
-            a64_cmn_ri(c, 0, A64_X4, 1);
-            a64_b_cond_lbl(c, A64_CC_NE, go_tail);
-            a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-            a64_call_stub_ptr(c, jrt, rec_st);
-            a64_cbz_lbl(c, 0, A64_X3, go_tail);
-            a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
-            a64_str64(c, A64_XZR, A64_X9, -24);
-            a64_ldrb(c, A64_X2, A64_TJIT_ST, 164);
-            a64_b_lbl(c, th_done);
-        }
-        if (fn_rc1 >= 0) {
-            tb_bind_label(c, fn_rc1);
-            a64_cmn_ri(c, 0, A64_X4, 1);
-            a64_b_cond_lbl(c, A64_CC_NE, go_tail);
-            a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-            a64_call_stub_ptr(c, jrt, rec_st);
-            a64_cbz_lbl(c, 0, A64_X3, go_tail);
-            a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
-            a64_str64(c, A64_XZR, A64_X9, -8);
-            a64_ldrb(c, A64_X2, A64_TJIT_ST, 164);
-            a64_b_lbl(c, fn_done);
-        }
 
         tb_bind_label(c, go_tail);
         if (save_kind == 1) {

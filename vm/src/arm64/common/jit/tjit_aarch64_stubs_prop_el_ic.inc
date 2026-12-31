@@ -49,7 +49,6 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
         int32_t try_sk = tb_new_label(c);
         int32_t drop_obj1 = tb_new_label(c), after_obj = tb_new_label(c),
                 drop_str1 = tb_new_label(c);
-        uint8_t *rec_obj_st = tjit_a64_ensure_recycle_rc1_obj_stub(jrt);
 
         int32_t exotic_arr_lbl = !is_el2 ? tb_new_label(c) : call_c;
         a64_ldrb(c, A64_X4, A64_X8, (int64_t)tjit_bf_layout()->obj_exotic_off);
@@ -521,19 +520,6 @@ static uint8_t *tjit_a64_build_str_key_get_stub_common(TJitRuntime *jrt, int is_
         a64_sub_ri(c, 1, A64_SP, A64_SP, 32);
         a64_stp64(c, A64_X8, A64_X9, A64_SP, 0);
         a64_str64(c, A64_X30, A64_SP, 16);
-        if (rec_obj_st) {
-            int32_t obj_c = tb_new_label(c);
-            a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-            a64_mov_rr(c, 1, A64_X3, A64_X8);
-            a64_call_stub_ptr(c, jrt, rec_obj_st);
-            a64_cbz_lbl(c, 0, A64_X3, obj_c);
-            a64_ldr64(c, A64_X9, A64_SP, 8);
-            a64_ldr64(c, A64_X30, A64_SP, 16);
-            a64_add_ri(c, 1, A64_SP, A64_SP, 32);
-            a64_b_lbl(c, after_obj);
-            tb_bind_label(c, obj_c);
-            a64_ldr64(c, A64_X8, A64_SP, 0);
-        }
         a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
         a64_mov_rr(c, 1, A64_X1, A64_X8);
         a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_free_obj);

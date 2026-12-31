@@ -390,7 +390,7 @@ static __maybe_unused int tjit_fast_string_match(JSContext *ctx, JSValue str_val
 static inline __attribute__((always_inline)) int
 tjit_fast_regexp_test(JSContext *ctx, JSValueConst rx_val, JSValueConst str_val, JSValue *pret)
 {
-    int zbt_rc = tjit_fast_regexp_test_zbt(ctx, rx_val, str_val, 0, pret);
+    int zbt_rc = tjit_fast_regexp_test_zbt(ctx, rx_val, str_val, pret);
     if (zbt_rc >= 0)
         return zbt_rc;
     if (JS_VALUE_GET_TAG(rx_val) != JS_TAG_OBJECT || JS_VALUE_GET_TAG(str_val) != JS_TAG_STRING)
@@ -2215,11 +2215,7 @@ static inline int tjit_fast_cf_regexp_ops(JSContext *ctx, TJitState *st, JSObjec
             tjit_ensure_sf_for_cfunc(st);
         if (mg == JS_ATOM_Symbol_match) {
             int zmg_ok = 0;
-            JSValue zmg = JS_UNDEFINED;
-            if (argc == 1 && st && tjit_caller_is_bool_test(st))
-                zmg = tjit_fast_regexp_match_bool_zbt(ctx, tval, call_argv[0], 1, &zmg_ok);
-            if (!zmg_ok)
-                zmg = tjit_fast_regexp_match_dispatch(ctx, tval, call_argv[0], 1, &zmg_ok);
+            JSValue zmg = tjit_fast_regexp_match_dispatch(ctx, tval, call_argv[0], 1, &zmg_ok);
             if (zmg_ok) {
                 if (unlikely(JS_IsException(zmg)))
                     return 1;
@@ -2250,11 +2246,7 @@ static inline int tjit_fast_cf_regexp_ops(JSContext *ctx, TJitState *st, JSObjec
     if (unlikely(a0_tag != JS_TAG_STRING && a0_tag != JS_TAG_STRING_ROPE))
         tjit_ensure_sf_for_cfunc(st);
     if (gf == js_regexp_exec) {
-        int xrc = -1;
-        if (argc == 1 && st && tjit_caller_is_bool_test(st))
-            xrc = tjit_fast_regexp_test_zbt(ctx, tval, call_argv[0], 1, pret);
-        if (xrc < 0)
-            xrc = tjit_fast_regexp_exec(ctx, tval, call_argv[0], pret);
+        int xrc = tjit_fast_regexp_exec(ctx, tval, call_argv[0], pret);
         return (xrc == 0) ? 0 : (xrc > 0 ? 1 : -1);
     }
     if (gf == js_regexp_test) {
@@ -2263,11 +2255,7 @@ static inline int tjit_fast_cf_regexp_ops(JSContext *ctx, TJitState *st, JSObjec
     }
     if (gf == TJIT_CFUNC_REGEXP_MATCH) {
         int zmg_ok = 0;
-        JSValue zmg = JS_UNDEFINED;
-        if (argc == 1 && st && tjit_caller_is_bool_test(st))
-            zmg = tjit_fast_regexp_match_bool_zbt(ctx, call_argv[0], tval, 0, &zmg_ok);
-        if (!zmg_ok)
-            zmg = tjit_fast_regexp_match_dispatch(ctx, call_argv[0], tval, 0, &zmg_ok);
+        JSValue zmg = tjit_fast_regexp_match_dispatch(ctx, call_argv[0], tval, 0, &zmg_ok);
         if (!zmg_ok)
             return -1;
         if (unlikely(JS_IsException(zmg)))
@@ -3136,60 +3124,6 @@ TJIT_DEF_CF_METHOD_LEAF(tjit_cf_promise_ops,
 #undef TJIT_DEF_CF_ANY_LEAF
 
 /* Reentrant HOF / Sort / Iterator-Next Leaf Handler (invoked via cf_h_reentrant_c with borrowed slots materialized) */
-static inline int tjit_caller_is_void_hof(const TJitState *st)
-{
-    if (!st || !st->b || !st->pc)
-        return 0;
-    TJitRuntime *jrt_v = st->ctx ? st->ctx->rt->tjit_rt : NULL;
-    if (likely(jrt_v && jrt_v->last_void_hof_pc == (const void *)st->pc))
-        return (int)jrt_v->last_void_hof_res;
-    const uint8_t *bc = st->b->byte_code_buf;
-    uint32_t bc_len = (uint32_t)st->b->byte_code_len;
-    if (!bc || st->pc < bc || st->pc >= bc + bc_len)
-        return 0;
-    uint32_t pos = (uint32_t)(st->pc - bc);
-    if (pos + 4u <= bc_len && bc[pos] == OP_call_method) {
-        uint32_t cur = pos + 3u;
-        for (int hop = 0; hop < 4 && cur < bc_len; hop++) {
-            uint8_t next_op = bc[cur];
-            if (next_op == OP_drop || next_op == OP_return_undef) {
-                if (jrt_v) {
-                    jrt_v->last_void_hof_pc = (const void *)st->pc;
-                    jrt_v->last_void_hof_res = 1u;
-                }
-                return 1;
-            }
-            if (next_op == OP_goto8 && cur + 2u <= bc_len) {
-                int32_t tgt = (int32_t)cur + 1 + (int8_t)bc[cur + 1u];
-                if (tgt < 0 || (uint32_t)tgt >= bc_len)
-                    break;
-                cur = (uint32_t)tgt;
-                continue;
-            }
-            if (next_op == OP_goto16 && cur + 3u <= bc_len) {
-                int32_t tgt = (int32_t)cur + 1 + (int16_t)get_u16(bc + cur + 1u);
-                if (tgt < 0 || (uint32_t)tgt >= bc_len)
-                    break;
-                cur = (uint32_t)tgt;
-                continue;
-            }
-            if (next_op == OP_goto && cur + 5u <= bc_len) {
-                int32_t tgt = (int32_t)cur + 1 + (int32_t)get_u32(bc + cur + 1u);
-                if (tgt < 0 || (uint32_t)tgt >= bc_len)
-                    break;
-                cur = (uint32_t)tgt;
-                continue;
-            }
-            break;
-        }
-    }
-    if (jrt_v) {
-        jrt_v->last_void_hof_pc = (const void *)st->pc;
-        jrt_v->last_void_hof_res = 0u;
-    }
-    return 0;
-}
-
 static __maybe_unused __attribute__((noinline, hot)) int
 tjit_cf_reentrant_hof(TJitState *st, JSValue *call_argv, int argc, int is_method)
 {
@@ -3207,8 +3141,7 @@ tjit_cf_reentrant_hof(TJitState *st, JSValue *call_argv, int argc, int is_method
             fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_REDUCE ||
             fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_FIND) {
             int is_red = (fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ARRAY_REDUCE);
-            int hrc = tjit_fast_array_hof_ex(ctx, st, fn, tval, argc, call_argv, is_red,
-                                             !is_red && tjit_caller_is_void_hof(st), &res);
+            int hrc = tjit_fast_array_hof_ex(ctx, st, fn, tval, argc, call_argv, is_red, &res);
             rc = (hrc == 0) ? 0 : (hrc > 0 ? 1 : -1);
         } else if (argc <= 1 && fn->u.cfunc.c_function.generic_magic == TJIT_CFUNC_ASYNC_GEN_NEXT &&
                    fn->u.cfunc.magic == 0) {
@@ -3761,8 +3694,7 @@ tjit_try_fast_cfunc_shared(JSContext *ctx, TJitState *st, JSObject *fn, JSValueC
         } else if (gm == TJIT_CFUNC_ARRAY_EVERY || gm == TJIT_CFUNC_ARRAY_REDUCE ||
                    gm == TJIT_CFUNC_ARRAY_FIND) {
             int is_red = (gm == TJIT_CFUNC_ARRAY_REDUCE);
-            int hrc = tjit_fast_array_hof_ex(ctx, st, fn, tval, argc, call_argv, is_red,
-                                             !is_red && tjit_caller_is_void_hof(st), pret);
+            int hrc = tjit_fast_array_hof_ex(ctx, st, fn, tval, argc, call_argv, is_red, pret);
             if (unlikely(hrc > 0) && st) {
                 tjit_ensure_sf_for_cfunc(st);
                 tjit_capture_backtrace_if_needed(ctx);

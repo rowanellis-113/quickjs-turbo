@@ -329,9 +329,15 @@ static inline int tc_try_emit_ic_and_switch_peepholes(TJitCompileCtx *cu, uint32
             x_cmp32_ri(c, X_RDX, JS_TAG_STRING);
             x_jcc(c, X_CC_NE, chk_rope_lbl);
             x_mov_rm(c, X_R8, X_R13, -16);
-            x_mov32_rm(c, X_RAX, X_R8, 4);
-            x_test32_ri(c, X_RAX, 0xc0000000u);
-            x_jcc(c, X_CC_E, non_atom_lbl);
+            {
+                const TJitBitfieldLayout *bf_sw = tjit_bf_layout();
+                _Static_assert(offsetof(JSString, hash_next) == 8 &&
+                                   offsetof(JSString, first_weak_ref) == 16,
+                               "JSString header word layout for string switch hash");
+                x_test8_mi(c, X_R8, (int32_t)bf_sw->str_ak_off, bf_sw->str_atom_mask);
+                x_jcc(c, X_CC_E, non_atom_lbl);
+                x_mov32_rm(c, X_RAX, X_R8, 4);
+            }
 
             x_and32_ri(c, X_RAX, (int32_t)h_mask);
             x_lea_rip_label(c, X_R9, htab_lbl);
@@ -1074,132 +1080,6 @@ static inline int tc_try_emit_slot_super_peepholes(TJitCompileCtx *cu, uint32_t 
 
             /* Pattern 0: get_slot X + get_field A (0 stack push + 0 redundant RC inc/dec!) */
 #ifdef QJS_PROPERTY_IC
-            /* P1c: Zero-stack, zero-DCS `<slot>.pop()` & `<slot>.push(<slot_or_imm>)` + AK1 `<slot>.slice().map/forEach` peepholes */
-            if (nop == OP_get_field2 && next_pos + 5 < bc_len) {
-                uint32_t cca_atom = get_u32(bc + next_pos + 1);
-                uint32_t p_after_gf2 = next_pos + 5;
-                if (!cu->tc.lbbv_active && !tc_is_boundary(cu->tc.boundaries, p_after_gf2)) {
-                    if (p_after_gf2 + 3 <= bc_len && bc[p_after_gf2] == OP_call_method &&
-                        get_u16(bc + p_after_gf2 + 1) == 0) {
-                        int is_inlined_cm = 0;
-                        for (uint32_t ii = 0; ii < cu->inl_plan_cnt; ii++)
-                            if (cu->inl_plans[ii].call_pos == p_after_gf2) {
-                                is_inlined_cm = 1;
-                                break;
-                            }
-                        uint32_t after_cm = p_after_gf2 + 3;
-                        uint8_t *pop_st =
-                            (!is_inlined_cm && after_cm < cu->emit_range_hi &&
-                             (!cu->dfg.valid || cu->dfg.label_xmm_mask[after_cm] == 0))
-                                ? tc_try_prepare_arr_pop_push_stub(ctx, jrt, cca_atom, 0)
-                                : NULL;
-                        if (pop_st) {
-                            tc_flush_tos(&cu->tc);
-                            tc_sc_clear_xmm_unpinned(&cu->tc);
-                            if (cu->tc.pc_labels[after_cm] < 0)
-                                cu->tc.pc_labels[after_cm] = tb_new_label(c);
-                            cu->tc.boundaries[after_cm >> 3] |= (uint8_t)(1u << (after_cm & 7));
-                            int32_t pop_miss = tb_new_label(c);
-                            x_cmp32_mi(c, base1, (int32_t)(loc1 * 16 + 8), JS_TAG_OBJECT);
-                            x_jcc(c, X_CC_NE, pop_miss);
-                            x_mov_rm(c, X_R8, base1, (int32_t)(loc1 * 16));
-                            x_call_stub(c, jrt, pop_st);
-                            x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
-                            x_jcc(c, X_CC_E, pop_miss);
-                            x_store_jsval(c, X_R13, 0, X_RAX, X_RDX);
-                            x_add64_ri(c, X_R13, 16);
-                            x_jmp(c, cu->tc.pc_labels[after_cm]);
-                            tb_bind(c, pop_miss);
-                        }
-                    } else {
-                        int abase = 0;
-                        uint32_t aloc = 0, asz = 0;
-                        int arg_mode = 0; /* 1 = slot, 2 = imm */
-                        int32_t aimm = 0, atag = JS_TAG_INT;
-                        uint8_t aop0 = bc[p_after_gf2];
-                        if (tc_decode_get_slot(bc, p_after_gf2, &abase, &aloc, &asz)) {
-                            arg_mode = 1;
-                        } else if (aop0 >= OP_push_minus1 && aop0 <= OP_push_7) {
-                            arg_mode = 2;
-                            asz = 1;
-                            aimm = (int32_t)aop0 - (int32_t)OP_push_0;
-                        } else if (aop0 == OP_push_i8 && p_after_gf2 + 2 <= bc_len) {
-                            arg_mode = 2;
-                            asz = 2;
-                            aimm = (int8_t)bc[p_after_gf2 + 1];
-                        } else if (aop0 == OP_push_i16 && p_after_gf2 + 3 <= bc_len) {
-                            arg_mode = 2;
-                            asz = 3;
-                            aimm = (int16_t)get_u16(bc + p_after_gf2 + 1);
-                        } else if (aop0 == OP_push_i32 && p_after_gf2 + 5 <= bc_len) {
-                            arg_mode = 2;
-                            asz = 5;
-                            aimm = (int32_t)get_u32(bc + p_after_gf2 + 1);
-                        } else if (aop0 == OP_push_true || aop0 == OP_push_false) {
-                            arg_mode = 2;
-                            asz = 1;
-                            aimm = (aop0 == OP_push_true) ? 1 : 0;
-                            atag = JS_TAG_BOOL;
-                        } else if (aop0 == OP_null || aop0 == OP_undefined) {
-                            arg_mode = 2;
-                            asz = 1;
-                            aimm = 0;
-                            atag = (aop0 == OP_null) ? JS_TAG_NULL : JS_TAG_UNDEFINED;
-                        }
-                        uint32_t p_cm = p_after_gf2 + asz;
-                        if (arg_mode != 0 && p_cm + 3 < bc_len &&
-                            !tc_is_boundary(cu->tc.boundaries, p_cm) &&
-                            bc[p_cm] == OP_call_method && get_u16(bc + p_cm + 1) == 1) {
-                            int is_inlined_cm = 0;
-                            for (uint32_t ii = 0; ii < cu->inl_plan_cnt; ii++)
-                                if (cu->inl_plans[ii].call_pos == p_cm) {
-                                    is_inlined_cm = 1;
-                                    break;
-                                }
-                            uint32_t after_cm = p_cm + 3;
-                            int fuse_drop =
-                                (after_cm + 1 < cu->emit_range_hi && bc[after_cm] == OP_drop &&
-                                 cu->tc.pc_labels[after_cm] < 0 &&
-                                 !tc_is_boundary(cu->tc.boundaries, after_cm));
-                            uint32_t join_pc = fuse_drop ? (after_cm + 1) : after_cm;
-                            uint8_t *push_st =
-                                (!is_inlined_cm && join_pc < cu->emit_range_hi &&
-                                 (!cu->dfg.valid || cu->dfg.label_xmm_mask[join_pc] == 0))
-                                    ? tc_try_prepare_arr_pop_push_stub(ctx, jrt, cca_atom, 1)
-                                    : NULL;
-                            if (push_st) {
-                                tc_flush_tos(&cu->tc);
-                                tc_sc_clear_xmm_unpinned(&cu->tc);
-                                if (cu->tc.pc_labels[join_pc] < 0)
-                                    cu->tc.pc_labels[join_pc] = tb_new_label(c);
-                                cu->tc.boundaries[join_pc >> 3] |= (uint8_t)(1u << (join_pc & 7));
-                                int32_t push_miss = tb_new_label(c);
-                                x_cmp32_mi(c, base1, (int32_t)(loc1 * 16 + 8), JS_TAG_OBJECT);
-                                x_jcc(c, X_CC_NE, push_miss);
-                                x_mov_rm(c, X_R8, base1, (int32_t)(loc1 * 16));
-                                if (arg_mode == 1) {
-                                    x_load_jsval(c, X_RAX, X_RDX, abase, (int32_t)(aloc * 16));
-                                    x_cmp32_ri(c, X_RDX, JS_TAG_UNINITIALIZED);
-                                    x_jcc(c, X_CC_E, push_miss);
-                                } else {
-                                    x_mov_ri32(c, X_RAX, aimm);
-                                    x_mov_ri32(c, X_RDX, atag);
-                                }
-                                x_call_stub(c, jrt, push_st);
-                                x_cmp32_ri(c, X_RDX, TJIT_MEGA_MISS_TAG);
-                                x_jcc(c, X_CC_E, push_miss);
-                                if (!fuse_drop) {
-                                    x_mov32_mr(c, X_R13, 0, X_RAX);
-                                    x_mov_mi32(c, X_R13, 8, JS_TAG_INT);
-                                    x_add64_ri(c, X_R13, 16);
-                                }
-                                x_jmp(c, cu->tc.pc_labels[join_pc]);
-                                tb_bind(c, push_miss);
-                            }
-                        }
-                    }
-                }
-            }
             if (nop == OP_get_field || nop == OP_get_field2) {
                 int is_f2 = (nop == OP_get_field2);
                 uint32_t atom = get_u32(bc + next_pos + 1);

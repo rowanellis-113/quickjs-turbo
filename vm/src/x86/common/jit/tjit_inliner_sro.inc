@@ -796,255 +796,6 @@ static int tc_slot_referenced_after(const uint8_t *cbc, uint32_t clen, uint32_t 
  *   slots [arg_count .. arg_count+var_count-1]= callee vars (base R14 = RBP - 192 + arg_count*16)
  *   slot  [this_slot]                         = callee receiver (if cb_uses_this)
  *   slot  [keep_fn_slot]                      = callee fn_obj (if closure_var_count > 0) */
-static int tc_scan_sro_callee(JSContext *ctx, JSFunctionBytecode *caller_b, JSFunctionBytecode *cb,
-                              int is_method, uint32_t argc, int32_t sp_after_pop,
-                              uint32_t max_bc_len, TJitInlineWay *out_way)
-{
-    if (!cb || cb == caller_b || cb->realm != ctx || cb->func_kind != JS_FUNC_NORMAL)
-        return 0;
-    if (cb->is_derived_class_constructor || cb->need_home_object)
-        return 0;
-    if (!cb->byte_code_buf || cb->byte_code_len < 7 || (uint32_t)cb->byte_code_len > max_bc_len ||
-        cb->byte_code_len > 140)
-        return 0;
-    if (cb->arg_count > 6 || cb->var_count > 6 || cb->var_ref_count != 0 ||
-        cb->closure_var_count > 6)
-        return 0;
-    int32_t eff_caller_stk =
-        (caller_b->func_kind == JS_FUNC_NORMAL && (int32_t)caller_b->stack_size < 16)
-            ? 16
-            : (int32_t)caller_b->stack_size;
-    if (sp_after_pop < 0 || sp_after_pop + (int32_t)cb->stack_size + 4 > eff_caller_stk)
-        return 0;
-
-    const uint8_t *cbc = cb->byte_code_buf;
-    uint32_t clen = (uint32_t)cb->byte_code_len;
-    if (cbc[clen - 1u] != OP_return)
-        return 0;
-
-    int uses_th = 0;
-    uint32_t inner_calls = 0;
-    uint32_t rblk_cnt = 0;
-    int32_t rblk_obj[2] = {-1, -1};
-    int32_t rblk_ret[2] = {-1, -1};
-    uint32_t rblk_dcnt[2] = {0, 0};
-    uint16_t rblk_dpos[2][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}};
-    uint32_t rblk_atoms[2][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}};
-    int in_rblk = 0;
-
-    for (uint32_t p = 0; p < clen;) {
-        int op = cbc[p];
-        if (op == OP_put_array_el && cb->is_strict_mode != caller_b->is_strict_mode)
-            return 0;
-        int sz = tc_opcode_size(op);
-        if (sz <= 0 || p + (uint32_t)sz > clen)
-            return 0;
-        switch (op) {
-        case OP_object:
-            if (in_rblk || rblk_cnt >= 2u)
-                return 0;
-            rblk_obj[rblk_cnt] = (int32_t)p;
-            in_rblk = 1;
-            break;
-        case OP_define_field: {
-            if (!in_rblk || rblk_dcnt[rblk_cnt] >= 4u)
-                return 0;
-            uint32_t fa = get_u32(cbc + p + 1);
-            if ((JSAtom)fa == JS_ATOM___proto__)
-                return 0;
-            uint32_t dc = rblk_dcnt[rblk_cnt];
-            for (uint32_t k = 0; k < dc; k++)
-                if (rblk_atoms[rblk_cnt][k] == fa)
-                    return 0;
-            rblk_dpos[rblk_cnt][dc] = (uint16_t)p;
-            rblk_atoms[rblk_cnt][dc] = fa;
-            rblk_dcnt[rblk_cnt] = dc + 1u;
-            break;
-        }
-        case OP_return:
-            if (!in_rblk || rblk_dcnt[rblk_cnt] < 1u)
-                return 0;
-            if ((uint32_t)rblk_dpos[rblk_cnt][rblk_dcnt[rblk_cnt] - 1u] + 5u != p)
-                return 0;
-            rblk_ret[rblk_cnt] = (int32_t)p;
-            rblk_cnt++;
-            in_rblk = 0;
-            break;
-        case OP_array_from:
-        case OP_tail_call_method:
-        case OP_call_constructor:
-            return 0;
-        case OP_goto8:
-        case OP_goto16:
-        case OP_goto:
-        case OP_if_false8:
-        case OP_if_false:
-        case OP_if_true8:
-        case OP_if_true:
-            if (in_rblk || !tc_inl_check_common_op(ctx, cb, NULL, cbc, clen, p, op, is_method,
-                                                   &uses_th, &inner_calls))
-                return 0;
-            break;
-        default:
-            if (!tc_inl_check_common_op(ctx, cb, NULL, cbc, clen, p, op, is_method, &uses_th,
-                                        &inner_calls))
-                return 0;
-            break;
-        }
-        (void)argc;
-        p += (uint32_t)sz;
-    }
-
-    if (in_rblk || rblk_cnt < 1u || rblk_cnt > 2u || (uint32_t)rblk_ret[rblk_cnt - 1u] != clen - 1u)
-        return 0;
-    uint32_t def_cnt = rblk_dcnt[0];
-    if (rblk_cnt == 2u) {
-        if (rblk_dcnt[1] != def_cnt)
-            return 0;
-        for (uint32_t k = 0; k < def_cnt; k++) {
-            if (rblk_atoms[0][k] != rblk_atoms[1][k])
-                return 0;
-        }
-    }
-
-    /* Verify branches never jump across OP_object or OP_define_field boundaries! */
-    for (uint32_t p = 0; p < clen;) {
-        int op = cbc[p];
-        int sz = tc_opcode_size(op);
-        int32_t tgt = tc_branch_target(cbc, p, op);
-        if (tgt >= 0) {
-            int in_b = -1;
-            for (uint32_t bi = 0; bi < rblk_cnt; bi++) {
-                if ((int32_t)p >= rblk_obj[bi] && (int32_t)p <= rblk_ret[bi])
-                    in_b = (int)bi;
-            }
-            if (in_b >= 0) {
-                int interval_ok = 0;
-                for (uint32_t k = 0; k < def_cnt; k++) {
-                    uint32_t lo = (k == 0) ? ((uint32_t)rblk_obj[in_b] + 1u)
-                                           : ((uint32_t)rblk_dpos[in_b][k - 1u] + 5u);
-                    uint32_t hi = (uint32_t)rblk_dpos[in_b][k];
-                    if (p >= lo && p < hi && (uint32_t)tgt <= hi) {
-                        interval_ok = 1;
-                        break;
-                    }
-                }
-                if (!interval_ok)
-                    return 0;
-            } else {
-                for (uint32_t bi = 0; bi < rblk_cnt; bi++) {
-                    if (tgt > rblk_obj[bi] && tgt <= rblk_ret[bi])
-                        return 0;
-                }
-            }
-        }
-        p += (uint32_t)sz;
-    }
-
-    uint32_t total_slots = (uint32_t)cb->arg_count + (uint32_t)cb->var_count + (uses_th ? 1u : 0u) +
-                           (cb->closure_var_count > 0 ? 1u : 0u);
-    if (total_slots > 12u)
-        return 0;
-
-    int16_t csp[144];
-    for (uint32_t i = 0; i <= clen && i < 144u; i++)
-        csp[i] = -1;
-    csp[0] = 0;
-    for (uint32_t p = 0; p < clen;) {
-        int op = cbc[p];
-        int sz = tc_opcode_size(op);
-        int16_t cur = csp[p];
-        if (cur < 0)
-            return 0; /* Reject unreachable dead blocks in SRO callee for clean stack discipline */
-        if (op == OP_return) {
-            if (cur != 1)
-                return 0;
-        } else {
-            int16_t pop_n = (int16_t)tc_op_npop[op];
-            if (op >= OP_call0 && op <= OP_call3)
-                pop_n = (int16_t)(1 + (op - OP_call0));
-            else if (op == OP_call)
-                pop_n = (int16_t)(1 + get_u16(cbc + p + 1));
-            int16_t nxt = (int16_t)(cur - pop_n + (int16_t)tc_op_npush[op]);
-            if (nxt < 0 || nxt > (int16_t)cb->stack_size || nxt >= 28)
-                return 0;
-            int32_t tgt = tc_branch_target(cbc, p, op);
-            if (tgt >= 0) {
-                if (csp[tgt] >= 0 && csp[tgt] != nxt)
-                    return 0;
-                csp[tgt] = nxt;
-            }
-            if (op != OP_goto8 && op != OP_goto16 && op != OP_goto) {
-                uint32_t np = p + (uint32_t)sz;
-                if (np >= clen || (csp[np] >= 0 && csp[np] != nxt))
-                    return 0;
-                csp[np] = nxt;
-            }
-        }
-        p += (uint32_t)sz;
-    }
-    for (uint32_t bi = 0; bi < rblk_cnt; bi++) {
-        if (csp[rblk_obj[bi]] != 0)
-            return 0;
-        for (uint32_t k = 0; k < def_cnt; k++) {
-            if (csp[rblk_dpos[bi][k]] != 2)
-                return 0;
-        }
-    }
-
-    if (out_way) {
-        out_way->cb_uses_this = (uint8_t)uses_th;
-        out_way->sro_cnt = (uint8_t)def_cnt;
-        out_way->sro_obj_pos = (uint16_t)rblk_obj[0];
-        for (uint32_t k = 0; k < def_cnt; k++) {
-            out_way->sro_def_pos[k] = rblk_dpos[0][k];
-            out_way->sro_atoms[k] = rblk_atoms[0][k];
-        }
-    }
-    return 1;
-}
-
-static int tc_scan_sro_callee_quick(JSContext *ctx, JSFunctionBytecode *caller_b,
-                                    JSFunctionBytecode *cb, int is_method, uint32_t max_bc_len)
-{
-    return tc_scan_sro_callee(ctx, caller_b, cb, is_method, 0, 0, max_bc_len, NULL);
-}
-
-static int tc_parse_destr_put_loc(const uint8_t *bc, uint32_t bc_len, uint32_t *pq,
-                                  uint16_t *out_loc, uint8_t *out_tdz)
-{
-    uint32_t q = *pq;
-    if (q >= bc_len)
-        return 0;
-    uint8_t sop = bc[q];
-    if (sop >= OP_put_loc0 && sop <= OP_put_loc3) {
-        *out_loc = (uint16_t)(sop - OP_put_loc0);
-        *out_tdz = 0;
-        *pq = q + 1u;
-        return 1;
-    }
-    if (sop == OP_put_loc8 && q + 2u <= bc_len) {
-        *out_loc = (uint16_t)bc[q + 1u];
-        *out_tdz = 0;
-        *pq = q + 2u;
-        return 1;
-    }
-    if (sop == OP_put_loc && q + 3u <= bc_len) {
-        *out_loc = (uint16_t)get_u16(bc + q + 1u);
-        *out_tdz = 0;
-        *pq = q + 3u;
-        return 1;
-    }
-    if (sop == OP_put_loc_check && q + 3u <= bc_len) {
-        *out_loc = (uint16_t)get_u16(bc + q + 1u);
-        *out_tdz = 1;
-        *pq = q + 3u;
-        return 1;
-    }
-    return 0;
-}
-
-/* Match BOTH statement assignment `({ k0: v0, ... } = fn(...));` AND declaration `const/let { k0, ... } = fn(...);`! */
 static int tc_is_general_inlineable_callee_ex(JSContext *ctx, JSFunctionBytecode *caller_b,
                                               JSFunctionBytecode *cb, int is_method, uint32_t argc,
                                               int32_t sp_after_pop, uint32_t max_bc_len,
@@ -1052,102 +803,6 @@ static int tc_is_general_inlineable_callee_ex(JSContext *ctx, JSFunctionBytecode
 {
     return tc_is_general_inlineable_callee_vrefs(ctx, caller_b, cb, NULL, is_method, argc,
                                                  sp_after_pop, max_bc_len, out_uses_this);
-}
-
-static int tc_scan_caller_sro_destr(JSFunctionBytecode *caller_b, const uint8_t *bc,
-                                    uint32_t bc_len, uint32_t after_call_pos,
-                                    TJitInlineSitePlan *pl)
-{
-    uint32_t q = after_call_pos;
-    while (q < bc_len && bc[q] == OP_nop)
-        q++;
-    if (q >= bc_len)
-        return 0;
-
-    int is_assign_form = 0;
-    if (bc[q] == OP_goto8 || bc[q] == OP_goto16 || bc[q] == OP_goto) {
-        int32_t tgt1 = tc_branch_target(bc, q, bc[q]);
-        if (tgt1 < 0 || (uint32_t)tgt1 >= bc_len)
-            return 0;
-        q = (uint32_t)tgt1;
-        while (q < bc_len && bc[q] == OP_nop)
-            q++;
-        if (q + 2u > bc_len || bc[q] != OP_dup || bc[q + 1u] != OP_to_object)
-            return 0;
-        q += 2u;
-        is_assign_form = 1;
-    } else if (bc[q] == OP_to_object) {
-        q += 1u;
-    } else {
-        return 0;
-    }
-
-    uint8_t cnt = 0;
-    uint8_t tdz[4] = {0, 0, 0, 0};
-    uint16_t locs[4] = {0, 0, 0, 0};
-    uint32_t atoms[4] = {0, 0, 0, 0};
-
-    while (q < bc_len && cnt < 4u) {
-        while (q < bc_len && bc[q] == OP_nop)
-            q++;
-        if (q >= bc_len || bc[q] == OP_drop)
-            break;
-        uint32_t fatom = 0;
-        if (bc[q] == OP_dup && q + 6u <= bc_len && bc[q + 1u] == OP_get_field) {
-            fatom = get_u32(bc + q + 2u);
-            q += 6u;
-        } else if (bc[q] == OP_get_field2 && q + 5u <= bc_len) {
-            fatom = get_u32(bc + q + 1u);
-            q += 5u;
-        } else {
-            return 0;
-        }
-        uint16_t loc_idx = 0;
-        uint8_t need_tdz = 0;
-        if (!tc_parse_destr_put_loc(bc, bc_len, &q, &loc_idx, &need_tdz))
-            return 0;
-        if (loc_idx >= (uint16_t)caller_b->var_count)
-            return 0;
-        atoms[cnt] = fatom;
-        locs[cnt] = loc_idx;
-        tdz[cnt] = need_tdz;
-        cnt++;
-    }
-
-    if (cnt < 1u || cnt > 4u || q >= bc_len || bc[q] != OP_drop)
-        return 0;
-    q += 1u;
-
-    if (is_assign_form) {
-        while (q < bc_len && bc[q] == OP_nop)
-            q++;
-        if (q >= bc_len || (bc[q] != OP_goto8 && bc[q] != OP_goto16 && bc[q] != OP_goto))
-            return 0;
-        int32_t tgt2 = tc_branch_target(bc, q, bc[q]);
-        if (tgt2 < 0 || (uint32_t)tgt2 >= bc_len)
-            return 0;
-        q = (uint32_t)tgt2;
-        while (q < bc_len && bc[q] == OP_nop)
-            q++;
-        if (q < bc_len && bc[q] == OP_drop) {
-            q += 1u;
-        } else if (q < bc_len && bc[q] == OP_return_undef) {
-            /* resolve_labels stripped trailing OP_drop before OP_return_undef */
-        } else {
-            return 0;
-        }
-    }
-
-    if (q >= bc_len)
-        return 0;
-    pl->destr_cnt = cnt;
-    pl->destr_resume_pc = q;
-    for (uint8_t i = 0; i < cnt; i++) {
-        pl->destr_atoms[i] = atoms[i];
-        pl->destr_locs[i] = locs[i];
-        pl->destr_tdz[i] = tdz[i];
-    }
-    return 1;
 }
 
 static void tc_emit_inl_free_scratch_range(TJitCompiler *ptc, TJitRuntime *jrt, uint32_t call_pos,
@@ -1420,7 +1075,6 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
         p += (uint32_t)sz;
     }
     int32_t inl_ret_lbl = tb_new_label(c);
-    int32_t sro_ret_lbl = (way->sro_cnt > 0 && plan && plan->destr_cnt > 0) ? tb_new_label(c) : -1;
     uint32_t inl_ctor_idx = 0;
     int32_t fn_off = (is_method == 2) ? -((int32_t)argc + 2) * 16 : -((int32_t)argc + 1) * 16;
     int32_t th_off = -((int32_t)argc + 2) * 16;
@@ -3744,15 +3398,7 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
             tb_bind(c, br_cont);
             break;
         }
-        case OP_object:
-        case OP_define_field:
-            /* Zero-allocation scalar replacement: elide OP_object and OP_define_field completely! */
-            break;
         case OP_return:
-            if (sro_ret_lbl >= 0) {
-                x_jmp(c, sro_ret_lbl);
-                break;
-            }
             x_sub64_ri(c, X_R13, 16);
             x_load_jsval(c, X_R9, X_R10, X_R13,
                          0); /* hold return value in R9/R10 across slot cleanup */
@@ -3787,91 +3433,6 @@ static int tc_emit_inlined_callee_way(TJitCompiler *ptc, JSContext *ctx, TJitRun
     x_mov_rm(c, X_R15, X_RBX, offsetof(TJitState, arg_buf));
     x_jmp(c, after_call_lbl);
 
-    if (sro_ret_lbl >= 0) {
-        uint32_t K = (uint32_t)way->sro_cnt;
-        uint8_t rem_uses[4] = {0, 0, 0, 0};
-        uint8_t init_uses[4] = {0, 0, 0, 0};
-        for (uint8_t m = 0; m < plan->destr_cnt; m++) {
-            for (uint32_t k = 0; k < K; k++) {
-                if (way->sro_atoms[k] == plan->destr_atoms[m]) {
-                    rem_uses[k]++;
-                    init_uses[k]++;
-                    break;
-                }
-            }
-        }
-        tb_bind(c, sro_ret_lbl);
-        /* 1. Release callee arg/var scratch slots [0..nslots-1] while K field values sit safely on [R13 - K*16..R13) */
-        tc_emit_inl_free_scratch_range(ptc, jrt, call_pos, SCR_BASE, way->nslots);
-        /* 2. Move K field values from [R13 - K*16..R13) into [RBP + SCR_BASE + 0..(K-1)*16] protected by [RBP - 64] = K */
-        for (uint32_t k = 0; k < K; k++) {
-            int32_t src_disp = -((int32_t)(K - k)) * 16;
-            int32_t dst_off = SCR_BASE + (int32_t)(k * 16);
-            x_load_jsval(c, X_RAX, X_RDX, X_R13, src_disp);
-            x_store_jsval(c, X_RBP, dst_off, X_RAX, X_RDX);
-        }
-        x_mov_mi32(c, X_RBP, -64, (int32_t)K);
-        x_sub64_ri(c, X_R13, (int32_t)(K * 16u));
-        x_mov_rm(c, X_R14, X_RBX, offsetof(TJitState, var_buf));
-        x_mov_rm(c, X_R15, X_RBX, offsetof(TJitState, arg_buf));
-
-        /* 3. Store destructured fields directly into caller locals in exact JS order */
-        for (uint8_t m = 0; m < plan->destr_cnt; m++) {
-            uint32_t src_k = 0;
-            for (uint32_t k = 0; k < K; k++) {
-                if (way->sro_atoms[k] == plan->destr_atoms[m]) {
-                    src_k = k;
-                    break;
-                }
-            }
-            uint32_t loc = (uint32_t)plan->destr_locs[m];
-            int32_t loc_off = (int32_t)(loc * 16u);
-            int32_t scr_off = SCR_BASE + (int32_t)(src_k * 16u);
-            if (plan->destr_tdz[m]) {
-                int32_t tdz_ok = tb_new_label(c);
-                int32_t tdz_sl =
-                    tc_add_slow(ptc, TJIT_SLOW_LOC_CHECK, call_pos, tdz_ok, -1, loc, 0);
-                x_cmp32_mi(c, X_R14, loc_off + 8, JS_TAG_UNINITIALIZED);
-                x_jcc(c, X_CC_E, tdz_sl);
-                tb_bind(c, tdz_ok);
-            }
-            x_load_jsval(c, X_RCX, X_R8, X_R14, loc_off);
-            x_load_jsval(c, X_RAX, X_RDX, X_RBP, scr_off);
-            rem_uses[src_k]--;
-            if (rem_uses[src_k] == 0) {
-                x_mov_mi32(c, X_RBP, scr_off, 0);
-                x_mov_mi32(c, X_RBP, scr_off + 8, JS_TAG_UNDEFINED);
-            } else {
-                x_dup_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF);
-            }
-            x_store_jsval(c, X_R14, loc_off, X_RAX, X_RDX);
-            x_mov_rr(c, X_RAX, X_RCX);
-            x_mov32_rr(c, X_RDX, X_R8);
-            if (!tc_try_emit_compact_free_rax(ptc, jrt, 1)) {
-                int32_t st_done = tb_new_label(c);
-                int32_t st_free = tc_add_slow(ptc, TJIT_SLOW_FREE_TOP, call_pos, st_done, -1, 0, 0);
-                x_free_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF, st_free);
-                tb_bind(c, st_done);
-            }
-        }
-        /* 4. Release any unconsumed fields (e.g. `const { value } = invertSqrt(...)`) */
-        for (uint32_t k = 0; k < K; k++) {
-            if (init_uses[k] > 0)
-                continue;
-            int32_t scr_off = SCR_BASE + (int32_t)(k * 16u);
-            x_load_jsval(c, X_RAX, X_RDX, X_RBP, scr_off);
-            x_mov_mi32(c, X_RBP, scr_off, 0);
-            x_mov_mi32(c, X_RBP, scr_off + 8, JS_TAG_UNDEFINED);
-            if (!tc_try_emit_compact_free_rax(ptc, jrt, 1)) {
-                int32_t un_done = tb_new_label(c);
-                int32_t un_free = tc_add_slow(ptc, TJIT_SLOW_FREE_TOP, call_pos, un_done, -1, 0, 0);
-                x_free_if_ref(c, X_RAX, X_RDX, TJIT_RC_OFF, un_free);
-                tb_bind(c, un_done);
-            }
-        }
-        x_mov_mi32(c, X_RBP, -64, 0);
-        x_jmp(c, ptc->pc_labels[plan->destr_resume_pc]);
-    }
     return 1;
 }
 
@@ -4207,11 +3768,8 @@ static void tc_prescan_inline_sites(
                                             }
                                             for (uint32_t ei = 0;
                                                  pure_span && ei < (*p_inl_plan_cnt); ei++) {
-                                                if ((inl_plans[ei].is_iife_elided &&
-                                                     inl_plans[ei].fclosure_pos == fn_push_pos) ||
-                                                    (inl_plans[ei].destr_cnt > 0 &&
-                                                     inl_plans[ei].destr_resume_pc > fn_push_pos &&
-                                                     inl_plans[ei].destr_resume_pc <= p))
+                                                if (inl_plans[ei].is_iife_elided &&
+                                                    inl_plans[ei].fclosure_pos == fn_push_pos)
                                                     pure_span = 0;
                                             }
                                             if (pure_span) {
@@ -4423,64 +3981,11 @@ static void tc_prescan_inline_sites(
                                     added_bc += (uint32_t)cb->byte_code_len;
                                 }
                             }
-                            /* G8-7: Zero-Allocation Scalar-Replaced Object-Literal Return Destructuring! */
-                            if (tmp_pl.way_cnt == 0 && cand_cnt == 1u && !cand_iife_elide &&
-                                op != OP_tail_call && op != OP_tail_call_method &&
-                                !ptc->has_mapped_args && ptc->aliased_loc_mask == 0 &&
-                                !ptc->has_high_loc_alias) {
-                                JSFunctionBytecode *cb = cands[0];
-                                TJitInlineWay sro_wy;
-                                memset(&sro_wy, 0, sizeof(sro_wy));
-                                if ((*p_total_inl_bc) + (uint32_t)cb->byte_code_len <= 2560u &&
-                                    tc_scan_caller_sro_destr(b, bc, bc_len, p + (uint32_t)sz,
-                                                             &tmp_pl) &&
-                                    tc_scan_sro_callee(ctx, b, cb, is_m, argc, sp_after_pop, 140u,
-                                                       &sro_wy)) {
-                                    int all_present = 1;
-                                    for (uint8_t m = 0; m < tmp_pl.destr_cnt; m++) {
-                                        int found_a = 0;
-                                        for (uint8_t k = 0; k < sro_wy.sro_cnt; k++) {
-                                            if (sro_wy.sro_atoms[k] == tmp_pl.destr_atoms[m]) {
-                                                found_a = 1;
-                                                break;
-                                            }
-                                        }
-                                        if (!found_a) {
-                                            all_present = 0;
-                                            break;
-                                        }
-                                    }
-                                    if (all_present) {
-                                        sro_wy.cb = cb;
-                                        sro_wy.cb_vrefs = cand_vrefs[0];
-                                        uint8_t ns = (uint8_t)(cb->arg_count + cb->var_count);
-                                        sro_wy.this_slot = sro_wy.cb_uses_this ? ns++ : 0;
-                                        sro_wy.keep_fn_slot =
-                                            (cb->closure_var_count > 0) ? ns++ : 0;
-                                        sro_wy.nslots = ns;
-                                        uint8_t need_sl =
-                                            (ns > sro_wy.sro_cnt) ? ns : sro_wy.sro_cnt;
-                                        if (need_sl > (*p_max_inl_slots))
-                                            (*p_max_inl_slots) = need_sl;
-                                        uint32_t rpc = tmp_pl.destr_resume_pc;
-                                        ptc->boundaries[rpc >> 3] |= (uint8_t)(1u << (rpc & 7u));
-                                        if (ptc->pc_labels[rpc] < 0)
-                                            ptc->pc_labels[rpc] = tb_new_label(&ptc->code);
-                                        tmp_pl.ways[tmp_pl.way_cnt++] = sro_wy;
-                                        added_bc = (uint32_t)cb->byte_code_len;
-                                    } else {
-                                        tmp_pl.destr_cnt = 0;
-                                    }
-                                } else {
-                                    tmp_pl.destr_cnt = 0;
-                                }
-                            }
                             if (tmp_pl.way_cnt > 0) {
-                                tmp_pl.from_vref =
-                                    (uint8_t)(tier == 1 && b->byte_code_len <= 96u &&
-                                              cand_from_vref && tmp_pl.destr_cnt == 0 &&
-                                              (b->func_kind == JS_FUNC_NORMAL ||
-                                               b->func_kind == JS_FUNC_GENERATOR));
+                                tmp_pl.from_vref = (uint8_t)(tier == 1 && b->byte_code_len <= 96u &&
+                                                             cand_from_vref &&
+                                                             (b->func_kind == JS_FUNC_NORMAL ||
+                                                              b->func_kind == JS_FUNC_GENERATOR));
                                 inl_plans[(*p_inl_plan_cnt)++] = tmp_pl;
                                 (*p_total_inl_bc) += added_bc;
                                 inlined_here = tmp_pl.from_vref ? 2 : 1;

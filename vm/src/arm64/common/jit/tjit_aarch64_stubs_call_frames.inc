@@ -633,7 +633,6 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
     uint8_t *ret_tail = tjit_a64_ensure_folded_ret_tail_stub(jrt);
     if (!ret_tail)
         return NULL;
-    uint8_t *rec_st = tjit_a64_ensure_recycle_rc1_obj_stub(jrt);
 
     TJitBuf buf;
     tb_init(&buf);
@@ -822,28 +821,14 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
     a64_movz(c, 0, A64_X0, 0, 0);
     a64_ret(c);
 
-    /* Out-of-line RC == 1 handlers (recycle_rc1_obj_stub / recycle_rc1_str_stub preserve X0, X1, X2, X15!) */
+    /* Out-of-line RC == 1 handlers: route directly to sanitizer-visible C tjit_asm_free_vals */
     tb_bind_label(c, loc_rc1);
-    if (rec_st) {
-        a64_cmn_ri(c, 0, A64_X4, 1);
-        a64_b_cond_lbl(c, A64_CC_NE, loc_c);
-        a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-        a64_call_stub_ptr(c, jrt, rec_st);
-        a64_cbnz_lbl(c, 0, A64_X3, loc_nx);
-    }
     tb_bind_label(c, loc_c);
     a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
     a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_free_vals);
     a64_b_lbl(c, loc_done);
 
     tb_bind_label(c, pad_rc1);
-    if (rec_st) {
-        a64_cmn_ri(c, 0, A64_X4, 1);
-        a64_b_cond_lbl(c, A64_CC_NE, pad_c);
-        a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-        a64_call_stub_ptr(c, jrt, rec_st);
-        a64_cbnz_lbl(c, 0, A64_X3, pad_nx);
-    }
     tb_bind_label(c, pad_c);
     a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
     a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_free_vals);
@@ -851,13 +836,6 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
     a64_b_lbl(c, pad_done);
 
     tb_bind_label(c, arg_rc1);
-    if (rec_st) {
-        a64_cmn_ri(c, 0, A64_X4, 1);
-        a64_b_cond_lbl(c, A64_CC_NE, arg_c);
-        a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-        a64_call_stub_ptr(c, jrt, rec_st);
-        a64_cbnz_lbl(c, 0, A64_X3, arg_nx);
-    }
     tb_bind_label(c, arg_c);
     a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
     a64_call_abs(c, (uint64_t)(uintptr_t)tjit_asm_free_vals);
@@ -866,19 +844,6 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
     a64_b_lbl(c, arg_done);
 
     tb_bind_label(c, th_rc1);
-    if (rec_st) {
-        int32_t th_ok = tb_new_label(c);
-        a64_cmn_ri(c, 0, A64_X4, 1);
-        a64_b_cond_lbl(c, A64_CC_NE, th_c);
-        a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-        a64_call_stub_ptr(c, jrt, rec_st);
-        a64_cbnz_lbl(c, 0, A64_X3, th_ok);
-        a64_b_lbl(c, th_c);
-        tb_bind_label(c, th_ok);
-        a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
-        a64_ldrb(c, A64_X15, A64_TJIT_ST, 164);
-        a64_b_lbl(c, th_done);
-    }
     tb_bind_label(c, th_c);
     a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
     a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
@@ -890,19 +855,6 @@ static uint8_t *tjit_a64_ensure_folded_shared_epilogue_stub(TJitRuntime *jrt)
     a64_b_lbl(c, th_done);
 
     tb_bind_label(c, fn_rc1);
-    if (rec_st) {
-        int32_t fn_ok = tb_new_label(c);
-        a64_cmn_ri(c, 0, A64_X4, 1);
-        a64_b_cond_lbl(c, A64_CC_NE, fn_c);
-        a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
-        a64_call_stub_ptr(c, jrt, rec_st);
-        a64_cbnz_lbl(c, 0, A64_X3, fn_ok);
-        a64_b_lbl(c, fn_c);
-        tb_bind_label(c, fn_ok);
-        a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));
-        a64_ldrb(c, A64_X15, A64_TJIT_ST, 164);
-        a64_b_lbl(c, fn_done);
-    }
     tb_bind_label(c, fn_c);
     a64_mov_rr(c, 1, A64_X0, A64_TJIT_CTX);
     a64_ldr64(c, A64_X9, A64_TJIT_ST, (int64_t)offsetof(TJitState, argv));

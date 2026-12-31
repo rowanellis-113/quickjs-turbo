@@ -882,9 +882,6 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     uint8_t *ret_tail = tjit_ensure_folded_ret_tail_stub(jrt);
     if (!ret_tail)
         return NULL;
-    uint8_t *rec_st = tjit_ensure_recycle_rc1_obj_stub(jrt);
-    if (rec_st && !tjit_ptr_in_arena_res(jrt, rec_st))
-        rec_st = NULL;
 
     TJitBuf buf;
     tb_init(&buf);
@@ -934,7 +931,7 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     /* Save fold_sub into [RBX + 208] now that sf is unlinked and no go_tail bailout remains! */
     x_mov_mr(c, X_RBX, 208, X_RCX);
 
-    /* 1. Complete local var_buf teardown (0..64 locals) with inline recycle_rc1_obj_stub fusion */
+    /* 1. Complete local var_buf teardown (0..64 locals) via shared free-value C fast path */
     x_mov_rm(c, X_R11, X_RBX, offsetof(TJitState, b));
     x_mov_rm(c, X_R8, X_R11, offsetof(JSFunctionBytecode, tjit_code));
     x_test64_rr(c, X_R8, X_R8);
@@ -1086,16 +1083,8 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     x_xor32_rr(c, X_RAX, X_RAX);
     x_ret(c);
 
-    /* Out-of-line RC == 1 handlers: direct call to recycle_rc1_obj_stub / recycle_rc1_str_stub (preserve RDI, RSI, EDX!) */
+    /* Out-of-line RC == 1 handlers: route directly to sanitizer-visible C tjit_asm_free_vals */
     tb_bind(c, loc_rc1);
-    if (rec_st) {
-        x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-        x_jcc(c, X_CC_NE, loc_c);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_call_stub(c, jrt, rec_st);
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_NE, loc_nx);
-    }
     tb_bind(c, loc_c);
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
@@ -1103,14 +1092,6 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     x_jmp(c, loc_done);
 
     tb_bind(c, pad_rc1);
-    if (rec_st) {
-        x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-        x_jcc(c, X_CC_NE, pad_c);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_call_stub(c, jrt, rec_st);
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_NE, pad_nx);
-    }
     tb_bind(c, pad_c);
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
@@ -1119,14 +1100,6 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     x_jmp(c, pad_done);
 
     tb_bind(c, arg_rc1);
-    if (rec_st) {
-        x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-        x_jcc(c, X_CC_NE, arg_c);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_call_stub(c, jrt, rec_st);
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_NE, arg_nx);
-    }
     tb_bind(c, arg_c);
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_asm_free_vals);
@@ -1136,20 +1109,6 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     x_jmp(c, arg_done);
 
     tb_bind(c, th_rc1);
-    if (rec_st) {
-        int32_t th_ok = tb_new_label(c);
-        x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-        x_jcc(c, X_CC_NE, th_c);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_call_stub(c, jrt, rec_st);
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_NE, th_ok);
-        x_jmp(c, th_c);
-        tb_bind(c, th_ok);
-        x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));
-        x_movzx8_rm(c, X_R8, X_RBX, 164);
-        x_jmp(c, th_done);
-    }
     tb_bind(c, th_c);
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));
@@ -1162,20 +1121,6 @@ static __maybe_unused uint8_t *tjit_ensure_folded_shared_epilogue_stub(TJitRunti
     x_jmp(c, th_done);
 
     tb_bind(c, fn_rc1);
-    if (rec_st) {
-        int32_t fn_ok = tb_new_label(c);
-        x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-        x_jcc(c, X_CC_NE, fn_c);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_call_stub(c, jrt, rec_st);
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_NE, fn_ok);
-        x_jmp(c, fn_c);
-        tb_bind(c, fn_ok);
-        x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));
-        x_movzx8_rm(c, X_R8, X_RBX, 164);
-        x_jmp(c, fn_done);
-    }
     tb_bind(c, fn_c);
     x_mov_rr(c, X_RDI, X_R12);
     x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));

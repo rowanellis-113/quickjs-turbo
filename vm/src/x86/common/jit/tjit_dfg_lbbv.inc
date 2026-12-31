@@ -1458,9 +1458,7 @@ static int tc_dfg_run_fixed_point(JSContext *ctx, TJitRuntime *jrt, const TJitCo
                 }
                 /* Exclude `<slot>.charCodeAt(<slot>)` string peephole from object KnownShape anchoring */
                 if (cand_sid >= 0 && cand_sid < 12 && bc[g_pos] == OP_get_field2 &&
-                    (tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g_pos + 1)) ||
-                     tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g_pos + 1), 0) ||
-                     tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g_pos + 1), 1))) {
+                    tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g_pos + 1))) {
                     cand_sid = -1;
                 }
                 if (cand_sid >= 0 && g_pos + 5u <= bc_len) {
@@ -2811,9 +2809,7 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
                 }
             }
             if (cand_sid >= 0 && cand_sid < 12 && bc[g_pos] == OP_get_field2 &&
-                (tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g_pos + 1)) ||
-                 tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g_pos + 1), 0) ||
-                 tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g_pos + 1), 1)))
+                tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g_pos + 1)))
                 cand_sid = -1;
             if (cand_sid >= 0 && g_pos + 5u <= bc_len) {
                 uint8_t in_s = out->dfg_sh[(size_t)p * 13u + (size_t)cand_sid];
@@ -2858,9 +2854,7 @@ static int tc_dfg_lite_analyze_v2(JSContext *ctx, TJitRuntime *jrt, TJitCompiler
                 }
             }
             if (cand_sid >= 0 && cand_sid < 12 && bc[g_pos] == OP_get_field2 &&
-                (tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g_pos + 1)) ||
-                 tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g_pos + 1), 0) ||
-                 tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g_pos + 1), 1)))
+                tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g_pos + 1)))
                 cand_sid = -1;
             if (cand_sid >= 0 && g_pos + 5u <= bc_len) {
                 uint8_t in_s = out->dfg_sh[(size_t)p * 13u + (size_t)cand_sid];
@@ -4997,181 +4991,6 @@ static uint8_t *tjit_ensure_cca_fast_stub(TJitRuntime *jrt)
     return jrt->cca_fast_stub;
 }
 
-static uint8_t *tjit_ensure_arr_pop_push_fast_stub(TJitRuntime *jrt, int is_push)
-{
-    uint8_t *cached = is_push ? jrt->arr_push1_fast_stub : jrt->arr_pop_fast_stub;
-    if (cached)
-        return cached;
-    TJitBuf sb;
-    tb_init(&sb);
-    TJitBuf *c = &sb;
-    int32_t miss_lbl = tb_new_label(c);
-
-    const TJitBitfieldLayout *_bf = tjit_bf_layout();
-    size_t fa_o = _bf->obj_fast_arr_off, ex_o = _bf->obj_ext_off, sap_o = _bf->ctx_sap_off;
-    uint8_t fa_m = _bf->obj_fast_arr_mask, ex_m = _bf->obj_ext_mask, sap_m = _bf->ctx_sap_mask;
-    JSShapeProperty dp;
-    memset(&dp, 0, sizeof(dp));
-    dp.flags = JS_PROP_WRITABLE;
-    uint32_t wr_mask = 0;
-    memcpy(&wr_mask, &dp, 4);
-
-    x_arch_entry(c);
-    if (is_push) {
-        x_mov_rr(c, X_R9, X_RAX);
-        x_mov32_rr(c, X_RCX, X_RDX);
-    }
-    /* 1. Verify R8 is standard dense extensible JS_CLASS_ARRAY of current realm & std_array_prototype == 1 */
-    x_test8_mi(c, X_R12, (int32_t)sap_o, sap_m);
-    x_jcc(c, X_CC_E, miss_lbl);
-    x_mov_rm(c, X_R10, X_R8, offsetof(JSObject, shape));
-    x_cmp64_mr(c, X_R12, offsetof(JSContext, array_shape), X_R10);
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_movzx16_rm(c, X_RAX, X_R8, offsetof(JSObject, class_id));
-    x_cmp32_ri(c, X_RAX, JS_CLASS_ARRAY);
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_test8_mi(c, X_R8, (int32_t)fa_o, fa_m);
-    x_jcc(c, X_CC_E, miss_lbl);
-    x_test8_mi(c, X_R8, (int32_t)ex_o, ex_m);
-    x_jcc(c, X_CC_E, miss_lbl);
-    /* Verify prs[0] ("length") is still writable on hashed array_shape */
-    x_mov32_rm(c, X_RSI, X_R10, offsetof(JSShape, prop_hash_mask));
-    x_add32_ri(c, X_RSI, 1);
-    x_shl64_ri(c, X_RSI, 2);
-    x_add64_rr(c, X_RSI, X_R10);
-    x_test32_mi(c, X_RSI, (int32_t)offsetof(JSShape, hash_table), (int32_t)wr_mask);
-    x_jcc(c, X_CC_E, miss_lbl);
-
-    /* 2. Verify Array.prototype (R10->proto) shape & live slot value == unmodified push/pop CFunc */
-    x_mov_ri64(c, X_R11, (uint64_t)(uintptr_t)jrt);
-    x_mov_rm(c, X_RSI, X_R10, offsetof(JSShape, proto));
-    x_test64_rr(c, X_RSI, X_RSI);
-    x_jcc(c, X_CC_E, miss_lbl);
-    x_mov_rm(c, X_RDX, X_RSI, offsetof(JSObject, shape));
-    x_cmp64_mr(c, X_R11, offsetof(TJitRuntime, ap_fast_sh), X_RDX);
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_mov32_rm(c, X_RDI, X_R11,
-               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_prs_off)
-                       : (int32_t)offsetof(TJitRuntime, ap_pop_prs_off));
-    x_add64_rr(c, X_RDX, X_RDI);
-    x_mov32_rm(c, X_RAX, X_R11,
-               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_atom)
-                       : (int32_t)offsetof(TJitRuntime, ap_pop_atom));
-    x_cmp32_rm(c, X_RAX, X_RDX, 4);
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_test32_mi(c, X_RDX, 0, (int32_t)((uint32_t)JS_PROP_TMASK << 26));
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_mov32_rm(c, X_RDI, X_R11,
-               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_slot)
-                       : (int32_t)offsetof(TJitRuntime, ap_pop_slot));
-    x_shl64_ri(c, X_RDI, 4);
-    x_mov_rm(c, X_RSI, X_RSI, offsetof(JSObject, prop));
-    x_add64_rr(c, X_RSI, X_RDI);
-    x_cmp32_mi(c, X_RSI, 8, JS_TAG_OBJECT);
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_mov_rm(c, X_RDX, X_RSI, 0);
-    x_cmp64_mr(c, X_R11,
-               is_push ? (int32_t)offsetof(TJitRuntime, ap_push_fn)
-                       : (int32_t)offsetof(TJitRuntime, ap_pop_fn),
-               X_RDX);
-    x_jcc(c, X_CC_NE, miss_lbl);
-
-    /* 3. Verify prop[0] int32 length == u.array.count and execute in-place pop / push1 */
-    x_mov32_rm(c, X_RAX, X_R8, offsetof(JSObject, u.array.count));
-    x_mov_rm(c, X_RDI, X_R8, offsetof(JSObject, prop));
-    x_cmp32_mi(c, X_RDI, (int32_t)offsetof(JSProperty, u.value) + 8, JS_TAG_INT);
-    x_jcc(c, X_CC_NE, miss_lbl);
-    x_cmp32_rm(c, X_RAX, X_RDI, offsetof(JSProperty, u.value));
-    x_jcc(c, X_CC_NE, miss_lbl);
-
-    if (!is_push) {
-        x_test32_rr(c, X_RAX, X_RAX);
-        x_jcc(c, X_CC_LE, miss_lbl);
-        x_sub32_ri(c, X_RAX, 1);
-        x_mov32_mr(c, X_R8, offsetof(JSObject, u.array.count), X_RAX);
-        x_mov32_mr(c, X_RDI, offsetof(JSProperty, u.value), X_RAX);
-        x_shl64_ri(c, X_RAX, 4);
-        x_mov_rm(c, X_RSI, X_R8, offsetof(JSObject, u.array.u.values));
-        x_add64_rr(c, X_RSI, X_RAX);
-        x_load_jsval(c, X_RAX, X_RDX, X_RSI, 0);
-        x_ret(c);
-    } else {
-        int32_t push1_grow = tb_new_label(c), push1_store = tb_new_label(c);
-        x_cmp32_ri(c, X_RAX, 0x7FFFFFF0);
-        x_jcc(c, X_CC_AE, miss_lbl);
-        x_cmp32_rm(c, X_RAX, X_R8, offsetof(JSObject, u.array.u1.size));
-        x_jcc(c, X_CC_AE, push1_grow);
-        tb_bind(c, push1_store);
-        x_dup_if_ref(c, X_R9, X_RCX, TJIT_RC_OFF);
-        x_mov32_rr(c, X_RSI, X_RAX);
-        x_add32_ri(c, X_RAX, 1);
-        x_mov32_mr(c, X_R8, offsetof(JSObject, u.array.count), X_RAX);
-        x_mov32_mr(c, X_RDI, offsetof(JSProperty, u.value), X_RAX);
-        x_shl64_ri(c, X_RSI, 4);
-        x_mov_rm(c, X_RDI, X_R8, offsetof(JSObject, u.array.u.values));
-        x_add64_rr(c, X_RDI, X_RSI);
-        x_store_jsval(c, X_RDI, 0, X_R9, X_RCX);
-        x_mov_ri32(c, X_RDX, JS_TAG_INT);
-        x_ret(c);
-
-        /* Cold zero-GC capacity expansion preserving pinned XMM8..11 (RSP % 16 == 8 -> sub 104 => 16B aligned) */
-        tb_bind(c, push1_grow);
-        x_sub64_ri(c, X_RSP, 104);
-        x_mov_mr(c, X_RSP, 0, X_R8);
-        x_mov_mr(c, X_RSP, 8, X_R9);
-        x_mov_mr(c, X_RSP, 16, X_RCX);
-        x_mov_mr(c, X_RSP, 24, X_RAX);
-        x_movdqu_mr(c, X_RSP, 32, 8);
-        x_movdqu_mr(c, X_RSP, 48, 9);
-        x_movdqu_mr(c, X_RSP, 64, 10);
-        x_movdqu_mr(c, X_RSP, 80, 11);
-        x_mov_rr(c, X_RDI, X_R12);
-        x_mov_rr(c, X_RSI, X_R8);
-        x_lea(c, X_RDX, X_RAX, 1);
-        x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)tjit_fast_grow_array_no_gc);
-        x_call_c_reg(c, X_RAX);
-        x_mov32_rr(c, X_RDX, X_RAX);
-        x_movdqu_rm(c, 8, X_RSP, 32);
-        x_movdqu_rm(c, 9, X_RSP, 48);
-        x_movdqu_rm(c, 10, X_RSP, 64);
-        x_movdqu_rm(c, 11, X_RSP, 80);
-        x_mov_rm(c, X_R8, X_RSP, 0);
-        x_mov_rm(c, X_R9, X_RSP, 8);
-        x_mov_rm(c, X_RCX, X_RSP, 16);
-        x_mov_rm(c, X_RAX, X_RSP, 24);
-        x_add64_ri(c, X_RSP, 104);
-        x_test32_rr(c, X_RDX, X_RDX);
-        x_jcc(c, X_CC_NE, miss_lbl);
-        x_mov_rm(c, X_RDI, X_R8, offsetof(JSObject, prop));
-        x_jmp(c, push1_store);
-    }
-
-    tb_bind(c, miss_lbl);
-    x_mov_ri32(c, X_RDX, TJIT_MEGA_MISS_TAG);
-    x_ret(c);
-
-    if (!tb_link(c)) {
-        tb_free(&sb);
-        return NULL;
-    }
-    uint8_t *rx =
-        tjit_arena_publish_stub(jrt, &sb, is_push ? "arr_push1_fast_stub" : "arr_pop_fast_stub");
-    tb_free(&sb);
-    if (is_push)
-        jrt->arr_push1_fast_stub = rx;
-    else
-        jrt->arr_pop_fast_stub = rx;
-    return rx;
-}
-
-static uint8_t *tc_try_prepare_arr_pop_push_stub(JSContext *ctx, TJitRuntime *jrt, uint32_t atom,
-                                                 int is_push)
-{
-    if (!tjit_prepare_arr_pop_push_meta(ctx, jrt, atom, is_push))
-        return NULL;
-    return tjit_ensure_arr_pop_push_fast_stub(jrt, is_push);
-}
-
 static uint8_t *tc_try_prepare_cca_stub(JSContext *ctx, TJitRuntime *jrt, uint32_t atom)
 {
     if (!jrt)
@@ -5659,10 +5478,6 @@ typedef struct TJitInlineWay {
     uint8_t nslots; /* <= 12 */
     uint8_t keep_fn_slot;
     uint8_t this_slot;
-    uint8_t sro_cnt; /* 0 = scalar return, 1..4 = scalar-replaced object-literal return */
-    uint16_t sro_obj_pos;
-    uint16_t sro_def_pos[4];
-    uint32_t sro_atoms[4];
 } TJitInlineWay;
 
 typedef struct TJitInlineSitePlan {
@@ -5673,11 +5488,6 @@ typedef struct TJitInlineSitePlan {
     uint8_t from_vref;
     uint8_t is_iife_elided;
     uint32_t fclosure_pos;
-    uint8_t destr_cnt; /* 0 = normal call, 1..4 = caller destructures returned object into locals */
-    uint8_t destr_tdz[4];
-    uint16_t destr_locs[4];
-    uint32_t destr_atoms[4];
-    uint32_t destr_resume_pc;
     const void *ctor_cc;
     TJitInlineWay ways[4];
 } TJitInlineSitePlan;

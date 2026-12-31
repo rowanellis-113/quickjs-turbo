@@ -739,10 +739,6 @@ static int tc_prove_no_ref_locals(const TJitCompileCtx *cu)
     if (cu->has_fclosure || cu->has_catch || cu->elide_rest_loc >= 0 || cu->elide_args_loc >= 0 ||
         cu->tc.has_mapped_args)
         return 0;
-    for (uint32_t ipi = 0; ipi < cu->inl_plan_cnt; ipi++) {
-        if (cu->inl_plans[ipi].destr_cnt > 0)
-            return 0;
-    }
     return tjit_bc_prove_no_ref_locals(b, cu->tc.aliased_loc_mask, cu->tc.has_high_loc_alias);
 }
 
@@ -1339,10 +1335,6 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_mov_ri32(c, X_RCX, fold_sub);
         x_jmp_stub(c, jrt, sh_ep);
     } else {
-        uint8_t *rec_st = (cu->tier >= 2) ? tjit_ensure_recycle_rc1_obj_stub(jrt) : NULL;
-        if (rec_st && !tjit_ptr_in_arena_res(jrt, rec_st))
-            rec_st = NULL;
-
         int32_t go_tail = tb_new_label(c);
         int32_t arg_done = tb_new_label(c);
         int32_t th_done = tb_new_label(c);
@@ -1350,12 +1342,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         int32_t commit_nom = tb_new_label(c);
         int32_t commit_m = tb_new_label(c);
         int32_t ret_done = tb_new_label(c);
-        int32_t loc_rc1 = (!no_ref_locs && b->var_count > 0 && rec_st) ? tb_new_label(c) : -1;
         int32_t loc_nx = (!no_ref_locs && b->var_count > 0) ? tb_new_label(c) : -1;
-        int32_t arg_rc1 = rec_st ? tb_new_label(c) : -1;
         int32_t arg_nx = tb_new_label(c);
-        int32_t th_rc1 = rec_st ? tb_new_label(c) : -1;
-        int32_t fn_rc1 = rec_st ? tb_new_label(c) : -1;
 
         x_cmp32_mi(c, X_RBX, offsetof(TJitState, exit_kind), TJIT_EXIT_RETURN);
         x_jcc(c, X_CC_NE, go_tail);
@@ -1423,7 +1411,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
                 const TJitBitfieldLayout *bf_ep = tjit_bf_layout();
                 int32_t do_sub = tb_new_label(c);
                 x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 2);
-                x_jcc(c, X_CC_L, loc_rc1 >= 0 ? loc_rc1 : go_tail);
+                x_jcc(c, X_CC_L, go_tail);
                 x_jcc(c, X_CC_G, do_sub);
                 x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
                 x_jcc(c, X_CC_NE, do_sub);
@@ -1461,7 +1449,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_jcc(c, X_CC_NS, arg_nx);
             x_mov_rm(c, X_RAX, X_RSI, 0);
             x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
-            x_jcc(c, X_CC_LE, arg_rc1 >= 0 ? arg_rc1 : go_tail);
+            x_jcc(c, X_CC_LE, go_tail);
             x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
             x_mov_mi32(c, X_RSI, 8, 0);
             tb_bind(c, arg_nx);
@@ -1482,7 +1470,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_jcc(c, X_CC_NS, th_done);
         x_mov_rm(c, X_RAX, X_R9, -32);
         x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
-        x_jcc(c, X_CC_LE, th_rc1 >= 0 ? th_rc1 : go_tail);
+        x_jcc(c, X_CC_LE, go_tail);
         x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
         x_mov_mi32(c, X_R9, -24, 0);
         tb_bind(c, th_done);
@@ -1494,7 +1482,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_jcc(c, X_CC_NS, fn_done);
         x_mov_rm(c, X_RAX, X_R9, -16);
         x_cmp32_mi(c, X_RAX, TJIT_RC_OFF, 1);
-        x_jcc(c, X_CC_LE, fn_rc1 >= 0 ? fn_rc1 : go_tail);
+        x_jcc(c, X_CC_LE, go_tail);
         x_sub32_mi(c, X_RAX, TJIT_RC_OFF, 1);
         x_mov_mi32(c, X_R9, -8, 0);
         tb_bind(c, fn_done);
@@ -1532,55 +1520,6 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         x_add64_ri(c, X_RSP, fold_sub);
         x_xor32_rr(c, X_RAX, X_RAX);
         x_ret(c);
-
-        if (loc_rc1 >= 0) {
-            tb_bind(c, loc_rc1);
-            x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-            x_jcc(c, X_CC_NE, go_tail);
-            x_mov_rr(c, X_RDI, X_R12);
-            x_call_stub(c, jrt, rec_st);
-            x_test32_rr(c, X_RAX, X_RAX);
-            x_jcc(c, X_CC_E, go_tail);
-            x_mov_mi32(c, X_RSI, 8, 0);
-            x_jmp(c, loc_nx);
-        }
-        if (arg_rc1 >= 0) {
-            tb_bind(c, arg_rc1);
-            x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-            x_jcc(c, X_CC_NE, go_tail);
-            x_mov_rr(c, X_RDI, X_R12);
-            x_call_stub(c, jrt, rec_st);
-            x_test32_rr(c, X_RAX, X_RAX);
-            x_jcc(c, X_CC_E, go_tail);
-            x_mov_mi32(c, X_RSI, 8, 0);
-            x_jmp(c, arg_nx);
-        }
-        if (th_rc1 >= 0) {
-            tb_bind(c, th_rc1);
-            x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-            x_jcc(c, X_CC_NE, go_tail);
-            x_mov_rr(c, X_RDI, X_R12);
-            x_call_stub(c, jrt, rec_st);
-            x_test32_rr(c, X_RAX, X_RAX);
-            x_jcc(c, X_CC_E, go_tail);
-            x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));
-            x_mov_mi32(c, X_R9, -24, 0);
-            x_movzx8_rm(c, X_RDX, X_RBX, 164);
-            x_jmp(c, th_done);
-        }
-        if (fn_rc1 >= 0) {
-            tb_bind(c, fn_rc1);
-            x_cmp32_ri(c, X_RCX, JS_TAG_OBJECT);
-            x_jcc(c, X_CC_NE, go_tail);
-            x_mov_rr(c, X_RDI, X_R12);
-            x_call_stub(c, jrt, rec_st);
-            x_test32_rr(c, X_RAX, X_RAX);
-            x_jcc(c, X_CC_E, go_tail);
-            x_mov_rm(c, X_R9, X_RBX, offsetof(TJitState, argv));
-            x_mov_mi32(c, X_R9, -8, 0);
-            x_movzx8_rm(c, X_RDX, X_RBX, 164);
-            x_jmp(c, fn_done);
-        }
 
         tb_bind(c, go_tail);
         x_mov_ri32(c, X_RCX, fold_sub);

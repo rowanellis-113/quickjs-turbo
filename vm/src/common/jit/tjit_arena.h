@@ -638,17 +638,6 @@ typedef struct TJitRuntime {
     void *owner_rt;
     uint64_t *prop_ic_epoch_ptr;
     void *istr_cache;
-    uint8_t *arr_pop_fast_stub;
-    uint8_t *arr_push1_fast_stub;
-    void *ap_fast_sh;
-    void *ap_pop_fn;
-    void *ap_push_fn;
-    uint32_t ap_pop_prs_off;
-    uint32_t ap_push_prs_off;
-    uint32_t ap_pop_atom;
-    uint32_t ap_push_atom;
-    int32_t ap_pop_slot;
-    int32_t ap_push_slot;
     void *top_caller_st;
     void *top_caller_ctx;
     void *cur_compiling_bc;
@@ -677,7 +666,6 @@ typedef struct TJitRuntime {
     uint8_t *folded_ret_tail_stub;
     uint8_t *folded_prologues[4];
     uint8_t *folded_shared_epilogue_stub;
-    uint8_t *recycle_rc1_obj_stub;
     uint8_t *free_vals_stub;
     uint8_t prop_bkt_by_size_idx[32];
     uint8_t prop_slots_by_size_idx[32];
@@ -725,9 +713,8 @@ typedef struct TJitRuntime {
     uint8_t *objlit_alloc_nozero_stub;
     uint8_t *a64_get_el2_stub;
     void *last_void_fwd_cb;
-    const void *last_void_hof_pc;
     int8_t last_void_fwd_n;
-    uint8_t last_void_hof_res;
+    uint8_t ai_pad_b;
     uint16_t ai_pad0;
     uint32_t ai_pad1;
     uint64_t obj_proto_min_plen_epoch;
