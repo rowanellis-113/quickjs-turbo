@@ -1751,7 +1751,17 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastAddBrand(JSFrameRegisterState *state)
     return 3;
 }
 
-static inline uint32_t qjs_fast_prop_cap(const JSObject *p, const JSShape *sh)
+#ifndef QJS_FAST_INLINE
+#if defined(_MSC_VER)
+#define QJS_FAST_INLINE static __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#define QJS_FAST_INLINE static inline __attribute__((always_inline))
+#else
+#define QJS_FAST_INLINE static inline
+#endif
+#endif
+
+QJS_FAST_INLINE uint32_t qjs_fast_prop_cap(const JSObject *p, const JSShape *sh)
 {
 #ifdef QJS_HYBRID_INLINE_PROPERTIES
     if (qjs_inline_property_current(p))
@@ -1772,8 +1782,8 @@ static inline JSProperty *qjs_fast_prop_realloc(JSContext *ctx, JSObject *p, con
 #endif
 }
 
-static inline void qjs_fast_str_key_cache_record(JSRuntime *rt, JSShape *next_sh, JSString *str,
-                                                 JSAtom atom, uint32_t slot)
+QJS_FAST_INLINE void qjs_fast_str_key_cache_record(JSRuntime *rt, JSShape *next_sh, JSString *str,
+                                                   JSAtom atom, uint32_t slot)
 {
     if (str->hash == 0)
         return;

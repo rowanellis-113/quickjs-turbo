@@ -22,7 +22,7 @@ QJS_UNIFIED_OR_FAST_TLS_VAR(QjsRegExpSymReplaceCache, qjs_regexp_sym_replace_cac
  *   len        -> already in target ASCII case (caller returns js_dup without C-frame setup)
  *   < len      -> index of first ASCII letter needing conversion (stops immediately)
  *   UINT32_MAX -> non-ASCII byte >= 0x80 found before any change (fallback to Unicode path) */
-static inline uint32_t qjs_string_ascii_case_scan8(const uint8_t *src, uint32_t len, int to_lower)
+QJS_FAST_INLINE uint32_t qjs_string_ascii_case_scan8(const uint8_t *src, uint32_t len, int to_lower)
 {
     uint8_t lo = to_lower ? (uint8_t)'A' : (uint8_t)'a';
     for (uint32_t i = 0; i < len; i++) {
@@ -35,9 +35,9 @@ static inline uint32_t qjs_string_ascii_case_scan8(const uint8_t *src, uint32_t 
     return len;
 }
 
-static inline __maybe_unused JSValue qjs_string_ascii_case_alloc8(JSContext *ctx, JSString *p,
-                                                                  int to_lower,
-                                                                  uint32_t first_change)
+QJS_FAST_INLINE __maybe_unused JSValue qjs_string_ascii_case_alloc8(JSContext *ctx, JSString *p,
+                                                                    int to_lower,
+                                                                    uint32_t first_change)
 {
     uint32_t len = p->len;
     const uint8_t *src = str8(p);

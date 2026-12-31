@@ -133,6 +133,7 @@ add_custom_command(
                "${qjs_arm_vm_dir}/macos-inc/src/common/kernel/fast-slow-ops.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/linux/interpreter-linux-builtin.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/linux/interpreter-linux-c-invoke.inc"
+               "${qjs_arm_vm_dir}/macos-inc/src/common/linux/interpreter-linux-shared-tls.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/linux/interpreter-virtual-arguments.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/property/fast-transition-resize.inc"
                "${qjs_arm_vm_dir}/macos-inc/src/common/property/inline-properties.h"

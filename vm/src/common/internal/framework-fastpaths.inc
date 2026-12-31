@@ -3,6 +3,16 @@
 #include "src/common/internal/fast-tls.h"
 #include "src/common/internal/rt-fast-cache.h"
 
+#ifndef QJS_FAST_INLINE
+#if defined(_MSC_VER)
+#define QJS_FAST_INLINE static __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#define QJS_FAST_INLINE static inline __attribute__((always_inline))
+#else
+#define QJS_FAST_INLINE static inline
+#endif
+#endif
+
 static inline bool qjs_atom_is_string_key(JSRuntime *rt, JSAtom atom)
 {
     if (__JS_AtomIsTaggedInt(atom))

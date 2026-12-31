@@ -279,7 +279,7 @@ static inline PrivFieldSlotCache *js_priv_field_cache_rt_ptr(JSRuntime *rt)
                                                        sizeof(PrivFieldSlotCache) * 256u);
 }
 
-static inline JSProperty *qjs_priv_field_lookup_fast(JSRuntime *rt, JSObject *p, JSAtom prop)
+QJS_FAST_INLINE JSProperty *qjs_priv_field_lookup_fast(JSRuntime *rt, JSObject *p, JSAtom prop)
 {
     JSShape *sh = p->shape;
     uint32_t idx =

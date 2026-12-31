@@ -28,7 +28,6 @@ TLS_SLOTS = (
     ("regexp_sym_replace_cache", "unsigned char", 64, 1, 16, None),
     ("date_fields_cache", "unsigned char", 96, 1, 16, None),
     ("fast_in_proto_cache", "unsigned char", 2048, 1, 16, None),
-    ("json_decline_tok", "unsigned char", 32, 1, 16, None),
 )
 
 

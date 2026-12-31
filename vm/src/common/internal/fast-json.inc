@@ -707,7 +707,7 @@ static inline int tjit_sb_ensure8(StringBuffer *b, int extra)
     return 0;
 }
 
-static inline int tjit_sb_write_i32(StringBuffer *b, int32_t val)
+QJS_FAST_INLINE int tjit_sb_write_i32(StringBuffer *b, int32_t val)
 {
     char tmp[16];
     char *end = tmp + sizeof(tmp);
@@ -1440,12 +1440,13 @@ static inline void tjit_jp_skip_ws(TJitJsonParser *jp)
 /* Scan an unescaped ASCII JSON string after opening '"'.
  * Sets *out_start and *out_len and advances jp->p past closing '"'.
  * Returns 1 if clean unescaped ASCII, 0 if escape or non-clean or syntax error. */
-static inline int tjit_jp_scan_unescaped_str(TJitJsonParser *jp, const uint8_t **out_start,
-                                             uint32_t *out_len)
+QJS_FAST_INLINE int tjit_jp_scan_unescaped_str(TJitJsonParser *jp, const uint8_t **out_start,
+                                               uint32_t *out_len)
 {
     const uint8_t *s = jp->p;
     const uint8_t *p = s;
     const uint8_t *end = jp->end;
+#if (defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)) || defined(_WIN32)
     while (p + 8 <= end) {
         uint64_t w;
         memcpy(&w, p, 8);
@@ -1469,6 +1470,7 @@ static inline int tjit_jp_scan_unescaped_str(TJitJsonParser *jp, const uint8_t *
         }
         return 0;
     }
+#endif
     while (p < end) {
         uint8_t c = *p;
         if (c == '"') {
