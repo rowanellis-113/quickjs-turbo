@@ -734,7 +734,7 @@ typedef struct D6State {
 } D6State;
 
 static int d6_check_local_arguments(JSContext *ctx, uint32_t frame_idx, int32_t expect_arg0,
-                                    int32_t expect_len)
+                                    int32_t expect_len, const char *expect_callee_name)
 {
     QJSDebugScopeInfo scopes[8];
     uint32_t nscopes = 0;
@@ -747,8 +747,23 @@ static int d6_check_local_arguments(JSContext *ctx, uint32_t frame_idx, int32_t 
                     JSValue v0 = JS_GetPropertyUint32(ctx, args_val, 0);
                     JSValue vlen = JS_GetPropertyStr(ctx, args_val, "length");
                     int32_t a0 = -1, alen = -1;
+                    int callee_ok = 1;
+                    if (expect_callee_name) {
+                        callee_ok = 0;
+                        JSValue vcallee = JS_GetPropertyStr(ctx, args_val, "callee");
+                        if (JS_IsFunction(ctx, vcallee)) {
+                            JSValue vname = JS_GetPropertyStr(ctx, vcallee, "name");
+                            const char *cname = JS_ToCString(ctx, vname);
+                            if (cname && strcmp(cname, expect_callee_name) == 0)
+                                callee_ok = 1;
+                            if (cname)
+                                JS_FreeCString(ctx, cname);
+                            JS_FreeValue(ctx, vname);
+                        }
+                        JS_FreeValue(ctx, vcallee);
+                    }
                     if (JS_ToInt32(ctx, &a0, v0) == 0 && JS_ToInt32(ctx, &alen, vlen) == 0 &&
-                        a0 == expect_arg0 && alen == expect_len)
+                        a0 == expect_arg0 && alen == expect_len && callee_ok)
                         ok = 1;
                     JS_FreeValue(ctx, v0);
                     JS_FreeValue(ctx, vlen);
@@ -767,7 +782,7 @@ static QJSDebugResumeAction d6_on_pause(JSContext *ctx, const QJSDebugPauseInfo 
     if (info->reason == QJS_DEBUG_PAUSE_DEBUGGER_STMT) {
         st->fast_pauses++;
         if (st->fast_pauses == 1) {
-            st->fast_strict_scope_ok = d6_check_local_arguments(ctx, 1, 10, 3);
+            st->fast_strict_scope_ok = d6_check_local_arguments(ctx, 1, 10, 3, NULL);
             QJSDebugEvalResult eres;
             if (QJS_DebugEvalInFrame(ctx, 1, "arguments[0] + ':' + arguments.length", 37, &eres) ==
                     0 &&
@@ -780,13 +795,14 @@ static QJSDebugResumeAction d6_on_pause(JSContext *ctx, const QJSDebugPauseInfo 
                 JS_FreeValue(ctx, eres.value);
             }
         } else if (st->fast_pauses == 2) {
-            st->fast_sloppy_scope_ok = d6_check_local_arguments(ctx, 1, 20, 2);
+            st->fast_sloppy_scope_ok = d6_check_local_arguments(ctx, 1, 20, 2, "sloppyOuter");
             QJSDebugEvalResult eres;
-            if (QJS_DebugEvalInFrame(ctx, 1, "arguments[0] + ':' + arguments.length", 37, &eres) ==
-                    0 &&
+            const char *sloppy_eval =
+                "arguments[0] + ':' + arguments.length + ':' + (arguments.callee === sloppyOuter)";
+            if (QJS_DebugEvalInFrame(ctx, 1, sloppy_eval, strlen(sloppy_eval), &eres) == 0 &&
                 eres.threw == 0) {
                 const char *s = JS_ToCString(ctx, eres.value);
-                if (s && strcmp(s, "20:2") == 0)
+                if (s && strcmp(s, "20:2:true") == 0)
                     st->fast_sloppy_eval_ok = 1;
                 if (s)
                     JS_FreeCString(ctx, s);

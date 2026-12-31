@@ -1108,7 +1108,7 @@ typedef struct D8State {
 } D8State;
 
 static int d8_check_local_arguments(JSContext *ctx, uint32_t frame_idx, int32_t expect_arg0,
-                                    int32_t expect_len)
+                                    int32_t expect_len, const char *expect_callee_name)
 {
     QJSDebugScopeInfo scopes[8];
     uint32_t nscopes = 0;
@@ -1121,8 +1121,23 @@ static int d8_check_local_arguments(JSContext *ctx, uint32_t frame_idx, int32_t 
                     JSValue v0 = JS_GetPropertyUint32(ctx, args_val, 0);
                     JSValue vlen = JS_GetPropertyStr(ctx, args_val, "length");
                     int32_t a0 = -1, alen = -1;
+                    int callee_ok = 1;
+                    if (expect_callee_name) {
+                        callee_ok = 0;
+                        JSValue vcallee = JS_GetPropertyStr(ctx, args_val, "callee");
+                        if (JS_IsFunction(ctx, vcallee)) {
+                            JSValue vname = JS_GetPropertyStr(ctx, vcallee, "name");
+                            const char *cname = JS_ToCString(ctx, vname);
+                            if (cname && strcmp(cname, expect_callee_name) == 0)
+                                callee_ok = 1;
+                            if (cname)
+                                JS_FreeCString(ctx, cname);
+                            JS_FreeValue(ctx, vname);
+                        }
+                        JS_FreeValue(ctx, vcallee);
+                    }
                     if (JS_ToInt32(ctx, &a0, v0) == 0 && JS_ToInt32(ctx, &alen, vlen) == 0 &&
-                        a0 == expect_arg0 && alen == expect_len)
+                        a0 == expect_arg0 && alen == expect_len && callee_ok)
                         ok = 1;
                     JS_FreeValue(ctx, v0);
                     JS_FreeValue(ctx, vlen);
@@ -1141,9 +1156,9 @@ static QJSDebugResumeAction d8_on_pause(JSContext *ctx, const QJSDebugPauseInfo 
     if (info->reason == QJS_DEBUG_PAUSE_DEBUGGER_STMT) {
         st->fast_pauses++;
         if (st->fast_pauses == 1) {
-            st->fast_strict_scope_ok = d8_check_local_arguments(ctx, 1, 10, 3);
+            st->fast_strict_scope_ok = d8_check_local_arguments(ctx, 1, 10, 3, NULL);
         } else if (st->fast_pauses == 2) {
-            st->fast_sloppy_scope_ok = d8_check_local_arguments(ctx, 1, 20, 2);
+            st->fast_sloppy_scope_ok = d8_check_local_arguments(ctx, 1, 20, 2, "sloppyOuter");
         }
         return QJS_DEBUG_RESUME_CONTINUE;
     }

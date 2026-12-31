@@ -3239,8 +3239,11 @@ static void qjs_dbg_materialize_elided_arguments(JSContext *ctx, JSStackFrame *s
                 (mapped_cnt > 0 && sf->var_refs != NULL && mapped_cnt <= (int)sf->var_ref_count)
                     ? mapped_cnt
                     : 0;
+            JSStackFrame *saved_sf = ctx->rt->current_stack_frame;
+            ctx->rt->current_stack_frame = sf;
             aobj = js_build_mapped_arguments(ctx, (int)sf->arg_count, (JSValueConst *)sf->arg_buf,
                                              sf, eff_mapped);
+            ctx->rt->current_stack_frame = saved_sf;
         } else {
             aobj = js_build_arguments(ctx, (int)sf->arg_count, (JSValueConst *)sf->arg_buf);
         }
