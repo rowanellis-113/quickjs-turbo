@@ -3239,7 +3239,11 @@ static void qjs_dbg_materialize_elided_arguments(JSContext *ctx, JSStackFrame *s
     int has_tjit_frame = tjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
 #endif
 #if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
-    (void)qjs_wjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
+    {
+        extern int qjs_wjit_dbg_lookup_elided_argc(JSRuntime * rt, JSStackFrame * sf,
+                                                   JSFunctionBytecode * b, int *out_argc);
+        (void)qjs_wjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
+    }
 #endif
     if (actual_argc > 0 && !sf->arg_buf)
         return;
@@ -3248,8 +3252,8 @@ static void qjs_dbg_materialize_elided_arguments(JSContext *ctx, JSStackFrame *s
         ctx->rt->current_exception = JS_UNINITIALIZED;
         if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
             int mapped_cnt = min_int(actual_argc, (int)b->arg_count);
-            int alloc_vrefs = 0;
 #if defined(QJS_TJIT_ARCH_OK)
+            int alloc_vrefs = 0;
             if (mapped_cnt > 0 && sf->var_refs == NULL && has_tjit_frame) {
                 alloc_vrefs = tjit_ensure_heap_vrefs_for_sf(ctx, sf, b);
                 if (unlikely(alloc_vrefs < 0)) {

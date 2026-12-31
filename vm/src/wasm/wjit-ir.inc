@@ -507,9 +507,8 @@ static inline void qjs_wjit_dbg_record_elided_argc(QJSWasmJitRuntime *jrt, JSSta
     jrt->dbg_elided_argc[slot].argc = (int32_t)argc;
 }
 
-static __attribute__((unused)) int qjs_wjit_dbg_lookup_elided_argc(JSRuntime *rt, JSStackFrame *sf,
-                                                                   JSFunctionBytecode *b,
-                                                                   int *out_argc)
+int qjs_wjit_dbg_lookup_elided_argc(JSRuntime *rt, JSStackFrame *sf, JSFunctionBytecode *b,
+                                    int *out_argc)
 {
     QJSWasmJitRuntime *jrt = qjs_wjit_find_rt(rt);
     if (!jrt || !sf || !b)
