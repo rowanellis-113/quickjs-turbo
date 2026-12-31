@@ -3134,6 +3134,10 @@ static __attribute__((noinline)) int qjs_wjit_enter(QJSWasmFrame *wf, uint32_t e
     }
 
     qjs_wjit_call_depth++;
+#ifdef QJS_DEBUGGER
+    if (fn->elide_args_loc >= 0)
+        qjs_wjit_dbg_record_elided_argc(jrt, wf->sf, b, wf->var_buf, wf->arg_buf, wf->argc);
+#endif
     int res;
     if (b->wjit_state == QJS_WJIT_L2 && fn->l2_table_idx > 0 && qjs_wjit_host_compile_cb > 0 &&
         qjs_wjit_mode() == 1) {

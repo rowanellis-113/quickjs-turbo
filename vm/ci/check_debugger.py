@@ -141,10 +141,12 @@ def main():
             continue
         off_bytes = (base / "off/generated/backports/quickjs.c").read_bytes()
         on_bytes = (build / "generated/backports/quickjs.c").read_bytes()
-        if off_bytes.count(b"\n") != on_bytes.count(b"\n"):
+        off_lines = off_bytes.count(b"\n")
+        on_lines = on_bytes.count(b"\n")
+        if off_lines != on_lines:
             raise RuntimeError(
                 "Debugger-ON overlay changed logical line count of quickjs.c: "
-                f"off={off_bytes.count(b'\n')} on={on_bytes.count(b'\n')}"
+                f"off={off_lines} on={on_lines}"
             )
         missing_on = [tok.decode("ascii") for tok in REQUIRED_ON_TOKENS if tok not in on_bytes]
         if missing_on:

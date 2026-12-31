@@ -1634,7 +1634,50 @@ typedef struct TJitHeapVrefsNode {
     JSVarRef *vrefs[];
 } TJitHeapVrefsNode;
 
+static int tjit_ensure_heap_vrefs_for_sf(JSContext *ctx, JSStackFrame *sf, JSFunctionBytecode *b);
 static void tjit_close_var_refs_fast(JSRuntime *rt, JSStackFrame *sf);
+#ifdef QJS_DEBUGGER
+static inline void tjit_dbg_record_elided_argc(TJitRuntime *jrt, JSStackFrame *sf,
+                                               JSFunctionBytecode *b, JSValue *var_buf,
+                                               JSValue *arg_buf, int argc)
+{
+    if (!jrt || !sf || !b)
+        return;
+    for (uint32_t i = 0; i < TJIT_DBG_ELIDED_ARGC_CAP; i++) {
+        if (jrt->dbg_elided_argc[i].sf == (void *)sf) {
+            jrt->dbg_elided_argc[i].b = (void *)b;
+            jrt->dbg_elided_argc[i].var_buf = (void *)var_buf;
+            jrt->dbg_elided_argc[i].arg_buf = (void *)arg_buf;
+            jrt->dbg_elided_argc[i].argc = (int32_t)argc;
+            return;
+        }
+    }
+    uint32_t slot = jrt->dbg_elided_argc_next++ & (TJIT_DBG_ELIDED_ARGC_CAP - 1u);
+    jrt->dbg_elided_argc[slot].sf = (void *)sf;
+    jrt->dbg_elided_argc[slot].b = (void *)b;
+    jrt->dbg_elided_argc[slot].var_buf = (void *)var_buf;
+    jrt->dbg_elided_argc[slot].arg_buf = (void *)arg_buf;
+    jrt->dbg_elided_argc[slot].argc = (int32_t)argc;
+}
+
+static __maybe_unused int tjit_dbg_lookup_elided_argc(JSRuntime *rt, JSStackFrame *sf,
+                                                      JSFunctionBytecode *b, int *out_argc)
+{
+    TJitRuntime *jrt = rt ? rt->tjit_rt : NULL;
+    if (!jrt || !sf || !b)
+        return 0;
+    for (uint32_t i = 0; i < TJIT_DBG_ELIDED_ARGC_CAP; i++) {
+        if (jrt->dbg_elided_argc[i].sf == (void *)sf && jrt->dbg_elided_argc[i].b == (void *)b &&
+            jrt->dbg_elided_argc[i].var_buf == (void *)sf->var_buf &&
+            jrt->dbg_elided_argc[i].arg_buf == (void *)sf->arg_buf) {
+            if (out_argc)
+                *out_argc = (int)jrt->dbg_elided_argc[i].argc;
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
 static void tjit_try_collapse_self_vref_rc1(JSRuntime *rt, JSObject *obj);
 static void tjit_asm_close_vrefs(JSContext *ctx, JSStackFrame *sf);
 static int tjit_try_fast_create_generator(JSContext *ctx, JSValue func_obj, JSValue this_val,

@@ -802,9 +802,10 @@ jobs:
             --target interpreter-test-arena_asan_poison \
                      interpreter-test-turbo_api interpreter-test-compiler_memory \
                      tjit-test-unit tjit-test-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     stability-mt-runtime stability-fuzz-bytecode-read \
                      macos-x86-tls-mt macos-x86-cvm-unwind
           ctest --test-dir build/asan-native-macos-x86_64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t(16|1)|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-x86-tls-mt|macos-x86-cvm-unwind)$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t(16|1)|tjit-unit-asan-poison-pools|tjit-x86-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(mt-runtime|fuzz-bytecode-read)|macos-x86-tls-mt|macos-x86-cvm-unwind)$'
 
   macos-arm64:
     name: macOS ARM64 & Apple Targets (MACOS_ARM64 + MACOS_X86_64)
@@ -870,9 +871,10 @@ jobs:
             --target interpreter-test-arena_asan_poison \
                      interpreter-test-turbo_api interpreter-test-compiler_memory \
                      tjit-test-unit tjit-test-aarch64-emitter-wx tjit-test-jit-gcstress tjit-test-fuzz-diff \
+                     stability-mt-runtime stability-fuzz-bytecode-read \
                      macos-arm64-tls-mt macos-arm64-cvm-unwind
           ctest --test-dir build/asan-native-macos-arm64 --no-tests=error --output-on-failure --parallel 4 \
-            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t(16|1)|tjit-unit-asan-poison-pools|tjit-aarch64-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|macos-arm64-tls-mt|macos-arm64-cvm-unwind)$'
+            -R '^(interpreter-arena-asan-.*|interpreter-turbo-api|interpreter-compiler-memory|tjit-unit-t(16|1)|tjit-unit-asan-poison-pools|tjit-aarch64-emitter-wx|tjit-t1-jit-gcstress|tjit-fuzz-diff|stability-(mt-runtime|fuzz-bytecode-read)|macos-arm64-tls-mt|macos-arm64-cvm-unwind)$'
 
       - name: Verify cross-arch macOS x86_64 & iOS/iPadOS native AUTO targets
         shell: bash

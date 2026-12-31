@@ -501,6 +501,9 @@ tjit_linux_try_call_direct(JSContext *ctx, JSValueConst func_obj, JSValueConst t
         sf->cur_gc_obj = NULL;
         rt->current_stack_frame = sf;
         lframe.cst.sf = sf;
+#ifdef QJS_DEBUGGER
+        tjit_dbg_record_elided_argc(jrt, sf, cb, var_buf, arg_buf, argc);
+#endif
     }
 
     tjit_invoke_entry_caller(jrt, jc->entry, &lframe.cst, ctx);

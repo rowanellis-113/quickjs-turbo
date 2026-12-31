@@ -38,6 +38,8 @@ file(
     "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64/*.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/*.inc"
     "${CMAKE_CURRENT_SOURCE_DIR}/asm/arm64/*.S")
+list(FILTER qjs_macos_arm64_inputs EXCLUDE REGEX "/src/common/jit/.*\\.(inc|h|c)$")
+list(APPEND qjs_macos_arm64_inputs "${CMAKE_CURRENT_SOURCE_DIR}/src/common/jit/tjit_arena.h")
 
 add_custom_command(
     OUTPUT "${qjs_arm_vm_core}"

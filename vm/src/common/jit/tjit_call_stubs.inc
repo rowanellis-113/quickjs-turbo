@@ -3187,6 +3187,14 @@ static __maybe_unused uint8_t *tjit_build_direct_call_stub_unified(TJitRuntime *
                 x_movzx16_rm(c, X_RAX, X_RAX, offsetof(JSFunctionBytecode, var_ref_count));
                 x_test32_rr(c, X_RAX, X_RAX);
                 x_jcc(c, X_CC_NE, gcf_slow_sf);
+#ifdef QJS_DEBUGGER
+                x_mov_rm(c, X_RAX, X_RBX, offsetof(TJitState, b));
+                x_mov_rm(c, X_RAX, X_RAX, offsetof(JSFunctionBytecode, tjit_code));
+                x_test64_rr(c, X_RAX, X_RAX);
+                x_jcc(c, X_CC_E, gcf_slow_sf);
+                x_test32_mi(c, X_RAX, offsetof(TJitCode, flags), TJIT_FLAG_ELIDED_ARGS);
+                x_jcc(c, X_CC_NE, gcf_slow_sf);
+#endif
 
                 /* All guards passed: inline root leaf sf init at RBX + sf_off */
                 x_mov_rm(c, X_RAX, X_RDI, offsetof(JSRuntime, current_stack_frame));

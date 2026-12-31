@@ -500,6 +500,7 @@ jobs:
     name: Test262 macOS x86-64
     if: github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'macos-x86_64'
     runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -537,6 +538,11 @@ jobs:
             --extra-env QJS_BASELINE_JIT=0 \
             --name macos-x86_64-tier0 \
             --output build/test262-macos-x86_64/report-tier0.json
+          python3 -B vm/ci/verify_test262.py \
+            --runner build/test262-macos-x86_64/run-test262 \
+            --expect-backend MACOS_X86_64 \
+            --name macos-x86_64 \
+            --output build/test262-macos-x86_64/report.json
           python3 -B vm/ci/verify_test262.py \
             --runner build/test262-macos-x86_64/run-test262 \
             --expect-backend MACOS_X86_64 \

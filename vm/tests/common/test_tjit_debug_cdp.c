@@ -1104,6 +1104,8 @@ typedef struct D8State {
     int scope_ok;
     int fast_strict_scope_ok;
     int fast_sloppy_scope_ok;
+    int fast_under_scope_ok;
+    int fast_alias_sync_ok;
     int fast_pauses;
 } D8State;
 
@@ -1159,6 +1161,55 @@ static QJSDebugResumeAction d8_on_pause(JSContext *ctx, const QJSDebugPauseInfo 
             st->fast_strict_scope_ok = d8_check_local_arguments(ctx, 1, 10, 3, NULL);
         } else if (st->fast_pauses == 2) {
             st->fast_sloppy_scope_ok = d8_check_local_arguments(ctx, 1, 20, 2, "sloppyOuter");
+        } else if (st->fast_pauses == 3) {
+            QJSDebugScopeInfo scopes[8];
+            uint32_t nscopes = 0;
+            if (d8_check_local_arguments(ctx, 1, 7, 1, NULL) &&
+                QJS_DebugGetFrameScopes(ctx, 1, scopes, 8, &nscopes) == 0) {
+                for (uint32_t i = 0; i < nscopes; i++) {
+                    if (scopes[i].type == QJS_DEBUG_SCOPE_LOCAL) {
+                        JSValue args_val = JS_GetPropertyStr(ctx, scopes[i].object, "arguments");
+                        if (JS_IsObject(args_val)) {
+                            JSAtom a1 = JS_NewAtomUInt32(ctx, 1);
+                            int has1 = JS_HasProperty(ctx, args_val, a1);
+                            JS_FreeAtom(ctx, a1);
+                            if (has1 == 0)
+                                st->fast_under_scope_ok = 1;
+                        }
+                        JS_FreeValue(ctx, args_val);
+                    }
+                    JS_FreeValue(ctx, scopes[i].object);
+                }
+            }
+        } else if (st->fast_pauses == 4) {
+            QJSDebugScopeInfo scopes[8];
+            uint32_t nscopes = 0;
+            int mutated = 0;
+            if (d8_check_local_arguments(ctx, 1, 20, 2, "sloppyOuterAlias") &&
+                QJS_DebugGetFrameScopes(ctx, 1, scopes, 8, &nscopes) == 0) {
+                for (uint32_t i = 0; i < nscopes; i++) {
+                    if (scopes[i].type == QJS_DEBUG_SCOPE_LOCAL) {
+                        JSValue args_val = JS_GetPropertyStr(ctx, scopes[i].object, "arguments");
+                        if (JS_IsObject(args_val) &&
+                            JS_SetPropertyUint32(ctx, args_val, 0, JS_NewInt32(ctx, 99)) > 0)
+                            mutated = 1;
+                        JS_FreeValue(ctx, args_val);
+                    }
+                    JS_FreeValue(ctx, scopes[i].object);
+                }
+            }
+            if (mutated && QJS_DebugGetFrameScopes(ctx, 1, scopes, 8, &nscopes) == 0) {
+                for (uint32_t i = 0; i < nscopes; i++) {
+                    if (scopes[i].type == QJS_DEBUG_SCOPE_LOCAL) {
+                        JSValue av_val = JS_GetPropertyStr(ctx, scopes[i].object, "a");
+                        int32_t av = -1;
+                        if (JS_ToInt32(ctx, &av, av_val) == 0 && av == 99)
+                            st->fast_alias_sync_ok = 1;
+                        JS_FreeValue(ctx, av_val);
+                    }
+                    JS_FreeValue(ctx, scopes[i].object);
+                }
+            }
         }
         return QJS_DEBUG_RESUME_CONTINUE;
     }
@@ -1253,6 +1304,19 @@ static int test_d8_elide_args_and_fncall_step_into(void)
                       "function sloppyOuter(a, b) {\n"                            /* line 27 */
                       "  let c = pauseChild();\n"                                 /* line 28 */
                       "  return arguments[0] + arguments.length + b + c;\n"       /* line 29 */
+                      "}\n"                                                       /* line 30 */
+                      "function strictUnderOuter(a, b) {\n"                       /* line 31 */
+                      "  'use strict';\n"                                         /* line 32 */
+                      "  let c = pauseChild();\n"                                 /* line 33 */
+                      "  return arguments[0] * 10 + arguments.length + (c - 1);\n"/* line 34 */
+                      "}\n"                                                       /* line 35 */
+                      "function sloppyOuterAlias(a, b) {\n"                       /* line 36 */
+                      "  let c = pauseChild();\n"                                 /* line 37 */
+                      "  return a * 100 + arguments[0] + arguments.length + (c - 1);\n" /* 38 */
+                      "}\n"                                                       /* line 39 */
+                      "function d8FastDriver() {\n"                               /* line 40 */
+                      "  return strictOuter(10, 5, 1) + sloppyOuter(20, 4) +\n"   /* line 41 */
+                      "         strictUnderOuter(7) + sloppyOuterAlias(20, 4);\n" /* line 42 */
                       "}\n";
     JSValue rv = JS_Eval(ctx, src, strlen(src), "d8_args_call.js", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(rv), "d8 compile");
@@ -1260,7 +1324,7 @@ static int test_d8_elide_args_and_fncall_step_into(void)
 
     const char *run_expr =
         "strictArgFn(10, 5, 1) + sloppyArgFn(20, 4) + callFwd({ base: 100 }, 3, 7)";
-    const char *fast_expr = "strictOuter(10, 5, 1) + sloppyOuter(20, 4)";
+    const char *fast_expr = "d8FastDriver()";
     for (int k = 0; k < 40; k++) {
         JSValue r = JS_Eval(ctx, run_expr, strlen(run_expr), "<d8_warm>", JS_EVAL_TYPE_GLOBAL);
         int32_t v = 0;
@@ -1268,7 +1332,8 @@ static int test_d8_elide_args_and_fncall_step_into(void)
         JS_FreeValue(ctx, r);
         JSValue fr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d8_fwarm>", JS_EVAL_TYPE_GLOBAL);
         int32_t fv = 0;
-        CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 46, "d8 fast warmup");
+        CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 2139,
+              "d8 fast warmup");
         JS_FreeValue(ctx, fr);
     }
 
@@ -1308,24 +1373,28 @@ static int test_d8_elide_args_and_fncall_step_into(void)
     JS_FreeValue(ctx, arm_v);
     JSValue fr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d8_fdbg>", JS_EVAL_TYPE_GLOBAL);
     int32_t fv = 0;
-    CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 46, "d8 fast result 46");
+    CHECK(!JS_IsException(fr) && JS_ToInt32(ctx, &fv, fr) == 0 && fv == 10118,
+          "d8 fast result 10118");
     JS_FreeValue(ctx, fr);
     JSValue disarm_v = JS_Eval(ctx, "d8ArmPause = 0", 14, "<d8_disarm>", JS_EVAL_TYPE_GLOBAL);
     CHECK(!JS_IsException(disarm_v), "d8 disarm fast pause");
     JS_FreeValue(ctx, disarm_v);
 
     if (!(st.scope_ok == 1 && st.strict_ok == 1 && st.sloppy_ok == 1 && st.call_bp_hits >= 1 &&
-          st.stepped_into_target == 1 && st.fast_pauses == 2 && st.fast_strict_scope_ok == 1 &&
-          st.fast_sloppy_scope_ok == 1)) {
+          st.stepped_into_target == 1 && st.fast_pauses == 4 && st.fast_strict_scope_ok == 1 &&
+          st.fast_sloppy_scope_ok == 1 && st.fast_under_scope_ok == 1 &&
+          st.fast_alias_sync_ok == 1)) {
         fprintf(stderr,
                 "D8 diag: scope=%d strict=%d sloppy=%d call_bp=%d step_target=%d step_line=%d "
-                "fast_pauses=%d fast_strict=%d fast_sloppy=%d\n",
+                "fast_pauses=%d fast_strict=%d fast_sloppy=%d fast_under=%d fast_alias=%d\n",
                 st.scope_ok, st.strict_ok, st.sloppy_ok, st.call_bp_hits, st.stepped_into_target,
-                st.step_lines, st.fast_pauses, st.fast_strict_scope_ok, st.fast_sloppy_scope_ok);
+                st.step_lines, st.fast_pauses, st.fast_strict_scope_ok, st.fast_sloppy_scope_ok,
+                st.fast_under_scope_ok, st.fast_alias_sync_ok);
     }
     CHECK(st.scope_ok == 1 && st.strict_ok == 1 && st.sloppy_ok == 1 && st.call_bp_hits >= 1 &&
-              st.stepped_into_target == 1 && st.fast_pauses == 2 && st.fast_strict_scope_ok == 1 &&
-              st.fast_sloppy_scope_ok == 1,
+              st.stepped_into_target == 1 && st.fast_pauses == 4 && st.fast_strict_scope_ok == 1 &&
+              st.fast_sloppy_scope_ok == 1 && st.fast_under_scope_ok == 1 &&
+              st.fast_alias_sync_ok == 1,
           "d8 EvalInFrame(arguments) + fn.call StepInto + live caller-frame elided args verified");
 
     QJS_DebugDetach(rt);
@@ -1337,7 +1406,7 @@ static int test_d8_elide_args_and_fncall_step_into(void)
         JS_FreeValue(ctx, r);
         JSValue pr = JS_Eval(ctx, fast_expr, strlen(fast_expr), "<d8_fpost>", JS_EVAL_TYPE_GLOBAL);
         int32_t pv = 0;
-        CHECK(!JS_IsException(pr) && JS_ToInt32(ctx, &pv, pr) == 0 && pv == 46,
+        CHECK(!JS_IsException(pr) && JS_ToInt32(ctx, &pv, pr) == 0 && pv == 2139,
               "d8 fast post-detach");
         JS_FreeValue(ctx, pr);
     }

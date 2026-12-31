@@ -242,7 +242,7 @@
     {
       "id": "argument_constructor",
       "sources": [
-        "src/common/kernel/ordinary-argument-constructor.c"
+        "src/common/kernel/argument-constructor.c"
       ],
       "windows_profiles": [
         "mingw"

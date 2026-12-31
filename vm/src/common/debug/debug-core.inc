@@ -3228,24 +3228,46 @@ static void qjs_dbg_materialize_elided_arguments(JSContext *ctx, JSStackFrame *s
             return;
         sp_pos += sz;
     }
-    if (sf->arg_count > 0 && !sf->arg_buf)
+    int actual_argc = (int)sf->arg_count;
+#if defined(QJS_TJIT_ARCH_OK)
+    int has_tjit_frame = tjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
+#endif
+#if defined(__wasm32__) && defined(QJS_WASM_JIT_ACTIVE) && QJS_WASM_JIT_ACTIVE
+    (void)qjs_wjit_dbg_lookup_elided_argc(ctx->rt, sf, b, &actual_argc);
+#endif
+    if (actual_argc > 0 && !sf->arg_buf)
         return;
     {
         JSValue saved_exc = ctx->rt->current_exception;
         ctx->rt->current_exception = JS_UNINITIALIZED;
         if (sarg == OP_SPECIAL_OBJECT_MAPPED_ARGUMENTS) {
-            int mapped_cnt = min_int((int)sf->arg_count, (int)b->arg_count);
+            int mapped_cnt = min_int(actual_argc, (int)b->arg_count);
+            int alloc_vrefs = 0;
+#if defined(QJS_TJIT_ARCH_OK)
+            if (mapped_cnt > 0 && sf->var_refs == NULL && has_tjit_frame) {
+                alloc_vrefs = tjit_ensure_heap_vrefs_for_sf(ctx, sf, b);
+                if (unlikely(alloc_vrefs < 0)) {
+                    JS_FreeValue(ctx, ctx->rt->current_exception);
+                    ctx->rt->current_exception = saved_exc;
+                    return;
+                }
+            }
+#endif
             int eff_mapped =
                 (mapped_cnt > 0 && sf->var_refs != NULL && mapped_cnt <= (int)sf->var_ref_count)
                     ? mapped_cnt
                     : 0;
             JSStackFrame *saved_sf = ctx->rt->current_stack_frame;
             ctx->rt->current_stack_frame = sf;
-            aobj = js_build_mapped_arguments(ctx, (int)sf->arg_count, (JSValueConst *)sf->arg_buf,
-                                             sf, eff_mapped);
+            aobj = js_build_mapped_arguments(ctx, actual_argc, (JSValueConst *)sf->arg_buf, sf,
+                                             eff_mapped);
             ctx->rt->current_stack_frame = saved_sf;
+#if defined(QJS_TJIT_ARCH_OK)
+            if (unlikely(JS_IsException(aobj)) && alloc_vrefs > 0)
+                tjit_close_var_refs_fast(ctx->rt, sf);
+#endif
         } else {
-            aobj = js_build_arguments(ctx, (int)sf->arg_count, (JSValueConst *)sf->arg_buf);
+            aobj = js_build_arguments(ctx, actual_argc, (JSValueConst *)sf->arg_buf);
         }
         if (unlikely(JS_IsException(aobj))) {
             JS_FreeValue(ctx, ctx->rt->current_exception);
