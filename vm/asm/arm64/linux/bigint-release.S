@@ -2,14 +2,6 @@
 #include "interpreter-aarch64-values.h"
 #if ARM_HAS_NUMERIC_WORKERS
 .macro ARM_BIG_RELEASE_COUNT offset
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_numeric_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_numeric_counters
-    ldr x13, [x12, #\offset]
-    add x13, x13, #1
-    str x13, [x12, #\offset]
-#endif
 .endm
 .section .text.qjs_arm_bigint_release,"ax",%progbits
 .p2align 2

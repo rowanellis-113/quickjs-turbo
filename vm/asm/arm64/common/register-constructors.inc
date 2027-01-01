@@ -1,14 +1,6 @@
 /* Ordinary construction: source-owned push and native root3 return. MIT. */
 #if ARM_HAS_CONSTRUCTORS
 .macro ARM_CONSTRUCT_EVENT offset
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_construct_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_construct_counters
-    ldr x15, [x14, #\offset]
-    add x15, x15, #1
-    str x15, [x14, #\offset]
-#endif
 .endm
 .Lconstruct_call:
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
@@ -83,11 +75,6 @@
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ldr x23, [x22, #ARM_OFF_JSStackFrame_var_buf]
     ldr x24, [x22, #ARM_OFF_JSStackFrame_arg_buf]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x9, [sp, #104]
-    add x9, x9, #1
-    str x9, [sp, #104]
-#endif
     ARM_CONSTRUCT_EVENT 8
     tbnz x1, #63, .Lconstruct_heap_return
 // A primitive immediate is discarded without release. Transfer the live

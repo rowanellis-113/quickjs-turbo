@@ -883,7 +883,6 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                             "quickjs-linux-set-name.h",
                             "FORWARDING.json",
                             "quickjs-linux-forward.h",
-                            "VM-LEAVES.json",
                         )
                         + (
                             (

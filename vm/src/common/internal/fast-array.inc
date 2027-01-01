@@ -767,7 +767,7 @@ exception:
     return JS_EXCEPTION;
 }
 
-#if defined(QJS_CVM_FAST_NATIVE) && !defined(QJS_AARCH64_VM_INSTRUMENT) && !defined(_WIN32)
+#if defined(QJS_CVM_FAST_NATIVE) && !defined(_WIN32)
 static JSValue qjs_array_find_prepared_fast(JSContext *ctx, JSValueConst this_val, int argc,
                                             JSValueConst *argv, int mode);
 #endif
@@ -775,7 +775,7 @@ static JSValue qjs_array_find_prepared_fast(JSContext *ctx, JSValueConst this_va
 static no_inline JSValue qjs_array_find_fast(JSContext *ctx, JSValueConst this_val, int argc,
                                              JSValueConst *argv, int mode)
 {
-#if defined(QJS_CVM_FAST_NATIVE) && !defined(QJS_AARCH64_VM_INSTRUMENT) && !defined(_WIN32)
+#if defined(QJS_CVM_FAST_NATIVE) && !defined(_WIN32)
     JSValue prepared = qjs_array_find_prepared_fast(ctx, this_val, argc, argv, mode);
     if (!JS_IsUninitialized(prepared))
         return prepared;

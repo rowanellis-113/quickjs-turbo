@@ -20,13 +20,5 @@
     stp x0, x1, [x21, #-48]
     add x21, x21, #16
     add x20, x20, #1
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_stack_insert_counter
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_stack_insert_counter
-    ldr x13, [x12]
-    add x13, x13, #1
-    str x13, [x12]
-#endif
     ARM_DISPATCH_NEXT 1
 #endif

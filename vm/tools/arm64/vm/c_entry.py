@@ -12,7 +12,9 @@ def generate(source, output, core):
     from builtin_workers import generate as generate_builtins
 
     record = generate_builtins(source, output)
-    dense = module(source, "json-callback-c").DENSE_ARRAY_POP_BACKEND
+    from array_workers import DENSE_ARRAY_POP_BACKEND
+
+    dense = DENSE_ARRAY_POP_BACKEND
     dense = dense.replace(".qjssrc$C", ".text.qjs_dense_pop").replace(
         ".qjssrm", ".bss.qjs_dense_pop"
     )

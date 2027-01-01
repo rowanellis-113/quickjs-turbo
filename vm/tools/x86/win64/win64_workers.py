@@ -301,7 +301,6 @@ def _prepare_win64_json(source, output_dir):
         lambda m: f"return js_check_stack_overflow({m[2].strip()}, 0);",
         text,
     )
-    text = text.replace("JS_FrameJSONCallbackStringify(", "JS_LegacyJSONStringify(")
     old_prop = "                prop = js_realloc(p->ctx, o->prop, sizeof(JSProperty) * (size_t)e->to->prop_size);"
     if text.count(old_prop) != 1:
         raise ValueError("Review Win64 JSON property storage growth boundary")

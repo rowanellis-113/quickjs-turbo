@@ -3,14 +3,6 @@
 * All declines precede PC/SP/ownership mutation;last releases stay with C. */
 #if ARM_HAS_SCALAR_OPS
 .macro ARM_SCALAR_EVENT index
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_scalar_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_scalar_counters
-    ldr x13, [x12, #(8*\index)]
-    add x13, x13, #1
-    str x13, [x12, #(8*\index)]
-#endif
 .endm
 .Lscalar_or:
     ldr w12, [sp, #ARM_VM_POLICY_OFF]
@@ -244,14 +236,6 @@
     cmp x2, #(ARM_CONST_JS_TAG_UNDEFINED-ARM_CONST_JS_TAG_NULL)
     cset w0, ls
 .Lscalar_predicate_commit:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_scalar_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_scalar_counters
-    ldr x13, [x12, x8, lsl #3]
-    add x13, x13, #1
-    str x13, [x12, x8, lsl #3]
-#endif
     mov x1, #ARM_CONST_JS_TAG_BOOL
     stp x0, x1, [x21, #-16]
     add x20, x20, #1
@@ -277,14 +261,6 @@
     cmp x0, #ARM_CONST_JS_TAG_SYMBOL
     b.ne .Lslow
 .Lscalar_propkey_ready:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_scalar_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_scalar_counters
-    ldr x13, [x12, x8, lsl #3]
-    add x13, x13, #1
-    str x13, [x12, x8, lsl #3]
-#endif
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
 .Lscalar_check_ctor:

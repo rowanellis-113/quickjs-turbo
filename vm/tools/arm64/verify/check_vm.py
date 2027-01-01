@@ -609,8 +609,6 @@ def main():
         (source / "src/arm64/linux/abi/captures.json", "capture_contract_sha256"),
         (source / "src/arm64/linux/interpreter-policy.c", "policy_sha256"),
         (source / "src/arm64/linux/interpreter-policy.h", "policy_header_sha256"),
-        (source / "src/arm64/linux/interpreter-observe.c", "observer_sha256"),
-        (source / "src/arm64/linux/interpreter-observe.h", "observer_header_sha256"),
         (source / "src/common/call/interpreter-current-function.inc", "current_function_sha256"),
         (source / "src/common/call/interpreter-set-name.inc", "set_name_sha256"),
         (output / "interpreter-aarch64-shared.h", "shared_sha256"),
@@ -827,7 +825,7 @@ def main():
         "JS_FrameLongValidate",
         "js_frame_large_select",
     )
-    instrumented = "QJS_AARCH64_VM_INSTRUMENT:BOOL=ON" in cache_text
+    instrumented = False
     if instrumented and scalar["enabled"]:
         names += ("qjs_aarch64_vm_scalar_counts",)
     if instrumented and call_leaves["enabled"]:

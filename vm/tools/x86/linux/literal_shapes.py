@@ -46,8 +46,6 @@ def append(source, output, stream, blocks, handlers, layout, leaf_contract):
         "JS_FrameTypeofValueClean",
         "JS_FrameTypeofFunctionClean",
         "JS_FrameTypeofUndefinedClean",
-        "JS_FramePredicateClassify",
-        "JS_FramePredicateValue",
     ]
     names += [
         "JS_FrameTruth" + n + "Clean" for n in ("Lnot", "IfTrue", "IfFalse", "IfTrue8", "IfFalse8")
@@ -55,9 +53,6 @@ def append(source, output, stream, blocks, handlers, layout, leaf_contract):
     added = []
     aliases = {
         "JS_FrameNativeLifetimeResume": "interp_reload",
-        "JS_FramePredicateStore": "leaf_classify_store",
-        "JS_FramePredicateLiteral": "leaf_value_boolean_literal",
-        "JS_FramePredicateBoolean": "leaf_value_boolean",
     }
     for name in names:
         rows = asm_body(source, OWNERS[2], name, layout, extra_values=values)
@@ -88,27 +83,7 @@ def append(source, output, stream, blocks, handlers, layout, leaf_contract):
         if end - at > 18:
             raise ValueError("Review original truthiness guard: " + op)
         code[end] = "ja JS_FrameTruth" + name + "Clean"
-    kernel = next(rows for name, rows in blocks if name == "JS_FrameLinuxVMLeaves")
-    kernel[:] = replace_one(
-        "\n".join(kernel),
-        "leaf_classify_reject:\njmp JS_FrameLeafUnready",
-        "leaf_classify_reject:\njmp JS_FramePredicateClassify",
-        "complete predicate classify edge",
-    ).splitlines()
-    kernel[:] = replace_one(
-        "\n".join(kernel),
-        "cmp eax, 7\nje leaf_value_boolean_literal",
-        "cmp eax, 7\nje JS_FramePredicateValue",
-        "live predicate value edge",
-    ).splitlines()
-    leaf_contract["before_literal_sha256"] = leaf_contract["assembly_rows_sha256"]
-    leaf_contract["assembly_rows_sha256"] = hashlib.sha256(
-        ("\n".join(kernel) + "\n").encode()
-    ).hexdigest()
-    leaf_contract["post_literal_transform"] = (
-        "Accepted shared-VM predicate classifier/value;root/child leaves retain their immutable2/4/8/14-byte guards"
-    )
-    (output / "VM-LEAVES.json").write_text(json.dumps(leaf_contract, indent=2) + "\n")
+    del leaf_contract
     record = dict(
         status="generated-not-qualified",
         owners=data["owners"],

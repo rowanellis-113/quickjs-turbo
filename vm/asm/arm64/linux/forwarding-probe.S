@@ -314,14 +314,6 @@ JS_AArch64ForwardProbe:
     ldr x4, [sp]
     add x6, x0, #ARM_OFF_JSFrameRegisterState_result
     stp x4, xzr, [x6]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_forward_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_forward_counters
-    ldr x15, [x14, #32]
-    add x15, x15, #1
-    str x15, [x14, #32]
-#endif
     mov w0, #2
     ret
 .Lforward_native_deep:

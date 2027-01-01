@@ -12,9 +12,6 @@
 #include "tests/common/native_oom_allocator.h"
 extern int JS_FrameSharedProbe(JSRuntime *, uintptr_t *);
 extern unsigned JS_FrameAArch64ScopeProbe(JSRuntime *, uintptr_t *);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-extern int qjs_aarch64_vm_function_info(JSValueConst, uintptr_t *);
-#endif
 
 typedef struct State {
     JSRuntime *rt, *foreign_rt;
@@ -326,13 +323,6 @@ static void oom(const char *mode)
         JSValue wide = wide_child(&s), arg = JS_NewInt32(s.ctx, 1);
         s.expected_shared = 0;
         integer(s.ctx, JS_Call(s.ctx, wide, JS_UNDEFINED, 1, &arg), 126);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-        uintptr_t info[6];
-        assert(qjs_aarch64_vm_function_info(wide, info));
-        /* The real legacy control never runs the owned-frame classifier. */
-        assert((info[0] & 7) == (!strcmp(mode, "legacy") ? 0u : 3u));
-        s.child_bytes = ARM_FRAME_HEADER_BYTES + sizeof(JSValue) * (info[1] + info[2] + info[5]);
-#endif
         JSValue args[] = {JS_NewInt32(s.ctx, 8), wide, cb, arg};
         uintptr_t top = word(s.rt, ARM_OFF_JSRuntime_stack_top),
                   limit = word(s.rt, ARM_OFF_JSRuntime_stack_limit);

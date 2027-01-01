@@ -4,7 +4,7 @@
   "source_owners": {
     "src/common/call/define-method.inc": "8de847ef79eb0395c99bf0ab27896bd71ad3bf0db7a07528e4756651adc6c914",
     "tools/common/elf/constructors_c.py": "85477b9de3ffafe186e2459b5329f9ae283123ad7a907aaaa2962bd03470fbee",
-    "tools/common/elf/forwarding_c.py": "e9f25448e9748e64f8b7cf563194491fc7fd4361291267ecea7fec3dff06788e",
+    "tools/common/elf/forwarding_c.py": "867f36f2690eb9bffe017dd731f12e2607457d0e081a39be2e14c3e11e54657a",
     "tools/common/c_extract/construct_continuation_c.py": "167d6c501e8379c6947301d3ad0827d6463877b72bb838a6f74a646849f2cc7f",
     "tools/common/c_extract/iterator_c.py": "0554c241dc5c6214a70ba221b6f30ae106bb125403b1b9891488e4bf400cd679",
     "tools/common/c_extract/varargs_c.py": "88bf454180cf5b59818c8d8967d70a441b976f73b03675e9ffc32bc974a5e144",
@@ -15,7 +15,7 @@
     "src/common/call/quickjs-interpreter-loop.inc": "008dff05decf1449550fb9410e4c36ed6027347a8774ceda827c6409bf040e2f",
     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
     "src/common/kernel/construct.inc": "c9e65be7e5d6205bd2ccd71a4ba866958decf0c085c02d2f1cb8e840d09cac3e",
-    "asm/arm64/common/register-constructors.inc": "eb880110a95ee72da9fd0ca5b71b46e5e483065109011844a71655ddc4470cd0",
+    "asm/arm64/common/register-constructors.inc": "d5c65afdac63084471f97a9835d2a670f40b18dcfb5e26b9c7fd533fabfae7f7",
     "tools/common/backports/bellard_backports.py": "b0140692d48f8e764c9d0bb2c218408bdd2c4054bf4870343853418c6f05c84b",
     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f"

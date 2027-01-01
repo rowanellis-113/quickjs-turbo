@@ -5,7 +5,7 @@
     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
     "tools/arm64/workers/stack_insert.py": "ad47d450d37f4a089bff77e3aac38966396dfd4e2ef9f8c4ae8a3974ad42362b",
     "tools/common/c_extract/slow_direct_c.py": "f0e59a9f9d758221a8ddf8aff3d35a06d474d2614ef7cf1851c41cabb8d8cf5e",
-    "asm/arm64/common/register-stack-insert.inc": "5984c6a3ee35d21d8fa86a1d58cb02333ea6e48cdc0e4981f523365ff8975f50"
+    "asm/arm64/common/register-stack-insert.inc": "b87ebe14a8af9601b3540453c45dab35b2bbf1495658cc8122640f8a960e420a"
   },
   "whole_qualification": false
 }

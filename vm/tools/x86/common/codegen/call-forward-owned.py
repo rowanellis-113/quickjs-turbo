@@ -171,10 +171,6 @@ def lines(source, diagnostics, layout_override=None):
         "je " + OLD,
         "jmp JS_FrameCallForwardOwnedCold",
         "owned_enabled:",
-        # N already proved the supported bit. Bit1 is exactly the existing
-        # readonly eligibility, including proven kind7 captures; mutable captures remain owned.
-        f"test BYTE PTR [rdx+{fields['JSFunctionBytecode.byte_code_buf'] - 1}], 2",
-        "jne JS_FrameCallForwardBorrowTry",
         "JS_FrameCallForwardOwnedCopy:",
         "mov QWORD PTR [rsp+8], r8",
         "mov QWORD PTR [rsp+16], r11",

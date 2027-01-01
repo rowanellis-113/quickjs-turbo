@@ -22,14 +22,6 @@
     b.lo .Lhost_return_guard_miss
     cmp x24, x21
     b.ne .Lhost_return_guard_miss
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x9, tpidr_el0
-    add x9, x9, :tprel_hi12:qjs_aarch64_host_return_counters
-    add x9, x9, :tprel_lo12_nc:qjs_aarch64_host_return_counters
-    ldr x10, [x9]
-    add x10, x10, #1
-    str x10, [x9]
-#endif
     mov x21, x23
     ldr x20, [x22, #ARM_OFF_JSStackFrame_cur_pc]
 .Lhost_return_release:
@@ -54,14 +46,6 @@
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     mov x2, x10
     mov x3, x11
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x9, tpidr_el0
-    add x9, x9, :tprel_hi12:qjs_aarch64_host_return_counters
-    add x9, x9, :tprel_lo12_nc:qjs_aarch64_host_return_counters
-    ldr x10, [x9, #16]
-    add x10, x10, #1
-    str x10, [x9, #16]
-#endif
     ldr x1, [x22, #ARM_OFF_JSFrame_bytecode]
     ldr x1, [x1, #ARM_OFF_JSFunctionBytecode_realm]
     mov x0, x19
@@ -78,14 +62,6 @@
     stp x0, x1, [x21], #16
     b .Ldispatch
 .Lhost_return_tail:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x9, tpidr_el0
-    add x9, x9, :tprel_hi12:qjs_aarch64_host_return_counters
-    add x9, x9, :tprel_lo12_nc:qjs_aarch64_host_return_counters
-    ldr x10, [x9, #8]
-    add x10, x10, #1
-    str x10, [x9, #8]
-#endif
 // Call operands are already consumed. Reuse the existing guarded return
 // or its exact consumed-parent C continuation;never replay the tail call.
     mov x2, x21

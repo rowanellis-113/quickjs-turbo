@@ -28,38 +28,21 @@ def _specialize_indexed_and_borrows(text, f32_id, f64_id):
         if not p:
             text = _replace_exact(
                 text,
+                "    ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]\n"
+                "    add x5, x5, w2, uxtw #4\n"
                 "    ldp x6, x7, [x5]\n"
                 "    tbnz x7, #63, .Lindexed_put_array_el_fallback\n"
                 "    ldp x6, x7, [x21, #-16]\n"
                 "    stp x6, x7, [x5]\n"
-                "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-                "    mrs x12, tpidr_el0\n"
-                "    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters\n"
-                "    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters\n"
-                "    ldr x13, [x12, #16]\n"
-                "    add x13, x13, #1\n"
-                "    str x13, [x12, #16]\n"
-                "#endif\n"
                 "    ldur w8, [x0, #ARM_REF_COUNT_OFFSET]\n"
                 "    sub w8, w8, #1\n",
+                "    ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]\n"
+                "    add x5, x5, w2, uxtw #4\n"
                 "    ldp x6, x7, [x5]\n"
-                "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
                 "    cmp x7, #0\n"
                 "    b.lt .Lfast_put_array_el_rc_old\n"
-                "#else\n"
-                "    tbnz x7, #63, .Lindexed_put_array_el_fallback\n"
-                "#endif\n"
                 "    ldp x6, x7, [x21, #-16]\n"
                 "    stp x6, x7, [x5]\n"
-                "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-                "    mrs x12, tpidr_el0\n"
-                "    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters\n"
-                "    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters\n"
-                "    ldr x13, [x12, #16]\n"
-                "    add x13, x13, #1\n"
-                "    str x13, [x12, #16]\n"
-                "    ldur w8, [x0, #ARM_REF_COUNT_OFFSET]\n"
-                "#endif\n"
                 "    sub w8, w8, #1\n",
                 1,
                 "indexed_put_array_el keep w8 live",
@@ -3886,36 +3869,11 @@ def _specialize_iterators(text, arr_iter_id, cfunc_iter_next):
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     mov x0, x19
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x14, [sp, #128]
-    add x14, x14, #1
-    str x14, [sp, #128]
-#endif
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x14, [sp, #136]
-    add x14, x14, #1
-    str x14, [sp, #136]
-#endif
     bl {helper}
     cbz w0, .L{p}reload
     b .Ldone"""
         new_it = f""".L{p}iterator_for_of_next:
-#ifndef QJS_AARCH64_VM_INSTRUMENT
-    b .L{p}fast_for_of_next
-#else
-    str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
-    str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
-    mov x0, x19
-    ldr x14, [sp, #128]
-    add x14, x14, #1
-    str x14, [sp, #128]
-    ldr x14, [sp, #136]
-    add x14, x14, #1
-    str x14, [sp, #136]
-    bl {helper}
-    cbz w0, .L{p}reload
-    b .Ldone
-#endif"""
+    b .L{p}fast_for_of_next"""
         text = _replace_exact(text, old_it, new_it, 1, f"{p}iterator_for_of_next")
 
         cfunc_island = (

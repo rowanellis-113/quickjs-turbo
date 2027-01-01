@@ -54,14 +54,6 @@
     b.ne .Lproperty_non_own
 .Lproperty_own:
     mov x7, x0
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #40]
-    add x15, x15, #1
-    str x15, [x14, #40]
-#endif
 .Lproperty_load:
     ldr w10, [x5, #ARM_OFF_JSPropertyICWay_slot]
 .Lproperty_load_slot:
@@ -74,14 +66,6 @@
     stur w9, [x8, #ARM_REF_COUNT_OFFSET]
 .Lproperty_get_commit:
     cbz w2, .Lproperty_get_primary
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #32]
-    add x15, x15, #1
-    str x15, [x14, #32]
-#endif
 .Lproperty_get_primary:
     cmp w17, #2
     b.eq .Lproperty_method_commit
@@ -91,44 +75,14 @@
     sub w9, w9, #1
     stur w9, [x0, #ARM_REF_COUNT_OFFSET]
     stp x8, x16, [x21, #-16]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #0]
-    add x15, x15, #1
-    str x15, [x14, #0]
-#endif
     add x20, x20, #5
     ARM_DISPATCH_NEXT 1
 .Lproperty_method_commit:
     stp x8, x16, [x21], #16
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #8]
-    add x15, x15, #1
-    str x15, [x14, #8]
-#endif
     add x20, x20, #5
     ARM_DISPATCH_NEXT 1
 .Lproperty_borrow_commit:
     stp x8, x16, [x21], #16
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14]
-    add x15, x15, #1
-    str x15, [x14]
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_hint_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_hint_counters
-    ldr x15, [x14, #32]
-    add x15, x15, #1
-    str x15, [x14, #32]
-#endif
     add x20, x20, #5
     ARM_DISPATCH_NEXT 1
 .Lproperty_non_own:
@@ -141,14 +95,6 @@
     cmp w10, #ARM_CONST_JS_IC_PROTO
     b.ne .Lproperty_check_unset
     ldr x7, [x5, #ARM_OFF_JSPropertyICWay_holder]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #48]
-    add x15, x15, #1
-    str x15, [x14, #48]
-#endif
     b .Lproperty_load
 .Lproperty_check_unset:
     cmp w10, #ARM_CONST_JS_IC_UNSET
@@ -156,14 +102,6 @@
 .Lproperty_unset:
     mov x8, #0
     mov x16, #ARM_CONST_JS_TAG_UNDEFINED
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #56]
-    add x15, x15, #1
-    str x15, [x14, #56]
-#endif
     b .Lproperty_get_commit
 .Lproperty_check_getter:
     ldr x11, [x22, #ARM_OFF_JSFrame_bytecode]
@@ -207,14 +145,6 @@
     sub w12, w12, #1
     stur w12, [x8, #ARM_REF_COUNT_OFFSET]
 .Lproperty_replace_safe:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #16]
-    add x15, x15, #1
-    str x15, [x14, #16]
-#endif
 .Lproperty_store:
     ldp x8, x16, [x21, #-16]
     stp x8, x16, [x7, #ARM_OFF_JSProperty_u_value]
@@ -223,14 +153,6 @@
     stur w12, [x0, #ARM_REF_COUNT_OFFSET]
     sub x21, x21, #32
     cbz w2, .Lproperty_put_primary
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #32]
-    add x15, x15, #1
-    str x15, [x14, #32]
-#endif
 .Lproperty_put_primary:
     add x20, x20, #5
     ARM_DISPATCH_NEXT 1
@@ -285,14 +207,6 @@
     sub w12, w12, #1
     stur w12, [x11, #ARM_REF_COUNT_OFFSET]
 .Lproperty_transition_committed:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #24]
-    add x15, x15, #1
-    str x15, [x14, #24]
-#endif
     ldr w10, [x5, #ARM_OFF_JSPropertyICWay_slot]
     ldr x7, [x0, #ARM_OFF_JSObject_prop]
     add x7, x7, x10, lsl #4

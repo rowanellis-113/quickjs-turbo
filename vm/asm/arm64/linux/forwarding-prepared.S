@@ -19,14 +19,6 @@
     cbnz w15, .Latomic_\@
 .endm
 .macro PREPARE_TLS offset
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_forward_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_forward_counters
-    ldr x15, [x14, #\offset]
-    add x15, x15, #1
-    str x15, [x14, #\offset]
-#endif
 .endm
 /* x9 is complete hypothetical child+logical bytes. Preserve leaf x6/x7. */
 .macro PREPARE_QUOTA fallback

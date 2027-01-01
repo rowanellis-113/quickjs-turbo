@@ -313,15 +313,11 @@ int main(int argc, char **argv)
     int active = !reference && JS_LinuxJSFrameProbe && !getenv("QJS_DISABLE_REGISTER_INTERP") &&
                  !getenv("QJS_DISABLE_INTERP_FRAME") && !getenv("QJS_DISABLE_SHARED_ENTRY") &&
                  !getenv("QJS_DISABLE_C_INVOKE") && !getenv("QJS_DISABLE_FRAME_CALL_FORWARD");
-    int borrow_active = active && !getenv("QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE") &&
-                        !getenv("QJS_DISABLE_FRAME_CALL_FORWARD_OWNED") &&
-                        !getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW");
     if (active && !(f.forwarded >= 200 && f.owned && f.captures))
         fprintf(stderr, "FORWARD OBS calls=%u forwarded=%u owned=%u borrowed=%u captures=%u\n",
                 f.calls, f.forwarded, f.owned, f.borrowed, f.captures);
     assert(f.calls == 320 && f.traces == f.calls && f.reentries == f.calls);
     assert(!active || (f.forwarded >= 200 && f.owned && f.captures));
-    assert(!borrow_active || f.borrowed);
     JS_FreeValue(ctx, pump);
     JS_FreeValue(ctx, simple);
     for (unsigned i = 0; i < 2; i++)

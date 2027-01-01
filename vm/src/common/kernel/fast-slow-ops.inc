@@ -2576,7 +2576,7 @@ QJS_FAST_SLOW_OP_ATTR int JS_FastPutArrayElRcFree(JSFrameRegisterState *state)
     return 2;
 }
 
-#if defined(QJS_CVM_FAST_NATIVE) && !defined(QJS_AARCH64_VM_INSTRUMENT) && !defined(_WIN32)
+#if defined(QJS_CVM_FAST_NATIVE) && !defined(_WIN32)
 static no_inline JSValue qjs_linux_find_hof_dispatch(JSContext *ctx, JSValueConst this_val,
                                                      int argc, JSValueConst *argv, int mode,
                                                      void *scope, bool writable)

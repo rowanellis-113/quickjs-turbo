@@ -9,9 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../common/native_oom_allocator.h"
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#include "src/arm64/linux/interpreter-observe.h"
-#endif
 
 static uintptr_t word(JSRuntime *rt, size_t offset)
 {
@@ -57,13 +54,6 @@ int main(int argc, char **argv)
         if (point == 1) {
             fprintf(stderr, "CALL_OOM_PROBE mode=%s allocation_requests=%zu rejected=%u\n", argv[1],
                     ledger.sequence - start_sequence, ledger.rejected);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-            QJSArmVMCounts counts;
-            qjs_aarch64_vm_counts(&counts);
-            fprintf(stderr, "CALL_OOM_PROBE activations=%llu native_calls=%llu\n",
-                    (unsigned long long)counts.activations,
-                    (unsigned long long)counts.native_calls);
-#endif
         }
         assert(word(rt, ARM_OFF_JSRuntime_stack_top) == top &&
                word(rt, ARM_OFF_JSRuntime_stack_limit) == limit);

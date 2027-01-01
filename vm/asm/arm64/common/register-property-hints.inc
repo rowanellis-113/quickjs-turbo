@@ -45,16 +45,6 @@
     ldr w6, [x5]
     tst w6, #ARM_PROPERTY_DESC_TMASK
     b.ne .Lproperty_method_legacy_fallback
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_hint_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_hint_counters
-    sub w13, w17, #1
-    add x12, x12, x13, lsl #3
-    ldr x13, [x12]
-    add x13, x13, #1
-    str x13, [x12]
-#endif
     b .Lproperty_hint_load
 .Lproperty_own_original:
 // Original no-hint native hash path:OFF and long bytecodes must not
@@ -72,14 +62,6 @@
     ldur w8, [x20, #1]
     ldr x2, [x0, #ARM_OFF_JSObject_shape]
 .Lproperty_hint_hash:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_hint_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_hint_counters
-    ldr x13, [x12, #24]
-    add x13, x13, #1
-    str x13, [x12, #24]
-#endif
     ldr w4, [x2, #ARM_OFF_JSShape_prop_hash_mask]
     add x5, x2, w4, uxtw #2
     add x5, x5, #(ARM_OFF_JSShape_hash_table + 4)
@@ -115,29 +97,9 @@
     b.ne .Lproperty_method_legacy_fallback
     cbz x3, .Lproperty_own_original_found
     str w4, [x3]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_hint_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_hint_counters
-    ldr x13, [x12, #16]
-    add x13, x13, #1
-    str x13, [x12, #16]
-#endif
 .Lproperty_own_original_found:
     sub w4, w4, #1
 .Lproperty_hint_load:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    cbnz x3, .Lproperty_hint_value
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_hint_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_hint_counters
-    add w13, w17, #5
-    add x12, x12, x13, lsl #3
-    ldr x13, [x12]
-    add x13, x13, #1
-    str x13, [x12]
-.Lproperty_hint_value:
-#endif
     ldr x2, [x0, #ARM_OFF_JSObject_prop]
     add x2, x2, x4, lsl #4
     ldp x10, x11, [x2, #ARM_OFF_JSProperty_u_value]
@@ -163,14 +125,6 @@
     cmp w17, #4
     b.ne .Lslow
 .Lproperty_borrow_fallback:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_hint_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_hint_counters
-    ldr x13, [x12, #40]
-    add x13, x13, #1
-    str x13, [x12, #40]
-#endif
     ldur w9, [x0, #ARM_REF_COUNT_OFFSET]
     add w9, w9, #1
     stur w9, [x0, #ARM_REF_COUNT_OFFSET]

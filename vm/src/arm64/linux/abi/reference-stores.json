@@ -6,10 +6,10 @@
     "src/common/call/quickjs-interpreter-loop.inc": "008dff05decf1449550fb9410e4c36ed6027347a8774ceda827c6409bf040e2f",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
-    "asm/arm64/common/register-reference-stores.inc": "b2037f07240a6e3105a7bbf26b942d00777ac9409c038f988ddf9a043d3e59a5",
-    "asm/arm64/common/register-slots.inc": "17ff18c9959ddddccd8fec030f8ab29c4066141d612db2d7e0c44a706c9f1cc0",
-    "asm/arm64/common/register-property-hints.inc": "28a79ad79fa55ef14a8179c914471c50062cead87ea4c2b7a4270fe73d2f8d73",
-    "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e"
+    "asm/arm64/common/register-reference-stores.inc": "9e2d5f382a148ca20aec34c84339948760bddfd2b586a65ef1e5ce34e0d10537",
+    "asm/arm64/common/register-slots.inc": "9405d2896b5928f08ff6b4654474921da4761c5b8093fe173744c9198f3e383d",
+    "asm/arm64/common/register-property-hints.inc": "0bffe30bfad75773396d8fdaccbcd4c31e2bc1c0103c4137a16ca51f781bdeaf",
+    "asm/arm64/common/register-property-ic.inc": "3d574859b5bc667865493864264102b42682b2d12cdad163fcc7bd7b58c00002"
   },
   "semantics": "Original GNU incoming-value ownership and finalizer protocol;actual compiler JSValue Free witness reused;generic writable own hash retains original GNU referenced-old fallback",
   "frame_growth": 0,

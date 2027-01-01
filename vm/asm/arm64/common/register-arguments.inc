@@ -228,16 +228,6 @@
     mov x22, x10
     ldr x11, [x19, #ARM_OFF_JSFrameRegisterState_rt]
     str x22, [x11, #ARM_OFF_JSRuntime_current_stack_frame]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x12, [sp, #96]
-    add x12, x12, #1
-    str x12, [sp, #96]
-    tbz w17, #1, .Larguments_ready_observed
-    ldr x12, [sp, #112]
-    add x12, x12, #1
-    str x12, [sp, #112]
-.Larguments_ready_observed:
-#endif
     ARM_DISPATCH_NEXT 1
 
 // Complete original argument access leaves. All misses precede mutation.

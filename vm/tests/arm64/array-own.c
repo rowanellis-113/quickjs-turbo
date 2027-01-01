@@ -11,12 +11,6 @@
 #include "tests/common/native_oom_allocator.h"
 
 extern bool JS_AArch64FastArrayOwnGet(JSContext *, void *, uint32_t, JSValue *);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-extern void qjs_aarch64_vm_array_own_counts(uint64_t words[4]);
-#ifdef QJS_TEST_AARCH64_INDEXED
-extern void qjs_aarch64_vm_indexed_counts(uint64_t words[10]);
-#endif
-#endif
 static unsigned checks, finalizers, reentries;
 static JSClassID finalizer_class;
 static JSContext *reentry_context;
@@ -215,46 +209,6 @@ int main(void)
     JS_FreeValue(ctx, self);
     JS_FreeValue(ctx, result);
     JS_RunGC(rt);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    /* Original integer property caller, not a direct probe-only observation. */
-    JSValue load = eval(ctx, "(function arrayOwnLoad(a,k){return a[k]})");
-    uint64_t counts_before[4], counts_after[4];
-    qjs_aarch64_vm_array_own_counts(counts_before);
-    uint64_t vm_hits = 0;
-#ifdef QJS_TEST_AARCH64_INDEXED
-    uint64_t vm_before[10], vm_after[10];
-    qjs_aarch64_vm_indexed_counts(vm_before);
-#endif
-    for (unsigned i = 0; i < 32; i++) {
-        JSValue args[2] = {array, JS_NewInt32(ctx, 3)};
-        JSValue got = JS_Call(ctx, load, JS_UNDEFINED, 2, args);
-        int32_t number;
-        assert(!JS_IsException(got) && !JS_ToInt32(ctx, &number, got) && number == 7);
-        JS_FreeValue(ctx, got);
-    }
-    qjs_aarch64_vm_array_own_counts(counts_after);
-#ifdef QJS_TEST_AARCH64_INDEXED
-    qjs_aarch64_vm_indexed_counts(vm_after);
-    vm_hits = vm_after[3] - vm_before[3];
-    unsigned native_indexed = !getenv("QJS_DISABLE_REGISTER_INTERP") &&
-                              !getenv("QJS_DISABLE_INTERP_FRAME") &&
-                              !getenv("QJS_DISABLE_FRAME_INDEXED_OWN");
-    assert(vm_hits == (native_indexed ? 32 : 0));
-#endif
-    /* The new same-activation VM leaf supersedes the original C consumer.
-     * Prove exactly one complete path per original caller,and require the
-     * C helper under either broad VM OFF or the independent own-leaf OFF. */
-    assert(counts_after[1] - counts_before[1] == 32 - vm_hits);
-    assert(counts_after[0] - counts_before[0] == 32 - vm_hits);
-    assert(counts_after[2] == counts_before[2]);
-    assert(counts_after[0] == counts_after[1] + counts_after[2]);
-    assert(counts_after[1] > 160 && counts_after[2] > 0 && counts_after[3] == 0);
-    printf(
-        "ARRAY_OWN_NATIVE_PATH_OK original_caller_hits=32 vm_indexed_hits=%llu entries=%llu hits=%llu fallback=%llu\n",
-        (unsigned long long)vm_hits, (unsigned long long)counts_after[0],
-        (unsigned long long)counts_after[1], (unsigned long long)counts_after[2]);
-    JS_FreeValue(ctx, load);
-#endif
     JSValue global = JS_GetGlobalObject(ctx);
     assert(JS_SetPropertyStr(ctx, global, "arrayOwnTemporary",
                              JS_NewCFunction(ctx, temporary_array, "arrayOwnTemporary", 0)) > 0);

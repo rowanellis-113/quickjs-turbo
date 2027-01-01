@@ -782,18 +782,11 @@ def _patch_literals_header(text):
             "{\n"
             "    return js_fast_construct_try_impl(state);\n"
             "}",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "               noinline)) int JS_FastConstructCall(JSFrameRegisterState *state)\n"
-            "{\n"
-            "    return js_fast_construct_try_impl(state);\n"
-            "}\n"
-            "#else\n"
             "               noinline)) int JS_FastConstructCall(JSFrameRegisterState *state, void *tls_base)\n"
             "{\n"
             "    (void)tls_base;\n"
             "    return js_fast_construct_try_impl(state);\n"
-            "}\n"
-            "#endif",
+            "}",
             "JS_FastConstructCall sig",
         ),
         (
@@ -801,77 +794,45 @@ def _patch_literals_header(text):
             "{\n"
             "    return js_fast_instanceof_impl(state->frame->bytecode->realm, state->rt, sp);\n"
             "}",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "               noinline)) int JS_FastInstanceOf(JSFrameRegisterState *state, JSValue *sp)\n"
-            "{\n"
-            "    return js_fast_instanceof_impl(state->frame->bytecode->realm, state->rt, sp);\n"
-            "}\n"
-            "#else\n"
             "               noinline)) int JS_FastInstanceOf(JSFrameRegisterState *state, JSValue *sp, void *tls_base)\n"
             "{\n"
             "    (void)tls_base;\n"
             "    return js_fast_instanceof_impl(state->frame->bytecode->realm, state->rt, sp);\n"
-            "}\n"
-            "#endif",
+            "}",
             "JS_FastInstanceOf sig",
         ),
         (
             "static _Thread_local FastGetFieldCache fg_cache[32];",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "static _Thread_local FastGetFieldCache fg_cache[32];\n"
-            "#else\n"
             "QJS_MACOS_TLS_ASSERT_SLOT(FastGetFieldCache, 32, QJS_MACOS_TLS_SIZE_FG_CACHE,\n"
-            '                          QJS_MACOS_TLS_ALIGN_FG_CACHE, "macOS ARM64 fg_cache layout");\n'
-            "#endif",
+            '                          QJS_MACOS_TLS_ALIGN_FG_CACHE, "macOS ARM64 fg_cache layout");',
             "fg_cache decl",
         ),
         (
             "JS_FastGetField(JSFrameRegisterState *state)",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "JS_FastGetField(JSFrameRegisterState *state)\n"
-            "#else\n"
-            "JS_FastGetField(JSFrameRegisterState *state, void *tls_base)\n"
-            "#endif",
+            "JS_FastGetField(JSFrameRegisterState *state, void *tls_base)",
             "JS_FastGetField sig",
         ),
         (
             "FastGetFieldCache *e = &fg_cache[slot];",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "    FastGetFieldCache *e = &fg_cache[slot];\n"
-            "#else\n"
-            "    FastGetFieldCache *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];\n"
-            "#endif",
+            "    FastGetFieldCache *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];",
             "fg_cache use",
         ),
         (
             "static _Thread_local CLCacheEntry cl_cache[64];",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "static _Thread_local CLCacheEntry cl_cache[64];\n"
-            "#else\n"
             "QJS_MACOS_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_MACOS_TLS_SIZE_CL_CACHE,\n"
-            '                          QJS_MACOS_TLS_ALIGN_CL_CACHE, "macOS ARM64 cl_cache layout");\n'
-            "#endif",
+            '                          QJS_MACOS_TLS_ALIGN_CL_CACHE, "macOS ARM64 cl_cache layout");',
             "cl_cache decl",
         ),
         (
             "JS_FastCompoundLeaf(JSFrameRegisterState *state, JSFunctionBytecode *b, JSValue *argv, int argc,\n"
             "                    uint32_t call_flags, JSValue *out_res)",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
             "JS_FastCompoundLeaf(JSFrameRegisterState *state, JSFunctionBytecode *b, JSValue *argv, int argc,\n"
-            "                    uint32_t call_flags, JSValue *out_res)\n"
-            "#else\n"
-            "JS_FastCompoundLeaf(JSFrameRegisterState *state, JSFunctionBytecode *b, JSValue *argv, int argc,\n"
-            "                    uint32_t call_flags, JSValue *out_res, void *tls_base)\n"
-            "#endif",
+            "                    uint32_t call_flags, JSValue *out_res, void *tls_base)",
             "JS_FastCompoundLeaf sig",
         ),
         (
             "CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];",
-            "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-            "    CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];\n"
-            "#else\n"
-            "    CLCacheEntry *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];\n"
-            "#endif",
+            "    CLCacheEntry *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];",
             "cl_cache use",
         ),
     ):

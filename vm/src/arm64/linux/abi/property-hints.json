@@ -5,8 +5,8 @@
     "tools/common/c_extract/own_bytecode_c.py": "64591c7719f45be62abd598375e67bdbeb934f4c169f8f9a4d03dbe81b63c6d1",
     "tools/common/elf/property_family_c.py": "6fd5f854b2622799b73745789e3330f5a80b065917280a823762bad2ed697e17",
     "tools/arm64/workers/property_hints.py": "4a1e8be27707721cade912baee341ae358b30d0d7a175974352b8d3d6a1827f6",
-    "asm/arm64/common/register-property-hints.inc": "28a79ad79fa55ef14a8179c914471c50062cead87ea4c2b7a4270fe73d2f8d73",
-    "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
+    "asm/arm64/common/register-property-hints.inc": "0bffe30bfad75773396d8fdaccbcd4c31e2bc1c0103c4137a16ca51f781bdeaf",
+    "asm/arm64/common/register-property-ic.inc": "3d574859b5bc667865493864264102b42682b2d12cdad163fcc7bd7b58c00002",
     "asm/arm64/common/register-ops.inc": "90a544912a6fa446407980bc6d45494760f9cb74484c5b4b7fdeae7635eb9f72",
     "src/common/property/property-ic.h": "0a75da380e4838549371b078201004b11581c2c4686c281456b33a7ce2cf58cd",
     "src/common/property/property-ic.inc": "c25336ef8182cf204d3dc894a9184f68b102e9aa20d55aae4022b455f2b45bfe"

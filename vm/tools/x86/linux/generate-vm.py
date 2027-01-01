@@ -1924,12 +1924,6 @@ def main():
                 source, stream, layout, forward_blocks
             )
         leaf_blocks, leaf_globals, leaf_contract = [], [], None
-        if a.sysv_bridges:
-            from vm_leaves import append as append_vm_leaves
-
-            leaf_blocks, leaf_globals, leaf_contract = append_vm_leaves(
-                source, output, stream, layout, a.property_ic
-            )
         native_entries = None
         if a.sysv_bridges and a.shared_entry:
             from native_entries import generate as generate_native_entries

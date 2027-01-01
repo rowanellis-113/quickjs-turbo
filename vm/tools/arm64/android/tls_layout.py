@@ -11,7 +11,6 @@ all hot JS threads while satisfying Bionic ARM64's 64-byte PT_TLS alignment.
 
 # (field_name, c_type, count_or_none, elem_size, align, asm_label_or_none)
 TLS_SLOTS = (
-    ("leaf_ic", "uint8_t", 2048, 1, 16, ".Lfast_leaf_ic"),
     ("arr_proto_ic", "uint8_t", 64, 1, 16, ".Lfast_arr_proto_ic"),
     ("ta_len_ic", "uint8_t", 128, 1, 16, ".Lfast_ta_len_ic"),
     ("shared_top", "struct JSFrameSharedAnchor *", None, 8, 8, None),

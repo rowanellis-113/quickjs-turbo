@@ -8,9 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#include "src/arm64/linux/interpreter-observe.h"
-#endif
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -18,10 +15,6 @@ int main(int argc, char **argv)
     assert(rt);
     JSContext *ctx = JS_NewContext(rt);
     assert(ctx);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    uint64_t before[2], after[2];
-    qjs_aarch64_json_vector_counts(before);
-#endif
     const char *code =
         "(function(){const seeds=['a','é','€','😀','\\ud800','\\\\','\\u0000','\\\"'];"
         "const lengths=[0,1,7,8,15,16,17,31,32,33,63,64,65,127,128,129];const result=[];"
@@ -46,19 +39,7 @@ int main(int argc, char **argv)
     uint32_t digest = 2166136261u;
     for (size_t i = 0; i < length; ++i)
         digest = (digest ^ (uint8_t)text[i]) * 16777619u;
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_json_vector_counts(after);
-    if (!strcmp(argv[1], "active"))
-        assert(after[0] > before[0] && after[1] > before[1]);
-    else {
-        assert(!strcmp(argv[1], "idle"));
-        assert(after[0] == before[0] && after[1] == before[1]);
-    }
-    printf("AARCH64_JSON_NATIVE_VECTORS loads=%llu stores=%llu\n",
-           (unsigned long long)(after[0] - before[0]), (unsigned long long)(after[1] - before[1]));
-#else
     (void)argv;
-#endif
     JS_FreeCString(ctx, other);
     JS_FreeCString(ctx, text);
     JS_FreeValue(ctx, again);

@@ -20,11 +20,7 @@
 .global JS_FrameInterp
 .hidden JS_FrameInterp
 .type JS_FrameInterp,%function
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#define ARM_VM_POLICY_OFF 128
-#else
 #define ARM_VM_POLICY_OFF 96
-#endif
 #define ARM_VM_SAVE_BYTES (ARM_VM_POLICY_OFF+16)
 JS_FrameInterp:
 .cfi_startproc
@@ -74,11 +70,6 @@ JS_FrameInterp:
     mov x26, #0
     mov x27, #0
     mov x28, #0
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    stp xzr, xzr, [sp, #96]
-    stp xzr, xzr, [sp, #112]
-    str xzr, [sp, #(ARM_VM_POLICY_OFF+8)]
-#endif
 .Lreload:
 .macro ARM_DISPATCH_NEXT native_ops
     add x26, x26, #\native_ops
@@ -108,18 +99,6 @@ JS_FrameInterp:
     bl JS_FrameInterpSlow
     cbz w0, .Lreload
 .Ldone:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-// One observation per activation; no change to the interpreter state ABI.
-    mov x1, x26
-    mov x2, x27
-    mov x3, sp
-    mov x0, x19
-    ldp x4, x5, [sp, #96]
-    ldp x6, x7, [sp, #112]
-    bl qjs_aarch64_vm_completed
-    ldr x0, [sp, #(ARM_VM_POLICY_OFF+8)]
-    bl qjs_aarch64_vm_window_observe
-#endif
     mov w0, #1
 .cfi_remember_state
     ldp x19, x20, [sp, #16]

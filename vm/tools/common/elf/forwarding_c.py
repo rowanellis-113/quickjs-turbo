@@ -79,10 +79,6 @@ JSFramePrepareData JS_FrameCallPrepareData={.control=255};
         + """
 static FRAME_INLINE void js_linux_forward_controls_init(void)
 {
-    __atomic_store_n(&JS_FrameCallForwardBorrowMissingControl,
-        getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW_MISSING")?2:1,__ATOMIC_RELAXED);
-    __atomic_store_n(&JS_FrameCallForwardBorrowControl,
-        getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW")?2:1,__ATOMIC_RELAXED);
     __atomic_store_n(&JS_FrameCallForwardOwnedControl,
         getenv("QJS_DISABLE_FRAME_CALL_FORWARD_OWNED")?2:1,__ATOMIC_RELAXED);
     __atomic_store_n(&JS_FrameCallPrepareData.owned_control,

@@ -44,25 +44,9 @@ JS_LinuxStrictIdentityLeaf:
     eor w7, w7, w2
     mov x6, #ARM_CONST_JS_TAG_BOOL
     stp x7, x6, [x1, #-32]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_compare_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_compare_counters
-    ldr x15, [x14, #112]
-    add x15, x15, #1
-    str x15, [x14, #112]
-#endif
     mov w0, #0
     ret
 .Lidentity_fallback:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_compare_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_compare_counters
-    ldr x15, [x14, #120]
-    add x15, x15, #1
-    str x15, [x14, #120]
-#endif
     b JS_LinuxStrictIdentityFallback
 .cfi_endproc
 .size JS_LinuxStrictIdentityLeaf,.-JS_LinuxStrictIdentityLeaf

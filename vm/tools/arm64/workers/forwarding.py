@@ -29,8 +29,6 @@ def prepare(source, output, enabled):
             "JS_FrameCallPrepareCold",
             "JS_AArch64ForwardProbe",
             "JS_AArch64ForwardOwnedTry",
-            "JS_AArch64ForwardBorrowTry",
-            "JS_AArch64ForwardBorrowMissingTry",
             "JS_AArch64CallPrepareOne",
             "JS_AArch64CallPrepareDeep",
             "JS_AArch64CallPrepareExecute",
@@ -180,10 +178,6 @@ JSFramePrepareData JS_FrameCallPrepareData={.control=255};
         + """
 static FRAME_INLINE void js_aarch64_forward_controls_init(void)
 {
-    __atomic_store_n(&JS_FrameCallForwardBorrowMissingControl,
-        getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW_MISSING")?2:1,__ATOMIC_RELAXED);
-    __atomic_store_n(&JS_FrameCallForwardBorrowControl,
-        getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW")?2:1,__ATOMIC_RELAXED);
     __atomic_store_n(&JS_FrameCallForwardOwnedControl,
         getenv("QJS_DISABLE_FRAME_CALL_FORWARD_OWNED")?2:1,__ATOMIC_RELAXED);
     __atomic_store_n(&JS_FrameCallPrepareData.owned_control,

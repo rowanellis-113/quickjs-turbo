@@ -6,8 +6,8 @@
     "src/common/kernel/number-property.inc": "3a47e0faba61174808ed458551a1f9bdc31e12de91337d1a3918ad4d7c0972ec",
     "src/common/kernel/proto-load.inc": "0a413d22e9a0dd9c8fb1a2609671d05b11d89d81cf73c57e3010ec2cb9c446aa",
     "src/common/call/quickjs-interpreter-ops.inc": "5fb020fbb4bbcae548c005295f8254bb697fbafc67beefe45c8e98e72b4df02c",
-    "asm/arm64/common/register-property-primitives.inc": "07dc1654b796720574ceae0e7eaf4d54d0bc32b39b2ccda9013611781e36a5b7",
-    "asm/arm64/common/register-property-ic.inc": "d2b2cccbfc791cede89d41274ed3a5e3e413ede31e2a646a1c11144fa909299e",
+    "asm/arm64/common/register-property-primitives.inc": "b23f874df262e5225885e74c8491e92c4e87ff98effbab1cecc6388b35103c6b",
+    "asm/arm64/common/register-property-ic.inc": "3d574859b5bc667865493864264102b42682b2d12cdad163fcc7bd7b58c00002",
     "tools/arm64/workers/property_primitives.py": "f1366bc9543a5637b08012ef8693ab0c011da2256c04753709c7071c2c97b8f2"
   },
   "native": "Flat-string/fast-array logical length;primitive String/Number live own-data methods;ordinary/Array legacy own/live prototype method walk",

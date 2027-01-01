@@ -98,6 +98,7 @@ def append(source, output, stream, blocks, handlers, forward_leaves, layout):
             r.replace("JS_FrameNativeLifetimeResume", "interp_reload")
             .replace("JS_FrameSlowDirectSelect", "JS_FrameInterpSlow")
             .replace("JS_FrameNullProtoCold", "interp_slow")
+            .replace("JS_FrameLeafGuard", "interp_meta_unready")
             for r in rows
         ]
         if name == "Guard":
@@ -169,7 +170,7 @@ def append(source, output, stream, blocks, handlers, forward_leaves, layout):
     text = "\n".join(call)
     call[:] = replace_one(
         text,
-        "jne JS_FrameLeafGuard",
+        "jne interp_meta_unready",
         "jne JS_FrameArgumentsGuard",
         "argument call decline after original target guards",
     ).splitlines()

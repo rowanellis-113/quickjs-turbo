@@ -41,14 +41,6 @@
     ldur w16, [x14, #ARM_REF_COUNT_OFFSET]
     cmp w16, #1
     b.le .Lslot_last
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x4, tpidr_el0
-    add x4, x4, :tprel_hi12:qjs_aarch64_store_counters
-    add x4, x4, :tprel_lo12_nc:qjs_aarch64_store_counters
-    ldr x5, [x4]
-    add x5, x5, #1
-    str x5, [x4]
-#endif
 .Lslot_old_ready:
     cbz w17, .Lslot_new_ready
     tbz x11, #63, .Lslot_new_ready

@@ -80,14 +80,6 @@
     str x5, [x4]
     sub x21, x21, #16
     add x20, x20, #2
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_numeric_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_numeric_counters
-    ldr x13, [x12, #32]
-    add x13, x13, #1
-    str x13, [x12, #32]
-#endif
     ARM_DISPATCH_NEXT 1
 .Lnumeric_local_c:
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]

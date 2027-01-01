@@ -3,9 +3,6 @@
 #endif
 #include "quickjs.h"
 #include "interpreter-aarch64-values.h"
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#include "src/arm64/linux/interpreter-observe.h"
-#endif
 #include <assert.h>
 #include <execinfo.h>
 #include <math.h>
@@ -20,10 +17,6 @@ extern unsigned char qjs_aarch64_vm_end[];
 static JSContext *caller, *foreign, *expected_context;
 static JSValue nested, caller_error, foreign_error;
 static int expect_vm, direct, pre_steps, method_case;
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-static QJSArmVMCounts before;
-static uint64_t before_opcodes[256];
-#endif
 static unsigned observations, coercions, cases;
 
 static JSValue checked(JSContext *ctx, JSValue value)
@@ -43,34 +36,6 @@ static JSValue eval(JSContext *ctx, const char *text)
 static void observe(JSContext *ctx)
 {
     assert(ctx == expected_context);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    QJSArmVMCounts now;
-    qjs_aarch64_vm_counts(&now);
-    if (method_case) {
-        uint64_t opcodes[256];
-        qjs_aarch64_vm_opcode_counts(opcodes);
-        fprintf(
-            stderr,
-            "CLASS_METHOD_ROUTE core_ic=%d steps=%llu property=%llu expected_property=%d direct=%d\n",
-            ARM_HAS_PROPERTY_IC, (unsigned long long)(now.slow_entries - before.slow_entries),
-            (unsigned long long)(opcodes[ARM_OP_get_field2] - before_opcodes[ARM_OP_get_field2]),
-            pre_steps, direct);
-        assert(opcodes[ARM_OP_get_field2] - before_opcodes[ARM_OP_get_field2] ==
-               (unsigned)pre_steps);
-        if (expect_vm)
-            assert(now.slow_entries - before.slow_entries == (unsigned)(pre_steps + !direct));
-    }
-    if (direct) {
-        assert(now.class_host - before.class_host == 1);
-        // Observe before return cleanup. completed.c_steps also counts typed
-        // C boundaries, so only this explicit opcode-entry counter proves it.
-        assert(now.slow_entries - before.slow_entries == (unsigned)pre_steps);
-    } else {
-        assert(now.class_host == before.class_host);
-        if (expect_vm)
-            assert(now.slow_entries - before.slow_entries > (unsigned)pre_steps);
-    }
-#endif
     uintptr_t sp;
     __asm__ volatile("mov %0,sp" : "=r"(sp));
     assert((sp & 15) == 0);
@@ -184,17 +149,7 @@ static void check_case(JSValue driver, JSValue function, JSValue x, JSValue y, i
                        int iterator_result, int throws)
 {
     JSValue args[] = {function, x, y};
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_counts(&before);
-    if (method_case)
-        qjs_aarch64_vm_opcode_counts(before_opcodes);
-#endif
     JSValue result = JS_Call(caller, driver, JS_UNDEFINED, 3, args);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    QJSArmVMCounts after;
-    qjs_aarch64_vm_counts(&after);
-    assert(after.class_host - before.class_host == (unsigned)direct);
-#endif
     if (throws) {
         assert(JS_IsException(result));
         JSValue error = JS_GetException(caller);
@@ -357,12 +312,6 @@ int main(int argc, char **argv)
     assert(cases == 165 && observations == 143 && coercions == 10);
     printf(
         "AARCH64_CLASS_HOST_OK mode=%s cases=%u observe_gc_reentry_unwind=%u coercions=%u route_observed=%d\n",
-        argv[1], cases, observations, coercions,
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-        1
-#else
-        0
-#endif
-    );
+        argv[1], cases, observations, coercions, 0);
     return 0;
 }

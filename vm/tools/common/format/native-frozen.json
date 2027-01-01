@@ -164,18 +164,13 @@
       "reason": "handwritten source-text generator input; hash-protected and format-checked",
       "format_check": true
     },
-    "src/common/call/quickjs-interpreter-prepared-entry.inc": {
-      "sha256": "9f059fa55cf0e54b854574a2f69a09b272444dccb5704b55a4b8d9d2822138f3",
-      "reason": "handwritten source-text generator input; hash-protected and format-checked",
-      "format_check": true
-    },
     "src/common/json/json_parser.inc": {
       "sha256": "f5f7949be51fa3cf31cd2b97540420e5825a2a678d894ee10bb15731081ea982",
       "reason": "handwritten source-text generator input; hash-protected and format-checked",
       "format_check": true
     },
     "src/common/json/json_values.inc": {
-      "sha256": "fa22da715bb33bcd1e05d1782a3b172e56ebf140d31ade803af4b7d2e0adf7ef",
+      "sha256": "58e239c520d36ef4fba670afb3951d34c3508dc6f62ae16c02f85be4e40945d4",
       "reason": "handwritten source-text generator input; hash-protected and format-checked",
       "format_check": true
     },
@@ -253,18 +248,8 @@
       "sha256": "6c5ee8d0622a2665318e69a5d56dc79263048b9c5717c012b9c5a2e24524fac0",
       "reason": "Generated canonical opcode catalog; regenerate and verify with tools/common/backports/cvm_segments_c.py --source-root . --check"
     },
-    "src/common/kernel/cached-sort.inc": {
-      "sha256": "a25080809ea8cdec102e687c1106c743937a9c9069b3d1e543052e13c6ae07b8",
-      "reason": "handwritten source-text generator input; hash-protected and format-checked",
-      "format_check": true
-    },
-    "src/common/kernel/json-callback.inc": {
-      "sha256": "7d81868aa338a85cd43a306924d5ebf1ebd2916f2a0136ec32b81761c13f768e",
-      "reason": "handwritten source-text generator input; hash-protected and format-checked",
-      "format_check": true
-    },
     "src/common/kernel/json.inc": {
-      "sha256": "fb79a4cd40ab6f7822beb649c99fa8a4918f1cebc547b3741cf939cf242295f1",
+      "sha256": "f67f661d3fc26b908cacac8546eaa1cd7fb1057b219bc8c02435250e61811782",
       "reason": "handwritten source-text generator input; hash-protected and format-checked",
       "format_check": true
     },

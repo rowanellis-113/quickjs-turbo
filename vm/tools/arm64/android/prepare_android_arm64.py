@@ -46,16 +46,14 @@ STANDALONE_C_SOURCES = (
 )
 
 TBSS_BLOCK_RE = re.compile(
-    r"#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
     r'\.section \.tbss\.qjs_aarch64_fast_vm,"awT",%nobits\n'
-    r".*?"
-    r"#endif\n",
+    r"(?:[^\n]*\n)*?\.Lfast_str_method_ic:\n    \.zero 256\n",
     re.S,
 )
 
 TLS_IC_ACCESS_RE = re.compile(
     r"    mrs (x\d+), tpidr_el0\n"
-    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:leaf|arr_proto|ta_len|num_method|str_method)_ic)\n"
+    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:arr_proto|ta_len|num_method|str_method)_ic)\n"
     r"    add \1, \1, :tprel_lo12_nc:\2\n"
 )
 
@@ -164,10 +162,8 @@ def adapt_vm_asm(text: str) -> tuple[str, dict[str, int]]:
         raise ValueError("Expected unique .Lpublication_selected anchor in ARM64 VM")
     tls_init = (
         ".Lpublication_selected:\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         "    bl qjs_android_arm64_get_fast_vm_tls\n"
         "    str x0, [x29, #112]\n"
-        "#endif\n"
     )
     text = text.replace(anchor, tls_init, 1)
 

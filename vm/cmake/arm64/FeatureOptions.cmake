@@ -5,8 +5,6 @@ option(
     ON)
 option(QJS_AARCH64_NUMBER_DATAFLOW "Opcode-owned value flow and native number operators" ON)
 option(QJS_AARCH64_LINEAR_RETURN "Opcode-owned single-pass ordinary return cleanup" ON)
-option(QJS_AARCH64_VM_INSTRUMENT
-       "Instrument completed ARM64 VM activations for functional path proof" OFF)
 option(QJS_INTERP_FRAME_GLOBAL_BINDING
        "Native global cells,activation hints and resolved Symbol continuations" ON)
 option(QJS_INTERP_FRAME_COMPARISONS "Complete native loose/strict and C identity comparison family"

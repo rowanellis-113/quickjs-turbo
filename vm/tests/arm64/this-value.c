@@ -2,9 +2,6 @@
 #undef NDEBUG
 #endif
 #include "quickjs.h"
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#include "src/arm64/linux/interpreter-observe.h"
-#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,25 +57,9 @@ int main(int argc, char **argv)
                 JSValue value = values[i];
                 int nullish = JS_IsNull(value) || JS_IsUndefined(value);
                 int box = !strict && !nullish && !JS_IsObject(value);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-                QJSArmVMCounts before, after;
-                qjs_aarch64_vm_counts(&before);
-#endif
                 JSValue result =
                     checked(caller, JS_Call(caller, functions[r][strict], value, 0, NULL));
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-                qjs_aarch64_vm_counts(&after);
-                if (native) {
-                    assert(after.activations - before.activations == 1);
-                    if (box)
-                        assert(after.c_steps > before.c_steps);
-                    else
-                        assert(after.c_steps == before.c_steps);
-                } else
-                    assert(after.activations == 0);
-#else
                 (void)native;
-#endif
                 JS_RunGC(rt);
                 if (!strict && nullish) {
                     if (!JS_IsStrictEqual(caller, result, globals[r]))
