@@ -129,7 +129,7 @@ try {
   const r0 = runTestInstance({ env: { ...qbcEnv, QJS_WASM_JIT: "0" }, bindHost: false });
   assert.equal(r0.active, 0);
 
-  const r1 = runTestInstance({ env: { ...qbcEnv }, bindHost: false });
+  const r1 = runTestInstance({ env: { ...qbcEnv, QJS_WASM_JIT: "1" }, bindHost: false });
   assert.equal(r1.active, 1);
   assert.ok(r1.l1Comp > 0, `Expected Layer 1 compilations > 0, got ${r1.l1Comp}`);
 

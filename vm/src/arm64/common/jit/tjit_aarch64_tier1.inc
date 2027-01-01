@@ -4472,6 +4472,12 @@ static int a64_emit_pass2_and_publish(A64CompileCtx *cu)
         a64_add_ri(c, 1, A64_X12, A64_SP, cu->folded_cst_off);
         a64_cmp_rr(c, 1, A64_TJIT_ST, A64_X12);
         a64_b_cond_lbl(c, A64_CC_NE, not_fold);
+        /* Guard before reading folded trailer [X19+200] (past 160B TJitState):
+         * Tier-1 folded stk_off is 64 < 80 (frame_bytes), so st->stack_buf == SP+64 iff folded. */
+        a64_add_ri(c, 1, A64_X12, A64_SP, 64);
+        a64_ldr64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
+        a64_cmp_rr(c, 1, A64_X13, A64_X12);
+        a64_b_cond_lbl(c, A64_CC_NE, not_fold);
         a64_mov_sp(c, A64_X12, A64_SP);
         a64_mvn_rr(c, 1, A64_X12, A64_X12);
         a64_ldr64(c, A64_X13, A64_TJIT_ST, 200);

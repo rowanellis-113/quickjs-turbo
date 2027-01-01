@@ -741,7 +741,7 @@ static QJSWjitFunc *qjs_wjit_compile_ir(JSRuntime *rt, JSFunctionBytecode *b)
      * while `QJS_WASM_JIT_ALL=1` forces 100% compilation for differential stress verification. */
     bool force_all = qjs_wjit_is_force_all();
     if (!force_all) {
-        bool has_l2 = (qjs_wjit_host_compile_cb > 0 && qjs_wjit_mode() == 1);
+        bool has_l2 = (qjs_wjit_host_compile_cb > 0 && qjs_wjit_mode_rt(rt) == 1);
         bool profitable = false;
         if (cc->elide_args_loc >= 0 && insn_count <= 512u) {
             profitable = true;

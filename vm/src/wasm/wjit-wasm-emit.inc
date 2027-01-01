@@ -3063,7 +3063,7 @@ static bool qjs_wjit_build_wasm_bytes(QJSWasmJitRuntime *jrt, const QJSWjitFunc 
 
 static int32_t qjs_wjit_compile_l2(QJSWasmJitRuntime *jrt, QJSWjitFunc *fn, bool allow_large)
 {
-    if (qjs_wjit_host_compile_cb <= 0 || qjs_wjit_mode() != 1 || fn->l2_state == 2u)
+    if (qjs_wjit_host_compile_cb <= 0 || qjs_wjit_mode_rt(jrt->rt) != 1 || fn->l2_state == 2u)
         return 0;
     bool force_all = qjs_wjit_is_force_all();
     uint32_t max_bytes = force_all ? 0xffffffffu
@@ -3183,6 +3183,10 @@ static __attribute__((noinline)) int qjs_wjit_warmup_and_enter(QJSWasmFrame *wf,
             b->wjit_state = QJS_WJIT_DECLINED;
         return -1;
     }
+    if (unlikely(!qjs_wjit_allow_standalone_l1(rt))) {
+        b->wjit_slot = 0;
+        return -1;
+    }
     if (unlikely(!qjs_wasm_debug_inactive(rt)))
         return -1;
 
@@ -3264,6 +3268,10 @@ static __attribute__((noinline, cold)) int qjs_wjit_top_entry(QJSWasmFrame *wf, 
         qjs_wasm_next_wf = wf;
         return 0;
     }
+    if (unlikely(!qjs_wjit_allow_standalone_l1(wf->rt))) {
+        qjs_wasm_next_wf = wf;
+        return 0;
+    }
     if (wf->cur_pc == b->byte_code_buf &&
         (b->wjit_state >= QJS_WJIT_L1 || ++b->wjit_slot >= qjs_wjit_hot_thresh)) {
         int wrc = qjs_wjit_dispatch_cold(wf, 0);
@@ -3326,7 +3334,20 @@ QJS_WJIT_EXPORT("QJS_WasmJitGetStats")
 uint32_t QJS_WasmJitGetStats(uint32_t *out_stats8)
 {
     int mode = (qjs_wjit_env_mode < 0) ? 1 : (int)qjs_wjit_env_mode;
-    uint32_t active = (mode == 0) ? 0u : (mode == 2 || qjs_wjit_host_compile_cb <= 0) ? 1u : 2u;
+    uint32_t active;
+    if (mode == 0) {
+        active = 0u;
+    } else if (mode == 1 && qjs_wjit_host_compile_cb > 0) {
+        active = 2u;
+    } else {
+#ifdef QJS_WASM_PORTABLE_WJIT
+        active = 1u;
+#else
+        active = 0u;
+        if (mode == 2 || qjs_wjit_env_explicit_on || qjs_turbo_default_jit_disabled() == 0)
+            active = 1u;
+#endif
+    }
     if (out_stats8) {
         out_stats8[QJS_WJIT_STAT_ACTIVE_LAYER] = active;
         out_stats8[QJS_WJIT_STAT_L1_COMPILED] = qjs_wjit_stat_l1_compiled;

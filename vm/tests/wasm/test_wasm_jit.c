@@ -738,5 +738,52 @@ int main(void)
         JS_FreeRuntime(ev_rt);
         assert(ev_ta.live_allocs == 0 && ev_ta.live_bytes == 0);
     }
+
+    /* 5. Verify per-runtime QJS_TURBO_OPT_JIT_ON promotes to Layer 2 even when
+     *    process default is QJS_TURBO_OPT_JIT_OFF (Gate A-3 qjs_wjit_mode_rt parity). */
+    if (active_layer == 2u) {
+        QJSTurboOptions def_off;
+        QJS_TurboOptionsInit(&def_off);
+        def_off.flags = QJS_TURBO_OPT_JIT_OFF;
+        assert(QJS_SetTurboDefaults(&def_off) == 0);
+
+        TrackAlloc rt_ta = {0};
+        JSRuntime *rt_on = JS_NewRuntime2(&track_mf, &rt_ta);
+        assert(rt_on != NULL);
+        QJSTurboOptions rt_opts;
+        QJS_TurboOptionsInit(&rt_opts);
+        rt_opts.flags = QJS_TURBO_OPT_JIT_ON;
+        assert(JS_SetRuntimeTurboOptions(rt_on, &rt_opts) == 0);
+
+        JSContext *ctx_on = JS_NewContext(rt_on);
+        assert(ctx_on != NULL);
+        uint32_t lb[QJS_WJIT_STAT_COUNT] = {0}, la[QJS_WJIT_STAT_COUNT] = {0};
+        (void)QJS_WasmJitGetStats(lb);
+        const char *l2_js = "function rtOnLoop(n) {\n"
+                            "  let s = 0;\n"
+                            "  for (let i = 0; i < n; i++) s = (s + (i * 3)) | 0;\n"
+                            "  return s;\n"
+                            "}\n"
+                            "let acc = 0;\n"
+                            "for (let k = 0; k < 60; k++) acc = (acc + rtOnLoop(40)) | 0;\n"
+                            "acc;\n";
+        JSValue rv = JS_Eval(ctx_on, l2_js, strlen(l2_js), "<wjit-rt-on-l2>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(rv));
+        int32_t rval = 0;
+        assert(JS_ToInt32(ctx_on, &rval, rv) == 0 && rval == 140400);
+        JS_FreeValue(ctx_on, rv);
+        (void)QJS_WasmJitGetStats(la);
+        assert(la[QJS_WJIT_STAT_L2_COMPILED] > lb[QJS_WJIT_STAT_L2_COMPILED]);
+        assert(la[QJS_WJIT_STAT_L2_ENTRIES] > lb[QJS_WJIT_STAT_L2_ENTRIES]);
+
+        JS_FreeContext(ctx_on);
+        JS_FreeRuntime(rt_on);
+        assert(rt_ta.live_allocs == 0 && rt_ta.live_bytes == 0);
+
+        QJSTurboOptions def_rst;
+        QJS_TurboOptionsInit(&def_rst);
+        def_rst.flags = QJS_TURBO_OPT_JIT_DEFAULT;
+        assert(QJS_SetTurboDefaults(&def_rst) == 0);
+    }
     return 0;
 }
