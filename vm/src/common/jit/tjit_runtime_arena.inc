@@ -190,15 +190,9 @@ static TJitRuntime *tjit_ensure_runtime_ex(JSRuntime *rt, bool ignore_default)
     }
     jrt->owner_rt = rt;
     memset(jrt->prop_bkt_by_size_idx, 0xFF, sizeof(jrt->prop_bkt_by_size_idx));
-    for (uint32_t mb = 0; mb < 6u; mb++)
-        jrt->med_fsize_by_bkt[mb] =
-            (uint16_t)(((1024u << mb) - (uint32_t)sizeof(JSMallocBlockHeader)) +
-                       (uint32_t)MALLOC_OVERHEAD);
     for (uint32_t si = 0; si < JS_ARENA_BLOCK_SIZE_COUNT && si < 32u; si++) {
         uint32_t bsz = (uint32_t)arena_block_sizes[si];
         uint32_t ubytes = bsz - (uint32_t)sizeof(JSMallocBlockHeader);
-        jrt->arena_bsize_by_idx[si] = (uint16_t)bsz;
-        jrt->arena_fsize_by_idx[si] = (uint16_t)(ubytes + (uint32_t)MALLOC_OVERHEAD);
         uint32_t pslots = ubytes / (uint32_t)sizeof(JSProperty);
         uint32_t vslots = ubytes / (uint32_t)sizeof(JSValue);
         jrt->prop_slots_by_size_idx[si] = (pslots > 255u) ? 255u : (uint8_t)pslots;

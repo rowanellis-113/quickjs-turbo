@@ -698,14 +698,10 @@ typedef struct TJitRuntime {
     uint64_t prom_new_std_epoch;
     uint8_t *fclosure_fast_stub;
     void *clos_site_chunks;
-    uint16_t arena_bsize_by_idx[32];
-    uint16_t arena_fsize_by_idx[32];
-    uint32_t rec_obj_depth;
-    uint32_t y1_pad0;
     uint64_t last_ic_prune_epoch;
     void *map_rec_pool[1024];
     uint32_t map_rec_pool_n;
-    uint16_t med_fsize_by_bkt[6];
+    uint32_t map_rec_pad;
     void *shape_pool[4][512];
     uint32_t shape_pool_n[4];
     uint8_t *cmp_br_reg_stub[10];
