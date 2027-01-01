@@ -16,7 +16,7 @@ extern int JS_FrameInterp(struct JSFrameRegisterState *);
 extern unsigned char qjs_aarch64_vm_end[];
 static JSContext *caller, *foreign, *expected_context;
 static JSValue nested, caller_error, foreign_error;
-static int expect_vm, direct, pre_steps, method_case;
+static int expect_vm;
 static unsigned observations, coercions, cases;
 
 static JSValue checked(JSContext *ctx, JSValue value)
@@ -186,7 +186,6 @@ static void check_case(JSValue driver, JSValue function, JSValue x, JSValue y, i
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    direct = !strcmp(argv[1], "native");
     expect_vm = strcmp(argv[1], "register-off") && strcmp(argv[1], "legacy");
     JSRuntime *rt = JS_NewRuntime();
     assert(rt);
@@ -263,14 +262,8 @@ int main(int argc, char **argv)
     JSValue object = JS_NewObject(caller);
     assert(JS_SetPropertyStr(caller, object, "fn", JS_DupValue(caller, functions[0])) == 1);
     JSValue method = eval(caller, "(function(o,x,y){return o.fn(x,y);})");
-    int live_method = !ARM_HAS_PROPERTY_IC || getenv("QJS_DISABLE_AARCH64_PROPERTY_IC") ||
-                      getenv("QJS_DISABLE_PROPERTY_IC");
-    pre_steps = expect_vm && !live_method;
-    method_case = 1;
     expected_context = foreign;
     check_case(method, object, JS_NewInt32(caller, 2), JS_NewInt32(caller, 7), 5, 0, 0);
-    pre_steps = 0;
-    method_case = 0;
     JS_FreeValue(caller, method);
     JS_FreeValue(caller, object);
     JSValue factory = eval(caller, "(function(f){return new Proxy(f,{});})");

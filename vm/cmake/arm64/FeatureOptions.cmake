@@ -14,8 +14,7 @@ option(QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION
 option(QJS_INTERP_FRAME_ITERATORS "Complete synchronous iterator/checkpoint and dense-array family"
        ON)
 option(QJS_INTERP_FRAME_CALL_FORWARD "Logical Function.call forwarding family" ON)
-option(QJS_INTERP_FRAME_ARRAY_SORT "Complete array copy and default/cached/prepared sort C owners"
-       ON)
+option(QJS_INTERP_FRAME_ARRAY_SORT "Complete array copy and default string sort C owners" ON)
 option(QJS_INTERP_FRAME_NATIVE_NULL_PROTO
        "Complete native null-prototype admission and warm allocation" ON)
 option(QJS_INTERP_FRAME_ARGUMENTS "Shared argument root,child and object owners" ON)

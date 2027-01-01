@@ -10,9 +10,8 @@
 #endif
 #include "../native_oom_allocator.h"
 typedef struct Observer {
-    unsigned calls, hits, reuse, gc, reentry;
+    unsigned calls, gc, reentry;
     int exercise;
-    uintptr_t first[4];
     JSContext *other;
     JSValue nested;
 } Observer;
@@ -102,8 +101,7 @@ static JSValue function(JSContext *ctx, const char *name)
 }
 static void reset(Observer *o)
 {
-    o->calls = o->hits = o->reuse = 0;
-    memset(o->first, 0, sizeof(o->first));
+    o->calls = 0;
 }
 static unsigned interrupts;
 static int interrupt(JSContext *ctx, void *opaque)
@@ -127,7 +125,7 @@ static void semantics(void)
     JSValue foreign = evaluate(o.other, "Array.prototype.sort");
     assert(JS_SetPropertyStr(ctx, global, "foreignSort", foreign) > 0);
     JS_FreeValue(ctx, global);
-    unsigned total = 0, reused = 0;
+    unsigned total = 0;
     const char *names[] = {"numbers", "objects", "cross", "external"};
     for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
         JSValue fn = function(ctx, names[n]);
@@ -149,10 +147,7 @@ static void semantics(void)
         for (unsigned i = 0; i < 3; ++i) {
             reset(&o);
             validate(ctx, JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL));
-            if (o.hits)
-                fprintf(stderr, "SORT_FALLBACK_CASE %s pass=%u calls=%u hits=%u\n", fallbacks[n], i,
-                        o.calls, o.hits);
-            assert(!o.hits);
+            assert(o.calls);
         }
         JS_FreeValue(ctx, fn);
     }
@@ -187,8 +182,8 @@ static void semantics(void)
     JS_FreeContext(o.other);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
-    printf("LINUX_SORT_SEMANTICS_OK hits=%u reuse=%u gc=%u reentry=%u interrupts=%u\n", total,
-           reused, o.gc, o.reentry, interrupts);
+    printf("LINUX_SORT_SEMANTICS_OK calls=%u gc=%u reentry=%u interrupts=%u\n", total, o.gc,
+           o.reentry, interrupts);
 }
 static unsigned failures, injected;
 static int growth_fault;

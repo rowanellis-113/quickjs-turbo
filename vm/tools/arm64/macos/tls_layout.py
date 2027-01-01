@@ -1,7 +1,7 @@
 """Single source of truth for the unified macOS ARM64 Darwin TLV layout.
 
 Consolidates all hot _Thread_local caches (ASM fast-VM ICs, shared C-call anchor
-slot, FastGetField/CompoundLeaf caches, and RegExp/framework caches) into one
+slot, FastGetField cache, and RegExp/framework caches) into one
 64-byte aligned _Thread_local struct (QJSMacosArm64FastVMTLS) accessed via a
 lock-free 4-slot reclaimable tpidrro_el0 TSD cache or the VM's cached tls_base
 register slot ([x29, #112]), preventing Apple Clang GlobalOpt TLV scalarization

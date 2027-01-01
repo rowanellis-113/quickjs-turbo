@@ -100,9 +100,7 @@ def generate(
     *,
     include_dense=True,
     include_append=True,
-    stack_pointer_stmt="QJS_STACK_POINTER(sp);",
 ):
-    del stack_pointer_stmt
     from common.paths import source_file, source_text
 
     raw = source_file(source, "quickjs.c").read_text()

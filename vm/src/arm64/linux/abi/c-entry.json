@@ -7,7 +7,7 @@
     "src/arm64/linux/interpreter-c-entry.inc": "dab8588264d1e92310f6d23bca24c30a2f60b69c1071e8d44da1f52331bdc7a6",
     "tools/arm64/vm/c_entry.py": "c0090796591a35c68d06b6fd392eb159b74b8a4b24fa63285c10846dea5b5ac0",
     "tools/common/elf/builtin_workers.py": "905764cae5f30863f80acd7ef53aa00f274e4ae95387baa7549210122f38914a",
-    "tools/common/elf/array_workers.py": "bd387d8d3890a7c24b4233c02824c3963db2dce44608b4995942dc05bbb8b0ce",
+    "tools/common/elf/array_workers.py": "87380176341944e0b024d2b3b6317880a5d3cb970b2119256b98d79bc09d6e20",
     "src/common/kernel/slice-native.inc": "50943c189498d2cb31c8cd9a38cecfea1a7beb73e90902dad53e3db0edf9547e",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
     "src/common/call/interpreter-shared-types.inc": "3c221bce68db0e433c44f11c8c59132e0988514ea6f4d514f5bca39320d7fae6",

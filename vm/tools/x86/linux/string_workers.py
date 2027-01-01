@@ -200,13 +200,7 @@ def generate(source, output, core, adapter, layout):
     boundary = "/* Native compound interpreter entry."
     if locale.count(boundary) != 1:
         raise ValueError("Review ordinary locale kernel and compound-entry dependency")
-    if layout["property_ic"]:
-        locale = (
-            "#define QJS_ENABLE_LOCALE_COMPARE_COMPOUND 1\n"
-            "#define COMPOUND_NOINLINE LINUX_STRING_CODE\n" + locale
-        )
-    else:
-        locale = locale[: locale.index(boundary)]
+    locale = locale[: locale.index(boundary)]
     locale = locale.replace(".qjslfm", ".bss.qjs_strings")
     locale = locale.replace(
         "JSValue JS_FrameLocaleCompare(", "LINUX_STRING_CODE JSValue JS_FrameLocaleCompare(", 1
@@ -366,8 +360,7 @@ int JS_FrameLinuxStringConcat(JSFrameRegisterState *);
             "JS_FrameSmallCharCleanupGC",
             "JS_FrameStringIndexStep",
             "JS_FrameLinuxStringSlow",
-        ]
-        + (["JS_FrameLocaleCompareCompound"] if layout["property_ic"] else []),
+        ],
         equality=dict(
             route="existing common js_eq_slow body",
             body_sha256=hashlib.sha256(equality.encode()).hexdigest(),
@@ -389,7 +382,7 @@ int JS_FrameLinuxStringConcat(JSFrameRegisterState *);
         ],
         private_types="actual core/frame types;no private compiler clones or guessed runtime bytes",
         compound=dict(
-            enabled=bool(layout["property_ic"]),
+            enabled=False,
             source_sha256=hashlib.sha256(
                 (source / "src/common/string/locale-compare.inc").read_bytes()
             ).hexdigest(),

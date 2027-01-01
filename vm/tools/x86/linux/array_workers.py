@@ -11,5 +11,4 @@ def generate(source, output, core, adapter, *, include_dense=True, include_appen
         adapter,
         include_dense=include_dense,
         include_append=include_append,
-        stack_pointer_stmt='__asm__ volatile("movq %%rsp, %0" : "=r"(sp));',
     )

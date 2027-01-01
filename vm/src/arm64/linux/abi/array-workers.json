@@ -2,7 +2,7 @@
   "schema": 1,
   "target": "Linux/glibc/GCC AAPCS64",
   "source_owners": {
-    "tools/common/elf/array_workers.py": "bd387d8d3890a7c24b4233c02824c3963db2dce44608b4995942dc05bbb8b0ce",
+    "tools/common/elf/array_workers.py": "87380176341944e0b024d2b3b6317880a5d3cb970b2119256b98d79bc09d6e20",
     "src/common/array/copy-grow.inc": "640f712e1b17382ed18ca441e1d785f86a8b60c96d5b0c9bceb04bed55c6359b",
     "src/common/array/default-string-sort.inc": "2fcb9b159fd4f0fab2979844ddfd1bd2e48c6662c5f569fc37d15e2a47c77e9c",
     "src/common/call/quickjs-interpreter-shared.inc": "32be26d3359ee80642d91910d0cf70488ecc581bd848f0e5abc122c3b16ee80c"

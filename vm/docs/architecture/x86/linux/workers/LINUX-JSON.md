@@ -42,13 +42,11 @@ remain safe under those live checks. Linux uses compiler-generated SysV C;
 the Windows leaf-selector assembly and its offsets are not reused.
 
 ## Controls and normal tests
-Use a fresh process: controls are cached. QJS_JSON_MODE=127 selects the original
-JSON path. The presence-disable controls, including value0, are:
-  QJS_DISABLE_JSON_REVIVER_VALUE / QJS_DISABLE_JSON_VALUE_PREPARED
-  QJS_DISABLE_JSON_REVIVER_SOURCE / QJS_DISABLE_JSON_SOURCE_PREPARED
-  QJS_DISABLE_JSON_SOURCE_CODEUNITS / QJS_DISABLE_JSON_CALLBACK_WRITE
-  QJS_DISABLE_JSON_DIRECT_QUOTE / QJS_DISABLE_JSON_TOJSON_SLOT
-Shared prepared-callback, arity and register-interpreter controls also apply.
+Use a fresh process: controls are cached. `QJS_JSON_MODE=127` selects the original
+JSON path (`JSON_NO_SIMD=32`, `JSON_NO_CACHE=4`, `JSON_NO_STRINGIFY=8`, `JSON_NO_DIRECT=16`).
+(The callback/reviver island presence-disable controls were retired in Phase 2B along
+with `src/common/kernel/json-callback.inc` and `tools/common/c_extract/json_callback_c.py`.)
+Register-interpreter controls also apply.
 
   bash tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-native
   ctest --test-dir build/linux-native --output-on-failure -R '^linux-native-json-'

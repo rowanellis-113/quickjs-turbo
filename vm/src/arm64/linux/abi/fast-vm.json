@@ -35,7 +35,7 @@
     "src/common/linux/virtual-arguments-fast.inc": "2bc5f788f4a85dcc7c612eacd8784f2ed7006bb2f996a6e810f8ba69d86fcaaf",
     "src/arm64/linux/interpreter-literals-fast.inc": "d4fb69d659a5b8b4442f2b14c080d20febbef4b3c4ba873ed650145f22964b11",
     "src/arm64/linux/interpreter-c-entry-fast.inc": "c34643c168c5141eef3312b5bd1e6331be38d17b7e9c6e62d61ac5e0c12b55b2",
-    "src/arm64/linux/interpreter-call-leaves-fast.inc": "7c89c97d73c6ec8181508035d6883b389ca8922dec136bce944dbd6fa5013d93"
+    "src/arm64/linux/interpreter-call-leaves-fast.inc": "3b8c991883a218ca88bb89bb7fbe80cdcca76f8973de123bd05c23247614d92e"
   },
   "physical_frame_growth": 0,
   "public_ABI_growth": 0

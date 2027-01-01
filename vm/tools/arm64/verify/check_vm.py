@@ -825,51 +825,6 @@ def main():
         "JS_FrameLongValidate",
         "js_frame_large_select",
     )
-    instrumented = False
-    if instrumented and scalar["enabled"]:
-        names += ("qjs_aarch64_vm_scalar_counts",)
-    if instrumented and call_leaves["enabled"]:
-        names += ("qjs_aarch64_vm_call_leaf_counts",)
-    if instrumented and stack_insert["enabled"]:
-        names += ("qjs_aarch64_vm_stack_insert_count",)
-    if instrumented and strings["enabled"]:
-        names += ("qjs_aarch64_vm_string_counts",)
-    if instrumented and (numeric["numeric"]["enabled"] or numeric["projection"]["enabled"]):
-        names += ("qjs_aarch64_vm_numeric_counts",)
-    if instrumented and literals["enabled"]:
-        names += ("qjs_aarch64_vm_literal_counts",)
-    if instrumented and indexed["enabled"]:
-        names += ("qjs_aarch64_vm_indexed_counts",)
-    if instrumented and varargs["enabled"]:
-        names += ("qjs_aarch64_vm_varargs_counts",)
-    if instrumented:
-        names += (
-            "qjs_aarch64_vm_primitive_counts",
-            "qjs_aarch64_vm_store_counts",
-            "qjs_aarch64_vm_global_counts",
-        )
-        names += ("qjs_aarch64_vm_property_counts", "qjs_aarch64_vm_opcode_counts")
-        names += ("qjs_aarch64_vm_host_return_counts", "qjs_aarch64_vm_publication_extended_counts")
-        names += ("qjs_aarch64_vm_c_entry", "qjs_aarch64_vm_c_entry_counts")
-        names += ("qjs_aarch64_vm_publication_counts",)
-        names += (
-            "qjs_aarch64_vm_function_info",
-            "qjs_aarch64_vm_function_code",
-            "qjs_aarch64_vm_comparison_counts",
-            "qjs_aarch64_vm_constructor_counts",
-            "qjs_aarch64_vm_iterator_counts",
-        )
-        names += (
-            "qjs_aarch64_json_vector_loaded",
-            "qjs_aarch64_json_vector_stored",
-            "qjs_aarch64_json_vector_counts",
-        )
-        names += ("qjs_aarch64_regexp_worker_kind",)
-        names += (
-            "qjs_aarch64_vm_regexp_started",
-            "qjs_aarch64_vm_regexp_count",
-            "qjs_aarch64_vm_quota",
-        )
     frames = subprocess.check_output(
         [str(a.readelf), "-W", "--debug-dump=frames", image], text=True
     )

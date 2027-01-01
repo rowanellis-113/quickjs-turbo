@@ -48,9 +48,9 @@ observations;words5,6,7 count owned,provided and missing native producers.
 Words8,9,10 count prepared leaves,typed C commits and native prepared owns. No
 frame/state/runtime field,strong root or release-build counter was added.
 
-Public fixture tests/aarch64/forward-owned.c checks seven actual execution
-cohorts,including zero argc,extra arguments and bounds failure,against native,
-component and outer controls. The original public host retains all ownership,
+Public host fixture `tests/common/linux/native_linux_call_forward.c` (`tests/aarch64/forward-owned.c`
+was retired in Phase 2B alongside the borrow micro-variants and ARM64 VM instrumentation)
+retains all ownership,
 capture,GC,cross-realm reentry,exception stack,interrupt,OOM and quota checks.
 Natural read-only debugger proofs bind the emitted layout,actual child and
 logical frames,root/pending/PC/SP,exact quota/realm polls,and preserved AAPCS64

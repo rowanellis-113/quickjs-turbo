@@ -4,7 +4,7 @@
   "source_owners": {
     "tools/common/c_extract/call_forward_c.py": "04acb7c0a43daef064cf5831b1b583e04756c5a77cc167335c34c7c159bde57f",
     "tools/common/c_extract/call_prepare_c.py": "469703ea77245bed325c2138fc8d0764548efdd050d05ada85127c9b957fa5f0",
-    "tools/common/elf/forwarding_c.py": "867f36f2690eb9bffe017dd731f12e2607457d0e081a39be2e14c3e11e54657a",
+    "tools/common/elf/forwarding_c.py": "bb8bd48a4bcdae1602324cd3f92e750e9b44eb7ffe109f8a290a5fe44b9881d2",
     "src/common/call/interpreter-retained-context.inc": "51979d33863b5715a5904dd0d94cba5e98fd5618e495295bb0b2ed9753e59c73",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
     "src/arm64/linux/interpreter-forward.inc": "bf0d57169bb65ac6155afc9af5171922f7eb814dd3615b1173064734023eaf31",

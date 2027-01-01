@@ -99,12 +99,7 @@ static void check_name(JSContext *ctx, JSValue function)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    int native = strcmp(argv[1], "register-off") && strcmp(argv[1], "legacy");
-    int capture_off = !strcmp(argv[1], "capture-off") || !strcmp(argv[1], "capture-zero");
-    int missing_off = !strcmp(argv[1], "missing-off") || !strcmp(argv[1], "missing-zero");
-    int owned_off = !strcmp(argv[1], "owned-off");
-    int window_off = !strcmp(argv[1], "window-off");
-    int name_off = !strcmp(argv[1], "name-off") || !strcmp(argv[1], "name-zero");
+    (void)argv;
     JSRuntime *rt = JS_NewRuntime();
     assert(rt);
     JS_SetMaxStackSize(rt, 4 * 1024 * 1024);

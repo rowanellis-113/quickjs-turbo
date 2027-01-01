@@ -2046,23 +2046,7 @@ endforeach()
 foreach(_wb_mode on off-zero write-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-prepared-oom-${_wb_mode})
 endforeach()
-foreach(
-    _wb_mode
-    on
-    mode127
-    value-off
-    source-off
-    codeunits-off
-    write-off
-    quote-off
-    slot-off
-    prepared-off
-    arity-off
-    source-prepared-off
-    value-prepared-off
-    no-simd
-    no-cache
-    register-off)
+foreach(_wb_mode on mode127 no-simd no-cache register-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-${_wb_mode})
 endforeach()
 list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-oom-on)

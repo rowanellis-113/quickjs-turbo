@@ -1,7 +1,7 @@
 """Single source of truth for the Android ARM64 unified fast-VM TLS IC layout.
 
 Consolidates all hot _Thread_local caches (ASM fast-VM ICs, shared C-call anchor
-slot, FastGetField/CompoundLeaf caches, and RegExp/framework caches) into one
+slot, FastGetField cache, and RegExp/framework caches) into one
 64-byte aligned _Thread_local struct (QJSAndroidArm64FastVMTLS) accessed via a
 lock-free 4-slot tpidr_el0 cache (covering main JS + Reanimated/worker threads).
 This removes all ELF local-exec (:tprel_*) relocations AND eliminates Android

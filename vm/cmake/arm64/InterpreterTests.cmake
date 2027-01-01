@@ -1841,14 +1841,6 @@ if(QJS_INTERP_FRAME_STRING_WORKERS)
                 interpreter-aarch64-native-string-locale-${label}
                 PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
                            "LOCALE_COMPARE 67789 PASS" TIMEOUT 180)
-            if(TARGET aarch64-string-paths)
-                add_test(NAME interpreter-aarch64-native-string-paths-${label}
-                         COMMAND aarch64-string-paths)
-                set_tests_properties(
-                    interpreter-aarch64-native-string-paths-${label}
-                    PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_STRING_PATHS_OK" TIMEOUT 180)
-            endif()
             if(component STREQUAL "ON"
                OR component STREQUAL "SMALL_CHAR_CACHE"
                OR component STREQUAL "REGISTER_INTERP"
@@ -1971,20 +1963,7 @@ add_test(
 include(CheckIncludeFile)
 check_include_file("execinfo.h" QJS_HAVE_EXECINFO_H)
 if(NOT QJS_HAVE_EXECINFO_H)
-    foreach(
-        _qjs_bt_target IN
-        ITEMS aarch64-reference-stores
-              aarch64-property-prototypes
-              aarch64-property-primitives
-              aarch64-c-return
-              aarch64-c-invoke-observer
-              aarch64-publication
-              aarch64-regexp-opcode
-              aarch64-prepared-callback
-              aarch64-class-host
-              aarch64-host-call
-              aarch64-return-alias
-              interpreter-aarch64-register-vm)
+    foreach(_qjs_bt_target IN ITEMS aarch64-prepared-callback aarch64-class-host)
         if(TARGET ${_qjs_bt_target})
             target_include_directories(
                 ${_qjs_bt_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/musl-compat")
@@ -2013,7 +1992,7 @@ get_property(
 foreach(_arm_t IN LISTS _qjs_arm_all_tests)
     if(_arm_t
        MATCHES
-       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-(api|oom|quota)-|array-copy-host-off-|sort-|arguments-(access($|-)|ready($|-)|forward($|-)|constructor-on$|virtual$)|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-|register-vm-)"
+       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-(api|oom|quota)-|array-copy-host-off-|sort-|arguments-(access($|-)|constructor-on$|virtual$)|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-)"
     )
         set_property(
             TEST ${_arm_t}
