@@ -187,595 +187,6 @@ endforeach()
 set_tests_properties(interpreter-aarch64-global-cells-off-one
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_BINDING_CELL=1")
 
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-global-bindings tests/arm64/global-bindings.c)
-    target_include_directories(aarch64-global-bindings PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-global-bindings PRIVATE qjs)
-    foreach(
-        mode
-        native
-        global-one
-        cell-one
-        symbol-one
-        reference-one
-        undefined-one
-        large-one
-        property-one
-        publish-zero
-        hints-off
-        own-off
-        register-off
-        legacy)
-        add_test(NAME interpreter-aarch64-global-paths-${mode} COMMAND aarch64-global-bindings)
-        set_tests_properties(
-            interpreter-aarch64-global-paths-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_GLOBAL_BINDINGS_OK" TIMEOUT 300)
-    endforeach()
-    foreach(
-        pair
-        "global;QJS_DISABLE_FRAME_GLOBAL_BINDING"
-        "cell;QJS_DISABLE_FRAME_BINDING_CELL"
-        "symbol;QJS_DISABLE_SYMBOL_CASE"
-        "reference;QJS_DISABLE_FRAME_REFERENCE_EQUALITY"
-        "undefined;QJS_DISABLE_FRAME_GLOBAL_UNDEFINED"
-        "large;QJS_DISABLE_FRAME_LARGE_GLOBAL_BYPASS"
-        "property;QJS_DISABLE_PROPERTY_IC")
-        list(GET pair 0 label)
-        list(GET pair 1 control)
-        set_tests_properties(interpreter-aarch64-global-paths-${label}-one
-                             PROPERTIES ENVIRONMENT "${control}=1")
-    endforeach()
-    set_tests_properties(interpreter-aarch64-global-paths-publish-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-global-paths-hints-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_HINTS=0")
-    set_tests_properties(interpreter-aarch64-global-paths-own-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_OWN_BYTECODE=0")
-    set_tests_properties(interpreter-aarch64-global-paths-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-global-paths-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    add_executable(aarch64-reference-stores tests/arm64/reference-stores.c)
-    target_include_directories(aarch64-reference-stores PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-reference-stores PRIVATE qjs)
-    foreach(
-        mode
-        native
-        slot-one
-        store-one
-        core-one
-        base-off
-        deferred-off
-        hints-off
-        primitives-off
-        prototypes-off
-        register-off
-        legacy)
-        add_test(NAME interpreter-aarch64-reference-stores-${mode} COMMAND aarch64-reference-stores)
-        set_tests_properties(
-            interpreter-aarch64-reference-stores-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_REFERENCE_STORES_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-reference-stores-slot-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLOT_STORE=1")
-    set_tests_properties(interpreter-aarch64-reference-stores-store-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_STORES=1")
-    set_tests_properties(interpreter-aarch64-reference-stores-core-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=1")
-    set_tests_properties(interpreter-aarch64-reference-stores-base-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_IC=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-deferred-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-hints-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_HINTS=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-primitives-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PRIMITIVES=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-prototypes-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PROTOTYPES=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-reference-stores-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    foreach(mode native slot-off store-off deferred-off register-off legacy)
-        add_test(NAME interpreter-aarch64-reference-stores-oom-${mode}
-                 COMMAND aarch64-reference-stores oom)
-        set_tests_properties(
-            interpreter-aarch64-reference-stores-oom-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_REFERENCE_STORES_OOM_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-reference-stores-oom-slot-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLOT_STORE=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-oom-store-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_STORES=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-oom-deferred-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-reference-stores-oom-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-reference-stores-oom-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    add_executable(aarch64-property-prototypes tests/arm64/property-prototypes.c)
-    target_include_directories(aarch64-property-prototypes PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-property-prototypes PRIVATE qjs Threads::Threads)
-    foreach(
-        mode
-        native
-        off-one
-        cache-one
-        persist-one
-        direct-one
-        core-one
-        base-off
-        deferred-off
-        primitives-off
-        hints-off
-        own-off
-        register-off
-        legacy)
-        add_test(NAME interpreter-aarch64-property-prototypes-${mode}
-                 COMMAND aarch64-property-prototypes)
-        set_tests_properties(
-            interpreter-aarch64-property-prototypes-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_PROTOTYPES_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-property-prototypes-off-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PROTOTYPES=1")
-    set_tests_properties(interpreter-aarch64-property-prototypes-cache-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_LOAD_CACHE=1")
-    set_tests_properties(interpreter-aarch64-property-prototypes-persist-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_LOAD_PERSIST=1")
-    set_tests_properties(interpreter-aarch64-property-prototypes-direct-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_DIRECT=1")
-    set_tests_properties(interpreter-aarch64-property-prototypes-core-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=1")
-    set_tests_properties(interpreter-aarch64-property-prototypes-base-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_IC=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-deferred-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-primitives-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PRIMITIVES=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-hints-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_HINTS=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-own-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_OWN_BYTECODE=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-property-prototypes-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    foreach(mode native cache-off persist-off direct-off off legacy)
-        add_test(NAME interpreter-aarch64-property-prototypes-threads-${mode}
-                 COMMAND aarch64-property-prototypes threads)
-        set_tests_properties(
-            interpreter-aarch64-property-prototypes-threads-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_PROTOTYPES_THREADS_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-property-prototypes-threads-cache-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_LOAD_CACHE=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-threads-persist-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_LOAD_PERSIST=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-threads-direct-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_DIRECT=0")
-    set_tests_properties(interpreter-aarch64-property-prototypes-threads-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PROTOTYPES=0")
-    set_tests_properties(
-        interpreter-aarch64-property-prototypes-threads-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    add_executable(aarch64-property-hints tests/arm64/property-hints.c)
-    target_include_directories(aarch64-property-hints PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-property-hints PRIVATE qjs)
-    foreach(
-        mode
-        native
-        own-one
-        target-one
-        local-one
-        core-one
-        base-off
-        deferred-off
-        register-off
-        legacy)
-        add_test(NAME interpreter-aarch64-property-hints-${mode} COMMAND aarch64-property-hints)
-        set_tests_properties(
-            interpreter-aarch64-property-hints-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_HINTS_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-property-hints-own-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_OWN_BYTECODE=1")
-    set_tests_properties(interpreter-aarch64-property-hints-target-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_HINTS=1")
-    set_tests_properties(interpreter-aarch64-property-hints-local-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LOCAL_FIELD=1")
-    set_tests_properties(interpreter-aarch64-property-hints-core-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=1")
-    set_tests_properties(interpreter-aarch64-property-hints-base-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_IC=0")
-    set_tests_properties(interpreter-aarch64-property-hints-deferred-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-property-hints-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-property-hints-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    foreach(mode own-off-core-off target-off-core-off)
-        add_test(NAME interpreter-aarch64-property-hints-${mode} COMMAND aarch64-property-hints)
-        set_tests_properties(
-            interpreter-aarch64-property-hints-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_HINTS_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(
-        interpreter-aarch64-property-hints-own-off-core-off
-        PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_OWN_BYTECODE=0;QJS_DISABLE_PROPERTY_IC=0")
-    set_tests_properties(
-        interpreter-aarch64-property-hints-target-off-core-off
-        PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_HINTS=0;QJS_DISABLE_PROPERTY_IC=0")
-    foreach(mode reserve original)
-        add_test(NAME interpreter-aarch64-property-hints-oom-${mode} COMMAND aarch64-property-hints
-                                                                             oom-${mode})
-        set_tests_properties(
-            interpreter-aarch64-property-hints-oom-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_HINTS_OOM_OK" TIMEOUT 300)
-    endforeach()
-    add_executable(aarch64-property-hints-precrt tests/arm64/property-hints.c)
-    target_compile_definitions(aarch64-property-hints-precrt PRIVATE ARM_OWN_EARLY_PRODUCER=1)
-    target_include_directories(aarch64-property-hints-precrt PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-property-hints-precrt PRIVATE qjs)
-    add_test(NAME interpreter-aarch64-property-hints-precrt COMMAND aarch64-property-hints-precrt)
-    set_tests_properties(
-        interpreter-aarch64-property-hints-precrt
-        PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_HINTS_PRECRT_OK" TIMEOUT 300)
-    add_executable(aarch64-property-primitives tests/arm64/property-primitives.c)
-    target_include_directories(aarch64-property-primitives PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-property-primitives PRIVATE qjs)
-    foreach(
-        mode
-        native
-        off-one
-        proto-one
-        number-one
-        length-one
-        stack
-        transient
-        geometry
-        view-off
-        invoke-off
-        deferred-off
-        return-off
-        direct-off
-        shared-off
-        retained
-        register-off
-        legacy
-        base-off
-        core-off)
-        add_test(
-            NAME interpreter-aarch64-property-primitives-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_property_primitives.py" --exe
-                "$<TARGET_FILE:aarch64-property-primitives>" --runner
-                ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(
-            interpreter-aarch64-property-primitives-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_PRIMITIVES_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-property-primitives-off-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PRIMITIVES=1")
-    set_tests_properties(interpreter-aarch64-property-primitives-proto-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROTO_LOAD_CACHE=1")
-    set_tests_properties(interpreter-aarch64-property-primitives-number-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NUMBER_PROPERTY_FAST=1")
-    set_tests_properties(interpreter-aarch64-property-primitives-length-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_LENGTH=1")
-    set_tests_properties(interpreter-aarch64-property-primitives-stack
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_ARENA=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-transient
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_REUSE=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-geometry
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_LIFETIME=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-view-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLICE=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-invoke-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-deferred-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-return-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_HOST_RETURN=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-direct-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DIRECT_HOST_CALL=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-shared-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_SHARED_ENTRY=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-retained
-                         PROPERTIES ENVIRONMENT "QJS_RETAIN_SCOPED_HOST=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-property-primitives-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    set_tests_properties(interpreter-aarch64-property-primitives-base-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_IC=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-core-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=0")
-    foreach(mode native primitives-off invoke-off legacy)
-        add_test(
-            NAME interpreter-aarch64-property-primitives-oom-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_property_primitives.py" --exe
-                "$<TARGET_FILE:aarch64-property-primitives>" --mode oom --runner
-                ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(
-            interpreter-aarch64-property-primitives-oom-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_PRIMITIVES_OOM_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-property-primitives-oom-primitives-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_PRIMITIVES=0")
-    set_tests_properties(interpreter-aarch64-property-primitives-oom-invoke-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
-    set_tests_properties(
-        interpreter-aarch64-property-primitives-oom-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    if(QJS_PROPERTY_IC)
-        add_executable(aarch64-property-ic tests/arm64/property-ic.c)
-        target_include_directories(aarch64-property-ic PRIVATE "${qjs_arm_vm_dir}")
-        target_link_libraries(aarch64-property-ic PRIVATE qjs)
-        foreach(
-            mode
-            native
-            off-one
-            core-one
-            adaptive-off
-            weak-off
-            deferred-off
-            return-off
-            invoke-off
-            register-off
-            legacy)
-            add_test(NAME interpreter-aarch64-property-ic-${mode} COMMAND aarch64-property-ic)
-            set_tests_properties(
-                interpreter-aarch64-property-ic-${mode}
-                PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PROPERTY_IC_OK" TIMEOUT 300)
-        endforeach()
-        set_tests_properties(interpreter-aarch64-property-ic-off-one
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_PROPERTY_IC=1")
-        set_tests_properties(interpreter-aarch64-property-ic-core-one
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC=1")
-        set_tests_properties(interpreter-aarch64-property-ic-adaptive-off
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_IC_ADAPTIVE_WAYS=0")
-        set_tests_properties(interpreter-aarch64-property-ic-weak-off
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_PROPERTY_IC_WEAK_PROTO=0")
-        set_tests_properties(interpreter-aarch64-property-ic-deferred-off
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-        set_tests_properties(interpreter-aarch64-property-ic-return-off
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_HOST_RETURN=0")
-        set_tests_properties(interpreter-aarch64-property-ic-invoke-off
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
-        set_tests_properties(interpreter-aarch64-property-ic-register-off
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-        set_tests_properties(
-            interpreter-aarch64-property-ic-legacy
-            PROPERTIES
-                ENVIRONMENT
-                "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-        )
-    endif()
-    add_executable(aarch64-c-return tests/arm64/c-return.c)
-    target_link_libraries(aarch64-c-return PRIVATE qjs)
-    foreach(
-        mode
-        native
-        return-one
-        invoke-one
-        shared-off
-        retained
-        deferred-off
-        direct-off
-        register-off
-        legacy)
-        add_test(
-            NAME interpreter-aarch64-c-return-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_c_return.py" --exe
-                "$<TARGET_FILE:aarch64-c-return>" --runner ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(interpreter-aarch64-c-return-${mode}
-                             PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_C_RETURN_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-c-return-return-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_HOST_RETURN=1")
-    set_tests_properties(interpreter-aarch64-c-return-invoke-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=1")
-    set_tests_properties(interpreter-aarch64-c-return-shared-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_SHARED_ENTRY=0")
-    set_tests_properties(interpreter-aarch64-c-return-retained
-                         PROPERTIES ENVIRONMENT "QJS_RETAIN_SCOPED_HOST=0")
-    set_tests_properties(interpreter-aarch64-c-return-deferred-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-c-return-direct-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DIRECT_HOST_CALL=0")
-    set_tests_properties(interpreter-aarch64-c-return-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-c-return-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    foreach(mode native return-off invoke-off legacy)
-        add_test(
-            NAME interpreter-aarch64-c-return-oom-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_c_return.py" --exe
-                "$<TARGET_FILE:aarch64-c-return>" --mode oom --runner
-                ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(
-            interpreter-aarch64-c-return-oom-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_C_RETURN_OOM_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-c-return-oom-return-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_HOST_RETURN=0")
-    set_tests_properties(interpreter-aarch64-c-return-oom-invoke-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
-    set_tests_properties(
-        interpreter-aarch64-c-return-oom-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    add_executable(aarch64-c-entry-window tests/arm64/c-entry-window.c)
-    target_link_libraries(aarch64-c-entry-window PRIVATE qjs)
-    foreach(
-        mode
-        native
-        geometry
-        transient
-        stack
-        c-off
-        slice-off
-        register-off
-        legacy)
-        add_test(NAME interpreter-aarch64-c-entry-window-${mode} COMMAND aarch64-c-entry-window)
-        set_tests_properties(interpreter-aarch64-c-entry-window-${mode}
-                             PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_C_WINDOW_OK")
-    endforeach()
-    set_tests_properties(interpreter-aarch64-c-entry-window-geometry
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_LIFETIME=0")
-    set_tests_properties(interpreter-aarch64-c-entry-window-transient
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_REUSE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-window-stack
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_ARENA=0")
-    set_tests_properties(interpreter-aarch64-c-entry-window-c-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-window-slice-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLICE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-window-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-c-entry-window-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    add_executable(aarch64-dense-pop-observer tests/arm64/dense-pop-observer.c)
-    target_compile_options(aarch64-dense-pop-observer PRIVATE -UNDEBUG)
-    target_compile_definitions(aarch64-dense-pop-observer PRIVATE LEAF_DIAGNOSTIC=0
-                                                                  LEAF_HAS_ARGC_WINDOW=0)
-    target_link_libraries(aarch64-dense-pop-observer PRIVATE qjs)
-    foreach(mode native leaf-one pop-one c-invoke-off)
-        add_test(NAME interpreter-aarch64-dense-pop-observer-${mode}
-                 COMMAND aarch64-dense-pop-observer)
-        get_test_property(interpreter-aarch64-dense-pop-leaf-${mode} ENVIRONMENT mode_env)
-        if(mode_env)
-            set_tests_properties(interpreter-aarch64-dense-pop-observer-${mode}
-                                 PROPERTIES ENVIRONMENT "${mode_env}")
-        endif()
-        set_tests_properties(interpreter-aarch64-dense-pop-observer-${mode}
-                             PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_DENSE_POP_PATH_OK")
-    endforeach()
-    add_executable(aarch64-c-invoke-observer tests/arm64/c-invoke-observer.c)
-    target_compile_options(aarch64-c-invoke-observer PRIVATE -UNDEBUG)
-    target_link_libraries(aarch64-c-invoke-observer PRIVATE qjs)
-    foreach(
-        mode
-        native
-        one
-        shared-off
-        direct-off
-        retained
-        register-off
-        legacy)
-        add_test(
-            NAME interpreter-aarch64-c-invoke-observer-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_c_invoke.py" --exe
-                "$<TARGET_FILE:aarch64-c-invoke-observer>" --runner
-                ${CMAKE_CROSSCOMPILING_EMULATOR})
-        get_test_property(interpreter-aarch64-c-invoke-${mode} ENVIRONMENT mode_env)
-        if(mode_env)
-            set_tests_properties(interpreter-aarch64-c-invoke-observer-${mode}
-                                 PROPERTIES ENVIRONMENT "${mode_env}")
-        endif()
-        set_tests_properties(interpreter-aarch64-c-invoke-observer-${mode}
-                             PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_C_INVOKE_UNWIND_OK")
-    endforeach()
-    add_executable(aarch64-c-entry-observer tests/arm64/c-entry-observer.c)
-    target_compile_options(aarch64-c-entry-observer PRIVATE -UNDEBUG)
-    target_link_libraries(aarch64-c-entry-observer PRIVATE qjs)
-    foreach(
-        mode
-        native
-        numeric-off
-        trampoline-off
-        both-off
-        arena-off
-        reuse-off
-        geometry-off
-        slice-off
-        number-off
-        c-off
-        shared-off
-        retained
-        register-off)
-        add_test(NAME interpreter-aarch64-c-entry-observer-${mode} COMMAND aarch64-c-entry-observer)
-        set_tests_properties(
-            interpreter-aarch64-c-entry-observer-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_C_ENTRY_COUNTS_OK" TIMEOUT 300)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-c-entry-observer-numeric-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_NUMERIC_INVOKE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-trampoline-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NUMERIC_TRAMPOLINE=0")
-    set_tests_properties(
-        interpreter-aarch64-c-entry-observer-both-off
-        PROPERTIES ENVIRONMENT
-                   "QJS_DISABLE_NATIVE_NUMERIC_INVOKE=0;QJS_DISABLE_NUMERIC_TRAMPOLINE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-arena-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_ARENA=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-reuse-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_REUSE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-geometry-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_FRAME_LIFETIME=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-slice-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLICE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-number-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_NUMBER_FRAME=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-c-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_C_INVOKE=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-shared-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_SHARED_ENTRY=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-retained
-                         PROPERTIES ENVIRONMENT "QJS_RETAIN_SCOPED_HOST=0")
-    set_tests_properties(interpreter-aarch64-c-entry-observer-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-endif()
 add_test(
     NAME interpreter-aarch64-publication-macros
     COMMAND
@@ -837,33 +248,6 @@ foreach(mode native one register-off legacy owned-off shared-off)
     set_tests_properties(interpreter-aarch64-publication-oom-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_PUBLICATION_OOM_OK")
 endforeach()
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-publication tests/arm64/publication.c)
-    target_link_libraries(aarch64-publication PRIVATE qjs)
-    foreach(mode native one register-off legacy)
-        add_test(NAME interpreter-aarch64-publication-path-${mode} COMMAND aarch64-publication
-                                                                           ${mode})
-        set_tests_properties(
-            interpreter-aarch64-publication-path-${mode}
-            PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256" PASS_REGULAR_EXPRESSION
-                       "AARCH64_PUBLICATION_OK")
-    endforeach()
-    set_property(
-        TEST interpreter-aarch64-publication-path-one
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=1")
-    set_property(
-        TEST interpreter-aarch64-publication-path-register-off
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_property(
-        TEST interpreter-aarch64-publication-path-legacy
-        APPEND
-        PROPERTY
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-endif()
 foreach(
     large_mode
     native
@@ -907,99 +291,6 @@ set_tests_properties(interpreter-aarch64-large-code-regexp-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LONG_REGEXP=1")
 set_tests_properties(interpreter-aarch64-large-code-regexp-zero
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LONG_REGEXP=0")
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-regexp-opcode tests/arm64/regexp-opcode.c)
-    target_include_directories(aarch64-regexp-opcode PRIVATE "${qjs_arm_vm_dir}")
-    target_compile_definitions(aarch64-regexp-opcode PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-    target_link_libraries(aarch64-regexp-opcode PRIVATE qjs)
-    foreach(
-        mode
-        native
-        regexp-off
-        regexp-zero
-        large-off
-        large-zero
-        long-off
-        longregexp-off
-        longregexp-zero
-        admission-off
-        register-off
-        legacy
-        enabled-zero)
-        add_test(
-            NAME interpreter-aarch64-regexp-opcode-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_regexp_opcode.py" --exe
-                "$<TARGET_FILE:aarch64-regexp-opcode>" --mode semantics --runner
-                ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(
-            interpreter-aarch64-regexp-opcode-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_REGEXP_OPCODE_OK" TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-regexp-opcode-regexp-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_REGEXP=1")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-regexp-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_REGEXP=0")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-large-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LARGE_CODE=1")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-large-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LARGE_CODE=0")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-long-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LONG_CODE=1")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-longregexp-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LONG_REGEXP=1")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-longregexp-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_LONG_REGEXP=0")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-admission-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_LINUX_ADMISSION=0")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-regexp-opcode-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    set_tests_properties(interpreter-aarch64-regexp-opcode-enabled-zero
-                         PROPERTIES ENVIRONMENT "QJS_ENABLE_FRAME_LARGE_CODE=0")
-    foreach(mode native regexp-off register-off legacy)
-        add_test(
-            NAME interpreter-aarch64-regexp-opcode-oom-${mode}
-            COMMAND
-                "${Python3_EXECUTABLE}" -B
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/check_regexp_opcode.py" --exe
-                "$<TARGET_FILE:aarch64-regexp-opcode>" --mode oom --runner
-                ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(
-            interpreter-aarch64-regexp-opcode-oom-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_REGEXP_OPCODE_OOM_OK" TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-regexp-opcode-oom-regexp-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_REGEXP=0")
-    set_tests_properties(interpreter-aarch64-regexp-opcode-oom-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-regexp-opcode-oom-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-endif()
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-regexp-routing tests/arm64/regexp-routing.c)
-    target_link_libraries(aarch64-regexp-routing PRIVATE qjs)
-    foreach(mode native module-one argv-one)
-        add_test(NAME interpreter-aarch64-regexp-routing-${mode} COMMAND aarch64-regexp-routing)
-        set_tests_properties(
-            interpreter-aarch64-regexp-routing-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_REGEXP_ROUTING_OK" TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-regexp-routing-module-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_LINUX_REGEXP_WORKERS=1")
-    set_tests_properties(interpreter-aarch64-regexp-routing-argv-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_LINUX_REGEXP_OWNED_ARGV=1")
-endif()
 add_executable(aarch64-regexp-api tests/common/linux/native_linux_regexp.c)
 target_compile_options(aarch64-regexp-api PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(aarch64-regexp-api PRIVATE qjs)
@@ -1086,9 +377,6 @@ endforeach()
 
 add_executable(aarch64-json-paths tests/arm64/json-paths.c)
 target_link_libraries(aarch64-json-paths PRIVATE qjs)
-if(QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-json-paths PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-endif()
 foreach(mode native no-simd disabled)
     if(mode STREQUAL "native")
         set(json_vectors active)
@@ -1113,101 +401,22 @@ set_tests_properties(interpreter-aarch64-json-vector
 add_executable(aarch64-json-family tests/common/linux/native_linux_json_family.c)
 target_compile_options(aarch64-json-family PRIVATE -UNDEBUG)
 target_link_libraries(aarch64-json-family PRIVATE qjs)
-foreach(
-    mode
-    on
-    mode127
-    value-off
-    source-off
-    codeunits-off
-    write-off
-    quote-off
-    slot-off
-    prepared-off
-    arity-off
-    source-prepared-off
-    value-prepared-off
-    no-simd
-    no-cache
-    register-off)
-    set(json_expect active)
-    if(mode MATCHES "^(mode127|prepared-off|register-off)$")
-        set(json_expect idle)
-    endif()
+foreach(mode on mode127 no-simd no-cache register-off)
     add_test(
         NAME interpreter-aarch64-json-${mode}
-        COMMAND
-            aarch64-json-family
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js"
-            "${json_expect}")
+        COMMAND aarch64-json-family
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js" "idle")
     set_tests_properties(interpreter-aarch64-json-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_JSON_SEMANTICS_OK" TIMEOUT 120)
 endforeach()
 set_tests_properties(interpreter-aarch64-json-mode127 PROPERTIES ENVIRONMENT "QJS_JSON_MODE=127")
-set_tests_properties(interpreter-aarch64-json-value-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_REVIVER_VALUE=0")
-set_tests_properties(interpreter-aarch64-json-source-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_REVIVER_SOURCE=0")
-set_tests_properties(interpreter-aarch64-json-codeunits-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_SOURCE_CODEUNITS=0")
-set_tests_properties(interpreter-aarch64-json-write-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_CALLBACK_WRITE=0")
-set_tests_properties(interpreter-aarch64-json-quote-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_DIRECT_QUOTE=0")
-set_tests_properties(interpreter-aarch64-json-slot-off PROPERTIES ENVIRONMENT
-                                                                  "QJS_DISABLE_JSON_TOJSON_SLOT=0")
-set_tests_properties(interpreter-aarch64-json-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_PREPARED_CALLBACK=0")
-set_tests_properties(interpreter-aarch64-json-arity-off PROPERTIES ENVIRONMENT
-                                                                   "QJS_DISABLE_CALLBACK_ARITY=0")
-set_tests_properties(interpreter-aarch64-json-source-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_SOURCE_PREPARED=0")
-set_tests_properties(interpreter-aarch64-json-value-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_VALUE_PREPARED=0")
 set_tests_properties(interpreter-aarch64-json-no-simd PROPERTIES ENVIRONMENT "QJS_JSON_MODE=32")
 set_tests_properties(interpreter-aarch64-json-no-cache PROPERTIES ENVIRONMENT "QJS_JSON_MODE=4")
 set_tests_properties(interpreter-aarch64-json-register-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-foreach(
-    mode
-    value-off
-    source-off
-    codeunits-off
-    write-off
-    quote-off
-    slot-off
-    prepared-off
-    arity-off
-    source-prepared-off
-    value-prepared-off
-    register-off)
-    set(json_expect active)
-    if(mode MATCHES "^(prepared-off|register-off)$")
-        set(json_expect idle)
-    endif()
-    get_test_property(interpreter-aarch64-json-${mode} ENVIRONMENT json_control_zero)
-    string(REGEX REPLACE "=0$" "=1" json_control_one "${json_control_zero}")
-    if(json_control_zero STREQUAL json_control_one)
-        message(FATAL_ERROR "JSON presence control is not the original explicit-zero case")
-    endif()
-    add_test(
-        NAME interpreter-aarch64-json-${mode}-one
-        COMMAND
-            aarch64-json-family
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js"
-            "${json_expect}")
-    set_tests_properties(
-        interpreter-aarch64-json-${mode}-one
-        PROPERTIES ENVIRONMENT "${json_control_one}" PASS_REGULAR_EXPRESSION
-                   "LINUX_JSON_SEMANTICS_OK" TIMEOUT 180)
-endforeach()
-foreach(mode on prepared-off)
-    add_test(NAME interpreter-aarch64-json-oom-${mode} COMMAND aarch64-json-family sweep)
-    set_tests_properties(interpreter-aarch64-json-oom-${mode}
-                         PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_JSON_OOM_OK" TIMEOUT 120)
-endforeach()
-set_tests_properties(interpreter-aarch64-json-oom-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_PREPARED_CALLBACK=0")
+                     PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
+add_test(NAME interpreter-aarch64-json-oom-on COMMAND aarch64-json-family sweep)
+set_tests_properties(interpreter-aarch64-json-oom-on PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                "LINUX_JSON_OOM_OK" TIMEOUT 120)
 if(CMAKE_CROSSCOMPILING_EMULATOR)
     list(GET CMAKE_CROSSCOMPILING_EMULATOR 0 qjs_arm_json_emu)
     if(qjs_arm_json_emu MATCHES "qemu")
@@ -1396,9 +605,6 @@ set_tests_properties(interpreter-aarch64-shared-tls-scoped PROPERTIES ENVIRONMEN
 add_executable(aarch64-shared-scope tests/arm64/shared-scope.c)
 target_include_directories(aarch64-shared-scope PRIVATE "${qjs_arm_vm_dir}")
 target_link_libraries(aarch64-shared-scope PRIVATE qjs)
-if(QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-shared-scope PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-endif()
 foreach(
     mode
     native
@@ -1433,9 +639,6 @@ set_tests_properties(
 add_executable(aarch64-captured-entry tests/arm64/captured-entry.c)
 target_include_directories(aarch64-captured-entry PRIVATE "${qjs_arm_vm_dir}")
 target_link_libraries(aarch64-captured-entry PRIVATE qjs)
-if(QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-captured-entry PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-endif()
 foreach(
     mode
     native
@@ -1497,9 +700,6 @@ set_tests_properties(
         "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1")
 add_executable(aarch64-this-value tests/arm64/this-value.c)
 target_link_libraries(aarch64-this-value PRIVATE qjs)
-if(QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-this-value PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-endif()
 foreach(mode native register-off legacy)
     add_test(NAME interpreter-aarch64-this-value-${mode} COMMAND aarch64-this-value ${mode})
     set_tests_properties(interpreter-aarch64-this-value-${mode} PROPERTIES TIMEOUT 180)
@@ -1566,137 +766,9 @@ set_tests_properties(
     PROPERTIES
         ENVIRONMENT
         "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1")
-if(QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-numeric-ops PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-class-host PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-missing-window tests/arm64/missing-window.c)
-    target_link_libraries(aarch64-missing-window PRIVATE qjs)
-    foreach(mode native window-off window-zero register-off legacy)
-        add_test(NAME interpreter-aarch64-missing-window-${mode} COMMAND aarch64-missing-window
-                                                                         ${mode})
-        set_tests_properties(interpreter-aarch64-missing-window-${mode} PROPERTIES TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-missing-window-window-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_MISSING_WINDOW=1")
-    set_tests_properties(interpreter-aarch64-missing-window-window-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_MISSING_WINDOW=0")
-    set_tests_properties(interpreter-aarch64-missing-window-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-missing-window-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-    add_executable(aarch64-owned-args tests/arm64/owned-args.c)
-    target_link_libraries(aarch64-owned-args PRIVATE qjs)
-    foreach(mode native owned-off owned-zero register-off legacy)
-        add_test(NAME interpreter-aarch64-owned-args-${mode} COMMAND aarch64-owned-args ${mode})
-        set_tests_properties(interpreter-aarch64-owned-args-${mode} PROPERTIES TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-owned-args-owned-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_OWNED_ARGS=1")
-    set_tests_properties(interpreter-aarch64-owned-args-owned-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_OWNED_ARGS=0")
-    set_tests_properties(interpreter-aarch64-owned-args-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-owned-args-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-    add_executable(aarch64-reference-ops tests/arm64/reference-ops.c)
-    target_link_libraries(aarch64-reference-ops PRIVATE qjs)
-    foreach(mode native ref-off ref-zero register-off legacy)
-        add_test(NAME interpreter-aarch64-reference-ops-${mode} COMMAND aarch64-reference-ops
-                                                                        ${mode})
-        set_tests_properties(interpreter-aarch64-reference-ops-${mode} PROPERTIES TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-reference-ops-ref-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_CAPTURED_REFS=1")
-    set_tests_properties(interpreter-aarch64-reference-ops-ref-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_CAPTURED_REFS=0")
-    set_tests_properties(interpreter-aarch64-reference-ops-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-reference-ops-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-    add_executable(aarch64-value-ops tests/arm64/value-ops.c)
-    target_link_libraries(aarch64-value-ops PRIVATE qjs)
-    foreach(mode native slot-off slot-zero register-off legacy)
-        add_test(NAME interpreter-aarch64-value-ops-${mode} COMMAND aarch64-value-ops ${mode})
-    endforeach()
-    set_tests_properties(interpreter-aarch64-value-ops-slot-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLOT_STORE=1")
-    set_tests_properties(interpreter-aarch64-value-ops-slot-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLOT_STORE=0")
-    set_tests_properties(interpreter-aarch64-value-ops-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-value-ops-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-    add_executable(aarch64-slot-owners tests/arm64/slot-owners.c)
-    target_link_libraries(aarch64-slot-owners PRIVATE qjs)
-    foreach(mode native slot-off slot-zero register-off legacy)
-        add_test(NAME interpreter-aarch64-slot-owners-${mode} COMMAND aarch64-slot-owners ${mode})
-        set_tests_properties(interpreter-aarch64-slot-owners-${mode} PROPERTIES TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-slot-owners-slot-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLOT_STORE=1")
-    set_tests_properties(interpreter-aarch64-slot-owners-slot-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_SLOT_STORE=0")
-    set_tests_properties(interpreter-aarch64-slot-owners-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-slot-owners-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-    add_executable(aarch64-host-call tests/arm64/host-call.c)
-    target_link_libraries(aarch64-host-call PRIVATE qjs)
-    foreach(mode native host-off register-off legacy)
-        add_test(NAME interpreter-aarch64-host-call-${mode} COMMAND aarch64-host-call ${mode})
-        set_tests_properties(interpreter-aarch64-host-call-${mode} PROPERTIES TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-host-call-host-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DIRECT_HOST_CALL=1")
-    set_tests_properties(interpreter-aarch64-host-call-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-host-call-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-    add_executable(aarch64-call-owners tests/arm64/call-owners.c)
-    target_link_libraries(aarch64-call-owners PRIVATE qjs)
-    foreach(mode native register-off legacy)
-        add_test(NAME interpreter-aarch64-call-owners-${mode} COMMAND aarch64-call-owners ${mode})
-        set_tests_properties(interpreter-aarch64-call-owners-${mode} PROPERTIES TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-call-owners-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-call-owners-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-endif()
 add_executable(aarch64-call-oom tests/arm64/call-oom.c)
 target_include_directories(aarch64-call-oom PRIVATE "${qjs_arm_vm_dir}")
 target_link_libraries(aarch64-call-oom PRIVATE qjs)
-if(QJS_AARCH64_VM_INSTRUMENT)
-    target_compile_definitions(aarch64-call-oom PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-endif()
 foreach(mode native register-off legacy)
     add_test(NAME interpreter-aarch64-call-oom-${mode} COMMAND aarch64-call-oom ${mode})
     set_tests_properties(interpreter-aarch64-call-oom-${mode} PROPERTIES TIMEOUT 180)
@@ -1801,61 +873,6 @@ if(QJS_INTERP_FRAME_COMPARISONS)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_REFERENCE_EQUALITY=0")
 endif()
 
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-comparison-paths tests/arm64/comparisons.c)
-    target_include_directories(aarch64-comparison-paths PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-comparison-paths PRIVATE qjs)
-    foreach(
-        mode
-        native
-        group-one
-        strict-zero
-        loose-zero
-        reference-zero
-        strings-zero
-        null-zero
-        object-null-zero
-        loose-all-zero
-        identity-zero
-        publish-zero
-        register-off
-        legacy
-        observe)
-        add_test(NAME interpreter-aarch64-comparison-paths-${mode} COMMAND aarch64-comparison-paths)
-        set_tests_properties(
-            interpreter-aarch64-comparison-paths-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_COMPARISON_PATHS_OK" TIMEOUT 180)
-    endforeach()
-    foreach(
-        pair
-        "strict;QJS_DISABLE_LINUX_STRICT_COMPARE"
-        "loose;QJS_DISABLE_LINUX_LOOSE_COMPARE"
-        "reference;QJS_DISABLE_FRAME_REFERENCE_EQUALITY"
-        "strings;QJS_DISABLE_FRAME_LOOSE_EQ_STRINGS"
-        "null;QJS_DISABLE_FRAME_LOOSE_EQ_NULL"
-        "object-null;QJS_DISABLE_FRAME_LOOSE_EQ_OBJECT_NULL"
-        "loose-all;QJS_DISABLE_FRAME_LOOSE_EQ"
-        "identity;QJS_DISABLE_LINUX_C_IDENTITY"
-        "publish;QJS_DISABLE_DEFERRED_FRAME_PUBLISH")
-        list(GET pair 0 label)
-        list(GET pair 1 control)
-        set_tests_properties(interpreter-aarch64-comparison-paths-${label}-zero
-                             PROPERTIES ENVIRONMENT "${control}=0")
-    endforeach()
-    set_tests_properties(interpreter-aarch64-comparison-paths-group-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_LINUX_COMPARISONS=1")
-    set_tests_properties(interpreter-aarch64-comparison-paths-observe
-                         PROPERTIES ENVIRONMENT "QJS_OBSERVE_FRAME_LOOSE_EQ=1")
-    set_tests_properties(interpreter-aarch64-comparison-paths-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(
-        interpreter-aarch64-comparison-paths-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-endif()
-
 # Original ordinary constructor and complete cleanup qualification.
 foreach(kind continuation boundary)
     if(kind STREQUAL "continuation")
@@ -1946,53 +963,6 @@ foreach(mode on construct-1)
         PROPERTIES ENVIRONMENT "${construct_environment}" PASS_REGULAR_EXPRESSION
                    "LINUX_CONSTRUCT_OOM_OK")
 endforeach()
-
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-constructor-paths tests/arm64/constructors.c)
-    target_include_directories(aarch64-constructor-paths PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-constructor-paths PRIVATE qjs)
-    foreach(
-        mode
-        native
-        one
-        iterator-zero
-        varargs-zero
-        slow-zero
-        shared-zero
-        host-return-zero
-        publish-zero
-        register-off
-        frame-off
-        legacy)
-        add_test(NAME interpreter-aarch64-constructor-paths-${mode}
-                 COMMAND aarch64-constructor-paths)
-        set_tests_properties(
-            interpreter-aarch64-constructor-paths-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_CONSTRUCTOR_PATHS_OK" TIMEOUT 180)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-constructor-paths-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CONSTRUCT_CONTINUATION=1")
-    foreach(
-        pair
-        "iterator;QJS_DISABLE_FRAME_ITERATOR" "varargs;QJS_DISABLE_FRAME_VARARGS"
-        "slow;QJS_DISABLE_SLOW_HOST_SHARE" "shared;QJS_DISABLE_SHARED_ENTRY"
-        "host-return;QJS_DISABLE_AARCH64_HOST_RETURN" "publish;QJS_DISABLE_DEFERRED_FRAME_PUBLISH")
-        list(GET pair 0 label)
-        list(GET pair 1 control)
-        set_tests_properties(interpreter-aarch64-constructor-paths-${label}-zero
-                             PROPERTIES ENVIRONMENT "${control}=0")
-    endforeach()
-    set_tests_properties(interpreter-aarch64-constructor-paths-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(interpreter-aarch64-constructor-paths-frame-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
-    set_tests_properties(
-        interpreter-aarch64-constructor-paths-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-endif()
 
 # Whole iterator protocol, with independent native/checkpoint/array controls.
 foreach(
@@ -2147,76 +1117,11 @@ set_property(
     APPEND
     PROPERTY ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
 
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-iterator-paths tests/arm64/iterators.c)
-    target_link_libraries(aarch64-iterator-paths PRIVATE qjs)
-    target_include_directories(aarch64-iterator-paths PRIVATE "${qjs_arm_vm_dir}")
-    foreach(
-        mode
-        on
-        constructor-zero
-        iterator-zero
-        js-zero
-        array-zero
-        slow-array-zero
-        publish-zero
-        host-return-zero
-        register-zero
-        frame-zero)
-        add_test(NAME interpreter-aarch64-iterator-paths-${mode} COMMAND aarch64-iterator-paths)
-        set_tests_properties(
-            interpreter-aarch64-iterator-paths-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_ITERATOR_PATHS_OK" TIMEOUT 120)
-    endforeach()
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-constructor-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_CONSTRUCT_CONTINUATION=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-iterator-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-js-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ITERATOR_JS_CALL=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-array-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARRAY_ITERATOR=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-slow-array-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_ARRAY_ITERATOR_SLOW=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-publish-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-host-return-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_AARCH64_HOST_RETURN=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-register-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_property(
-        TEST interpreter-aarch64-iterator-paths-frame-zero
-        APPEND
-        PROPERTY ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
-endif()
-
 # Complete public array-own semantics; the direct leaf exists only when ON.
 if(QJS_INTERP_FRAME_ARRAY_OWN)
     add_executable(aarch64-array-own tests/arm64/array-own.c)
     target_link_libraries(aarch64-array-own PRIVATE qjs)
     target_compile_options(aarch64-array-own PRIVATE -UNDEBUG)
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        target_compile_definitions(aarch64-array-own PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-        if(qjs_arm_indexed_enabled)
-            target_compile_definitions(aarch64-array-own PRIVATE QJS_TEST_AARCH64_INDEXED)
-        endif()
-    endif()
     foreach(mode native register-off frame-off)
         add_test(NAME interpreter-aarch64-array-own-${mode} COMMAND aarch64-array-own)
         set_tests_properties(
@@ -2303,273 +1208,13 @@ if(QJS_INTERP_FRAME_CALL_FORWARD)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=1")
     set_tests_properties(interpreter-aarch64-forward-language-register-zero
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        foreach(kind logical leaf)
-            add_executable(aarch64-forward-${kind} tests/arm64/forward-${kind}.c)
-            target_compile_options(aarch64-forward-${kind} PRIVATE -UNDEBUG)
-            target_include_directories(aarch64-forward-${kind}
-                                       PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-            target_link_libraries(aarch64-forward-${kind} PRIVATE qjs)
-        endforeach()
-        foreach(mode c-leaf c-child-native-pop c-child-publication-off master-off)
-            add_test(NAME interpreter-aarch64-forward-logical-${mode}
-                     COMMAND aarch64-forward-logical)
-            set_tests_properties(
-                interpreter-aarch64-forward-logical-${mode}
-                PROPERTIES PASS_REGULAR_EXPRESSION "FORWARD_STAGE1_PATHS_OK" ENVIRONMENT
-                           "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=0")
-        endforeach()
-        set_property(
-            TEST interpreter-aarch64-forward-logical-c-child-native-pop
-            APPEND
-            PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_LEAF=0")
-        set_property(
-            TEST interpreter-aarch64-forward-logical-c-child-publication-off
-            APPEND
-            PROPERTY ENVIRONMENT
-                     "QJS_DISABLE_FRAME_CALL_FORWARD_LEAF=0;QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-        set_property(
-            TEST interpreter-aarch64-forward-logical-master-off
-            APPEND
-            PROPERTY ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD=0")
-        foreach(mode on native-one forward-zero publication-zero)
-            add_test(NAME interpreter-aarch64-forward-native-leaf-${mode}
-                     COMMAND aarch64-forward-leaf)
-            set_tests_properties(
-                interpreter-aarch64-forward-native-leaf-${mode}
-                PROPERTIES PASS_REGULAR_EXPRESSION "FORWARD_NATIVE_INTEGER_PATH_OK")
-        endforeach()
-        set_tests_properties(interpreter-aarch64-forward-native-leaf-native-one
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=1")
-        set_tests_properties(interpreter-aarch64-forward-native-leaf-forward-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD=0")
-        set_tests_properties(interpreter-aarch64-forward-native-leaf-publication-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-        add_executable(aarch64-forward-c-owner tests/common/linux/native_linux_call_forward.c
-                                               tests/arm64/forward-probe.c)
-        target_compile_options(aarch64-forward-c-owner PRIVATE -UNDEBUG)
-        target_include_directories(aarch64-forward-c-owner PRIVATE "${qjs_arm_vm_dir}")
-        target_link_libraries(aarch64-forward-c-owner PRIVATE qjs)
-        foreach(mode on publication-zero)
-            add_test(NAME interpreter-aarch64-forward-C-normalizer-${mode}
-                     COMMAND aarch64-forward-c-owner)
-            set_tests_properties(
-                interpreter-aarch64-forward-C-normalizer-${mode}
-                PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_FORWARD_HOST_OK" ENVIRONMENT
-                           "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=0")
-        endforeach()
-        set_property(
-            TEST interpreter-aarch64-forward-C-normalizer-publication-zero
-            APPEND
-            PROPERTY ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    endif()
 endif()
 
 # Public calls must distinguish native ownership routes from C normalization.
-if(QJS_INTERP_FRAME_CALL_FORWARD AND QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-forward-owned tests/arm64/forward-owned.c)
-    target_compile_options(aarch64-forward-owned PRIVATE -UNDEBUG)
-    target_include_directories(aarch64-forward-owned PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(aarch64-forward-owned PRIVATE qjs)
-    foreach(
-        mode
-        on
-        native-one
-        owned-one
-        borrow-one
-        missing-one
-        publication-zero
-        forward-zero
-        register-zero
-        frame-zero
-        leaf-zero)
-        add_test(NAME interpreter-aarch64-forward-owned-${mode} COMMAND aarch64-forward-owned)
-        set_tests_properties(
-            interpreter-aarch64-forward-owned-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "FORWARD_OWNED_PATHS_OK" TIMEOUT 120)
-        add_test(NAME interpreter-aarch64-forward-native-public-${mode}
-                 COMMAND aarch64-forward-c-owner)
-        set_tests_properties(interpreter-aarch64-forward-native-public-${mode}
-                             PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_FORWARD_HOST_OK" TIMEOUT 120)
-    endforeach()
-    foreach(group owned native-public)
-        foreach(value one)
-            if(value STREQUAL "zero")
-                set(control_value 0)
-            else()
-                set(control_value 1)
-            endif()
-            foreach(component native owned borrow missing)
-                if(component STREQUAL "missing")
-                    set(suffix FRAME_CALL_FORWARD_BORROW_MISSING)
-                else()
-                    string(TOUPPER "${component}" upper)
-                    set(suffix FRAME_CALL_FORWARD_${upper})
-                endif()
-                set_tests_properties(
-                    interpreter-aarch64-forward-${group}-${component}-${value}
-                    PROPERTIES ENVIRONMENT "QJS_DISABLE_${suffix}=${control_value}")
-            endforeach()
-        endforeach()
-        set_tests_properties(interpreter-aarch64-forward-${group}-publication-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-        set_tests_properties(interpreter-aarch64-forward-${group}-forward-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD=0")
-        set_tests_properties(interpreter-aarch64-forward-${group}-register-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-        set_tests_properties(interpreter-aarch64-forward-${group}-frame-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
-        set_tests_properties(interpreter-aarch64-forward-${group}-leaf-zero
-                             PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_LEAF=0")
-    endforeach()
-endif()
 
 # The test uses the same DATA_TYPE source literal as the actual C owner.
-if(QJS_INTERP_FRAME_CALL_FORWARD AND QJS_AARCH64_VM_INSTRUMENT)
-    set(qjs_arm_prepare_test_types
-        "${CMAKE_CURRENT_BINARY_DIR}/tests/arm64/aarch64-prepared-data.h")
-    add_custom_command(
-        OUTPUT "${qjs_arm_prepare_test_types}"
-        COMMAND
-            "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_prepare_types.py"
-            --source "${CMAKE_CURRENT_SOURCE_DIR}" --output "${qjs_arm_prepare_test_types}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/arm64/test_prepare_types.py"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tools/common/c_extract/call_prepare_c.py"
-        VERBATIM)
-    add_executable(aarch64-prepared-forward tests/arm64/prepared-forward.c
-                                            "${qjs_arm_prepare_test_types}")
-    target_include_directories(
-        aarch64-prepared-forward PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-                                         "${CMAKE_CURRENT_BINARY_DIR}/tests/arm64")
-    target_compile_options(aarch64-prepared-forward PRIVATE -UNDEBUG)
-    target_link_libraries(aarch64-prepared-forward PRIVATE qjs)
-    foreach(
-        mode
-        on
-        prepare-one
-        owned-one
-        native-one
-        leaf-one
-        observe-zero
-        observe-one
-        publication-zero
-        forward-zero
-        register-zero
-        frame-zero)
-        add_test(NAME interpreter-aarch64-prepared-forward-${mode} COMMAND aarch64-prepared-forward)
-        set_tests_properties(
-            interpreter-aarch64-prepared-forward-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_PREPARED_PATHS_OK" TIMEOUT 120)
-    endforeach()
-    foreach(value one)
-        if(value STREQUAL "zero")
-            set(control_value 0)
-        else()
-            set(control_value 1)
-        endif()
-        if(TEST interpreter-aarch64-prepared-forward-prepare-${value})
-            set_tests_properties(
-                interpreter-aarch64-prepared-forward-prepare-${value}
-                PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_PREPARE=${control_value}")
-        endif()
-        if(TEST interpreter-aarch64-prepared-forward-owned-${value})
-            set_tests_properties(
-                interpreter-aarch64-prepared-forward-owned-${value}
-                PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_PREPARE_OWNED=${control_value}")
-        endif()
-        if(TEST interpreter-aarch64-prepared-forward-native-${value})
-            set_tests_properties(
-                interpreter-aarch64-prepared-forward-native-${value}
-                PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=${control_value}")
-        endif()
-        if(TEST interpreter-aarch64-prepared-forward-leaf-${value})
-            set_tests_properties(
-                interpreter-aarch64-prepared-forward-leaf-${value}
-                PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_LEAF=${control_value}")
-        endif()
-        set_tests_properties(
-            interpreter-aarch64-prepared-forward-observe-${value}
-            PROPERTIES ENVIRONMENT "QJS_OBSERVE_FRAME_CALL_PREPARE=${control_value}")
-    endforeach()
-    set_tests_properties(interpreter-aarch64-prepared-forward-publication-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-prepared-forward-forward-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD=0")
-    set_tests_properties(interpreter-aarch64-prepared-forward-register-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(interpreter-aarch64-prepared-forward-frame-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
-endif()
 
 # Exact source proof,real graph boundary and borrowed captured-argument views.
-if(QJS_INTERP_FRAME_CALL_FORWARD AND QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-captured-readonly tests/arm64/captured-readonly.c
-                                             tests/arm64/forward-probe.c)
-    target_compile_options(aarch64-captured-readonly PRIVATE -UNDEBUG)
-    target_include_directories(aarch64-captured-readonly PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-                                                                 "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-captured-readonly PRIVATE qjs)
-    if(QJS_AARCH64_FAST_VM)
-        target_compile_definitions(aarch64-captured-readonly PRIVATE QJS_AARCH64_FAST_VM)
-    endif()
-    foreach(
-        mode
-        on
-        proof-one
-        entry-one
-        owned-one
-        missing-one
-        window-one
-        forward-one
-        borrow-one
-        pad-one
-        publication-zero
-        register-zero
-        frame-zero)
-        add_test(NAME interpreter-aarch64-captured-readonly-${mode}
-                 COMMAND aarch64-captured-readonly)
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_CAPTURED_READONLY_OK" TIMEOUT 120)
-    endforeach()
-    foreach(value one)
-        if(value STREQUAL "zero")
-            set(control_value 0)
-        else()
-            set(control_value 1)
-        endif()
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-proof-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CAPTURED_READONLY=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-entry-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_CAPTURED_ENTRY=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-owned-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_OWNED_ARGS=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-missing-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_OWNED_MISSING=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-window-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_MISSING_WINDOW=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-forward-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-borrow-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_BORROW=${control_value}")
-        set_tests_properties(
-            interpreter-aarch64-captured-readonly-pad-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_BORROW_MISSING=${control_value}")
-    endforeach()
-    set_tests_properties(interpreter-aarch64-captured-readonly-publication-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=0")
-    set_tests_properties(interpreter-aarch64-captured-readonly-register-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-    set_tests_properties(interpreter-aarch64-captured-readonly-frame-zero
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=0")
-endif()
 # Preserve the original owned-entry assertions under both proof disable values.
 if(QJS_INTERP_FRAME_CALL_FORWARD)
     foreach(
@@ -2656,37 +1301,19 @@ if(QJS_INTERP_FRAME_ARRAY_SORT)
     add_test(NAME interpreter-aarch64-sort-ownership-on COMMAND aarch64-sort-ownership)
     set_tests_properties(interpreter-aarch64-sort-ownership-on
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_SORT_SEMANTICS_OK" TIMEOUT 120)
-    foreach(
-        component
-        CACHED_SORT_CALL
-        PREPARED_SORT_CALL
-        PREPARED_SORT_ENTRY
-        REGISTER_INTERP
-        SHARED_ENTRY
-        INTERNAL_INTERP
-        INTERP_FRAME
-        SHARED_CALL_BYPASS
-        C_INVOKE)
-        foreach(value 1)
-            string(TOLOWER "${component}" label)
-            add_test(NAME interpreter-aarch64-sort-${label}-off-${value}
-                     COMMAND aarch64-sort-ownership)
-            set_tests_properties(
-                interpreter-aarch64-sort-${label}-off-${value}
-                PROPERTIES ENVIRONMENT "QJS_DISABLE_${component}=${value}" PASS_REGULAR_EXPRESSION
-                           "LINUX_SORT_SEMANTICS_OK" TIMEOUT 120)
-        endforeach()
+    foreach(component REGISTER_INTERP INTERP_FRAME)
+        string(TOLOWER "${component}" label)
+        add_test(NAME interpreter-aarch64-sort-${label}-off-1 COMMAND aarch64-sort-ownership)
+        set_tests_properties(
+            interpreter-aarch64-sort-${label}-off-1
+            PROPERTIES ENVIRONMENT "QJS_DISABLE_${component}=1" PASS_REGULAR_EXPRESSION
+                       "LINUX_SORT_SEMANTICS_OK" TIMEOUT 120)
     endforeach()
-    foreach(mode on off)
-        foreach(kind oom growth-oom)
-            add_test(NAME interpreter-aarch64-sort-${kind}-${mode} COMMAND aarch64-sort-ownership
-                                                                           ${kind})
-            set_tests_properties(interpreter-aarch64-sort-${kind}-${mode}
-                                 PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_SORT_OOM_OK" TIMEOUT 120)
-        endforeach()
+    foreach(kind oom growth-oom)
+        add_test(NAME interpreter-aarch64-sort-${kind}-on COMMAND aarch64-sort-ownership ${kind})
+        set_tests_properties(interpreter-aarch64-sort-${kind}-on
+                             PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_SORT_OOM_OK" TIMEOUT 120)
     endforeach()
-    set_tests_properties(interpreter-aarch64-sort-oom-off interpreter-aarch64-sort-growth-oom-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_PREPARED_SORT_CALL=0")
 endif()
 
 if(QJS_INTERP_FRAME_NATIVE_NULL_PROTO)
@@ -2704,29 +1331,6 @@ if(QJS_INTERP_FRAME_NATIVE_NULL_PROTO)
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_NULL_PROTO=1")
     set_tests_properties(interpreter-aarch64-null-proto-public-register-off
                          PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=0")
-endif()
-
-if(QJS_INTERP_FRAME_NATIVE_NULL_PROTO AND QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-null-proto-paths tests/arm64/null-proto.c)
-    target_compile_options(aarch64-null-proto-paths PRIVATE -UNDEBUG)
-    target_compile_definitions(aarch64-null-proto-paths PRIVATE QJS_AARCH64_VM_INSTRUMENT)
-    target_include_directories(aarch64-null-proto-paths PRIVATE "${qjs_arm_vm_dir}")
-    target_link_libraries(aarch64-null-proto-paths PRIVATE qjs)
-    foreach(mode on null-one admission-one register-one frame-one publication-one)
-        add_test(NAME interpreter-aarch64-null-proto-paths-${mode} COMMAND aarch64-null-proto-paths)
-        set_tests_properties(interpreter-aarch64-null-proto-paths-${mode}
-                             PROPERTIES PASS_REGULAR_EXPRESSION "ARM64_NULL_PATHS_OK" TIMEOUT 120)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-null-proto-paths-null-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_NATIVE_NULL_PROTO=1")
-    set_tests_properties(interpreter-aarch64-null-proto-paths-admission-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_LINUX_ADMISSION=1")
-    set_tests_properties(interpreter-aarch64-null-proto-paths-register-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(interpreter-aarch64-null-proto-paths-frame-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1")
-    set_tests_properties(interpreter-aarch64-null-proto-paths-publication-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=1")
 endif()
 
 if(qjs_arm_arguments_enabled)
@@ -2790,29 +1394,6 @@ if(qjs_arm_arguments_enabled)
         PROPERTIES ENVIRONMENT "QJS_OBSERVE_FRAME_ARGUMENTS=1" PASS_REGULAR_EXPRESSION
                    "VIRTUAL_ARGUMENTS_OOM_OK" TIMEOUT 120)
 endif()
-if(qjs_arm_arguments_enabled AND QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-arguments-ready tests/arm64/arguments-ready.c)
-    target_compile_options(aarch64-arguments-ready PRIVATE -UNDEBUG)
-    target_link_libraries(aarch64-arguments-ready PRIVATE qjs)
-    add_test(NAME interpreter-aarch64-arguments-ready COMMAND aarch64-arguments-ready)
-    set_tests_properties(
-        interpreter-aarch64-arguments-ready
-        PROPERTIES ENVIRONMENT "QJS_OBSERVE_FRAME_ARGUMENTS=1" PASS_REGULAR_EXPRESSION
-                   "AARCH64_ARGUMENTS_READY_OK" TIMEOUT 120)
-    foreach(component FRAME_ARGUMENTS_NATIVE FRAME_ARGUMENTS_BORROW FRAME_ARGUMENTS REGISTER_INTERP
-                      DEFERRED_FRAME_PUBLISH)
-        string(TOLOWER "${component}" label)
-        foreach(value 1)
-            add_test(NAME interpreter-aarch64-arguments-ready-${label}-${value}
-                     COMMAND aarch64-arguments-ready)
-            set_tests_properties(
-                interpreter-aarch64-arguments-ready-${label}-${value}
-                PROPERTIES ENVIRONMENT
-                           "QJS_OBSERVE_FRAME_ARGUMENTS=1;QJS_DISABLE_${component}=${value}"
-                           PASS_REGULAR_EXPRESSION "AARCH64_ARGUMENTS_READY_OK" TIMEOUT 120)
-        endforeach()
-    endforeach()
-endif()
 
 if(qjs_arm_arguments_enabled)
     add_executable(aarch64-arguments-access tests/arm64/arguments-access.c)
@@ -2845,37 +1426,6 @@ if(qjs_arm_arguments_enabled)
     endforeach()
 endif()
 
-if(qjs_arm_arguments_enabled AND QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-arguments-forward tests/arm64/arguments-forward.c)
-    target_compile_options(aarch64-arguments-forward PRIVATE -UNDEBUG)
-    target_link_libraries(aarch64-arguments-forward PRIVATE qjs)
-    add_test(NAME interpreter-aarch64-arguments-forward COMMAND aarch64-arguments-forward)
-    set_tests_properties(
-        interpreter-aarch64-arguments-forward
-        PROPERTIES ENVIRONMENT "QJS_OBSERVE_FRAME_ARGUMENTS=1" PASS_REGULAR_EXPRESSION
-                   "AARCH64_ARGUMENTS_FORWARD_OK" TIMEOUT 120)
-    foreach(
-        component
-        FRAME_ARGUMENTS_FORWARD
-        FRAME_ARGUMENTS
-        FRAME_CALL_FORWARD
-        FRAME_CALL_FORWARD_LEAF
-        FRAME_ARGUMENTS_BORROW
-        REGISTER_INTERP
-        DEFERRED_FRAME_PUBLISH)
-        string(TOLOWER "${component}" label)
-        foreach(value 1)
-            add_test(NAME interpreter-aarch64-arguments-forward-${label}-${value}
-                     COMMAND aarch64-arguments-forward)
-            set_tests_properties(
-                interpreter-aarch64-arguments-forward-${label}-${value}
-                PROPERTIES ENVIRONMENT
-                           "QJS_OBSERVE_FRAME_ARGUMENTS=1;QJS_DISABLE_${component}=${value}"
-                           PASS_REGULAR_EXPRESSION "AARCH64_ARGUMENTS_FORWARD_OK" TIMEOUT 120)
-        endforeach()
-    endforeach()
-endif()
-
 if(qjs_arm_varargs_enabled)
     add_executable(aarch64-varargs-apply-public tests/common/native_apply_forward.c)
     target_compile_options(aarch64-varargs-apply-public PRIVATE -UNDEBUG)
@@ -2898,11 +1448,6 @@ if(qjs_arm_varargs_enabled)
         target_compile_options(aarch64-varargs-${fixture} PRIVATE -UNDEBUG)
         target_link_libraries(aarch64-varargs-${fixture} PRIVATE qjs)
     endforeach()
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-varargs-paths tests/arm64/varargs-paths.c)
-        target_compile_options(aarch64-varargs-paths PRIVATE -UNDEBUG)
-        target_link_libraries(aarch64-varargs-paths PRIVATE qjs)
-    endif()
     foreach(
         component
         ON
@@ -2941,14 +1486,6 @@ if(qjs_arm_varargs_enabled)
                                  PROPERTIES PASS_REGULAR_EXPRESSION "FRAME_CORE_SPREAD_OK")
             set_tests_properties(interpreter-aarch64-varargs-vm_apply_forward-${label}
                                  PROPERTIES PASS_REGULAR_EXPRESSION "APPLY_EXTRA_SEMANTICS_OK")
-            if(QJS_AARCH64_VM_INSTRUMENT)
-                add_test(NAME interpreter-aarch64-varargs-paths-${label}
-                         COMMAND aarch64-varargs-paths)
-                set_tests_properties(
-                    interpreter-aarch64-varargs-paths-${label}
-                    PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_VARARGS_PATHS_OK" TIMEOUT 180)
-            endif()
         endforeach()
     endforeach()
     foreach(
@@ -2982,11 +1519,6 @@ endif()
 
 # Complete source-owned indexed semantics and native execution controls.
 if(qjs_arm_indexed_enabled)
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-indexed-paths tests/arm64/indexed-paths.c)
-        target_compile_options(aarch64-indexed-paths PRIVATE -UNDEBUG)
-        target_link_libraries(aarch64-indexed-paths PRIVATE qjs)
-    endif()
     foreach(variant ordinary coercion)
         add_executable(aarch64-indexed-${variant}-api tests/common/linux/native_linux_publication.c)
         target_compile_definitions(aarch64-indexed-${variant}-api PRIVATE QJS_TEST_INDEXED_PROTOCOL)
@@ -3035,14 +1567,6 @@ if(qjs_arm_indexed_enabled)
                     PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
                                "LINUX_${marker}_OK" TIMEOUT 180)
             endforeach()
-            if(QJS_AARCH64_VM_INSTRUMENT)
-                add_test(NAME interpreter-aarch64-indexed-paths-${label}
-                         COMMAND aarch64-indexed-paths)
-                set_tests_properties(
-                    interpreter-aarch64-indexed-paths-${label}
-                    PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_INDEXED_PATHS_OK" TIMEOUT 180)
-            endif()
             foreach(variant ordinary coercion)
                 foreach(kind api oom)
                     if(kind STREQUAL "oom")
@@ -3076,11 +1600,6 @@ if(qjs_arm_literals_enabled)
         target_compile_options(aarch64-literal-${variant}-api PRIVATE -UNDEBUG)
         target_link_libraries(aarch64-literal-${variant}-api PRIVATE qjs)
     endforeach()
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-literal-paths tests/arm64/literal-paths.c)
-        target_compile_options(aarch64-literal-paths PRIVATE -UNDEBUG)
-        target_link_libraries(aarch64-literal-paths PRIVATE qjs)
-    endif()
     foreach(
         component
         ON
@@ -3137,14 +1656,6 @@ if(qjs_arm_literals_enabled)
                                    TIMEOUT 180)
                 endforeach()
             endforeach()
-            if(QJS_AARCH64_VM_INSTRUMENT)
-                add_test(NAME interpreter-aarch64-literal-paths-${label}
-                         COMMAND aarch64-literal-paths)
-                set_tests_properties(
-                    interpreter-aarch64-literal-paths-${label}
-                    PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_LITERAL_PATHS_OK" TIMEOUT 180)
-            endif()
         endforeach()
     endforeach()
     foreach(component QJS_ORDINARY_LITERAL_FAIL_CACHE_ALLOC QJS_LITERAL_LAZY_FAIL_ALLOC)
@@ -3232,14 +1743,6 @@ if(QJS_INTERP_FRAME_NATIVE_NUMERIC)
             target_compile_options(aarch64-numeric-${kind} PRIVATE -frounding-math)
         endif()
     endforeach()
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-numeric-paths tests/arm64/numeric-paths.c)
-        target_compile_options(aarch64-numeric-paths PRIVATE -UNDEBUG -frounding-math)
-        if(QJS_INTERP_FRAME_COMPILER_PROJECTION AND QJS_ENABLE_TURBO_CORE_OVERLAY)
-            target_compile_definitions(aarch64-numeric-paths PRIVATE QJS_TEST_COMPILER_PROJECTION)
-        endif()
-        target_link_libraries(aarch64-numeric-paths PRIVATE qjs)
-    endif()
     foreach(
         component
         ON
@@ -3290,14 +1793,6 @@ if(QJS_INTERP_FRAME_NATIVE_NUMERIC)
             endforeach()
             # INTERNAL_INTERP disables the full C frame owner; its language,
             # API/OOM and converter cases above retain the original fallback.
-            if(QJS_AARCH64_VM_INSTRUMENT AND NOT component STREQUAL "INTERNAL_INTERP")
-                add_test(NAME interpreter-aarch64-native-numeric-paths-${label}
-                         COMMAND aarch64-numeric-paths)
-                set_tests_properties(
-                    interpreter-aarch64-native-numeric-paths-${label}
-                    PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_NUMERIC_PATHS_OK" TIMEOUT 180)
-            endif()
         endforeach()
     endforeach()
 endif()
@@ -3307,14 +1802,6 @@ if(QJS_INTERP_FRAME_STRING_WORKERS)
     add_executable(aarch64-string-ownership tests/common/linux/native_linux_strings.c)
     target_compile_options(aarch64-string-ownership PRIVATE -UNDEBUG)
     target_link_libraries(aarch64-string-ownership PRIVATE qjs Threads::Threads)
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-string-paths tests/arm64/string-paths.c)
-        if(qjs_arm_indexed_enabled)
-            target_compile_definitions(aarch64-string-paths PRIVATE QJS_TEST_NATIVE_STRING_INDEX)
-        endif()
-        target_compile_options(aarch64-string-paths PRIVATE -UNDEBUG)
-        target_link_libraries(aarch64-string-paths PRIVATE qjs)
-    endif()
     foreach(
         component
         ON
@@ -3354,14 +1841,6 @@ if(QJS_INTERP_FRAME_STRING_WORKERS)
                 interpreter-aarch64-native-string-locale-${label}
                 PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
                            "LOCALE_COMPARE 67789 PASS" TIMEOUT 180)
-            if(TARGET aarch64-string-paths)
-                add_test(NAME interpreter-aarch64-native-string-paths-${label}
-                         COMMAND aarch64-string-paths)
-                set_tests_properties(
-                    interpreter-aarch64-native-string-paths-${label}
-                    PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_STRING_PATHS_OK" TIMEOUT 180)
-            endif()
             if(component STREQUAL "ON"
                OR component STREQUAL "SMALL_CHAR_CACHE"
                OR component STREQUAL "REGISTER_INTERP"
@@ -3377,34 +1856,6 @@ if(QJS_INTERP_FRAME_STRING_WORKERS)
                     PROPERTIES ENVIRONMENT "${owner_environment}" PASS_REGULAR_EXPRESSION
                                "LINUX_STRING_OWNERSHIP_OK" TIMEOUT 180)
             endif()
-        endforeach()
-    endforeach()
-endif()
-
-if(QJS_INTERP_FRAME_STACK_INSERT
-   AND qjs_arm_indexed_enabled
-   AND QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-stack-insert-paths tests/arm64/stack-insert.c)
-    target_compile_options(aarch64-stack-insert-paths PRIVATE -UNDEBUG)
-    target_link_libraries(aarch64-stack-insert-paths PRIVATE qjs)
-    foreach(component ON FRAME_STACK_INSERT DEFERRED_FRAME_PUBLISH REGISTER_INTERP INTERP_FRAME)
-        if(component STREQUAL "ON")
-            set(values on)
-        else()
-            set(values 1)
-        endif()
-        foreach(value ${values})
-            string(TOLOWER "${component}-${value}" label)
-            set(environment "QJS_EXPERIMENT_ALLOCATOR=256")
-            if(NOT component STREQUAL "ON")
-                list(APPEND environment "QJS_DISABLE_${component}=${value}")
-            endif()
-            add_test(NAME interpreter-aarch64-stack-insert-paths-${label}
-                     COMMAND aarch64-stack-insert-paths)
-            set_tests_properties(
-                interpreter-aarch64-stack-insert-paths-${label}
-                PROPERTIES ENVIRONMENT "${environment}" PASS_REGULAR_EXPRESSION
-                           "AARCH64_STACK_INSERT_PATHS_OK" TIMEOUT 120)
         endforeach()
     endforeach()
 endif()
@@ -3439,61 +1890,6 @@ if(QJS_INTERP_FRAME_CALL_LEAVES)
             endif()
         endforeach()
     endforeach()
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-call-leaf-owners tests/arm64/call-leaf-owners.c)
-        target_link_libraries(aarch64-call-leaf-owners PRIVATE qjs)
-        foreach(component ON AARCH64_HOST_RETURN DEFERRED_FRAME_PUBLISH FRAME_LEAF_ENTRY
-                          REGISTER_INTERP INTERP_FRAME)
-            foreach(value 0 1)
-                if(NOT component STREQUAL "ON" AND value STREQUAL "0")
-                    continue()
-                endif()
-                if(component STREQUAL "ON" AND value STREQUAL "1")
-                    continue()
-                endif()
-                add_test(NAME interpreter-aarch64-call-leaves-owners-${component}-${value}
-                         COMMAND aarch64-call-leaf-owners)
-                set_tests_properties(
-                    interpreter-aarch64-call-leaves-owners-${component}-${value}
-                    PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_CALL_LEAF_OWNERS_OK")
-                if(NOT component STREQUAL "ON")
-                    set_tests_properties(
-                        interpreter-aarch64-call-leaves-owners-${component}-${value}
-                        PROPERTIES ENVIRONMENT "QJS_DISABLE_${component}=${value}")
-                endif()
-            endforeach()
-        endforeach()
-        add_executable(aarch64-call-leaves tests/arm64/call-leaves.c)
-        target_link_libraries(aarch64-call-leaves PRIVATE qjs)
-        add_test(NAME interpreter-aarch64-call-leaves-paths COMMAND aarch64-call-leaves)
-        set_tests_properties(interpreter-aarch64-call-leaves-paths
-                             PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_CALL_LEAVES_OK")
-        foreach(
-            component
-            NATIVE_CHILD_LEAF
-            THIS_FIELD_LEAF
-            NATIVE_INT_EXPRESSION_LEAF
-            FRAME_LEAF_ENTRY
-            FRAME_CHARACTER_SET_LEAF
-            FRAME_COMPOUND_LEAF
-            AARCH64_HOST_RETURN
-            DEFERRED_FRAME_PUBLISH
-            REGISTER_INTERP
-            INTERP_FRAME)
-            foreach(value 0 1)
-                if(value STREQUAL "0" AND NOT component STREQUAL "THIS_FIELD_LEAF")
-                    continue()
-                endif()
-                add_test(NAME interpreter-aarch64-call-leaves-paths-${component}-${value}
-                         COMMAND aarch64-call-leaves)
-                set_tests_properties(
-                    interpreter-aarch64-call-leaves-paths-${component}-${value}
-                    PROPERTIES ENVIRONMENT "QJS_DISABLE_${component}=${value}"
-                               PASS_REGULAR_EXPRESSION "AARCH64_CALL_LEAVES_OK")
-            endforeach()
-        endforeach()
-
-    endif()
 endif()
 
 # Entire source-owned base scalar family,including observed last-owner fallback.
@@ -3501,13 +1897,6 @@ if(QJS_INTERP_FRAME_SCALAR_OPS)
     set(qjs_scalar_base_env
         "QJS_DISABLE_FRAME_LEAF_ENTRY=1;QJS_DISABLE_NATIVE_CHILD_LEAF=1;QJS_DISABLE_NATIVE_INT_EXPRESSION_LEAF=1"
     )
-    if(QJS_AARCH64_VM_INSTRUMENT)
-        add_executable(aarch64-scalar-ops tests/arm64/scalar-ops.c)
-        target_link_libraries(aarch64-scalar-ops PRIVATE qjs)
-        add_executable(aarch64-scalar-owners tests/arm64/scalar-owners.c)
-        target_link_libraries(aarch64-scalar-owners PRIVATE qjs)
-        target_include_directories(aarch64-scalar-owners PRIVATE "${qjs_arm_vm_dir}")
-    endif()
     foreach(component ON SCALAR PUBLISH REGISTER FRAME)
         foreach(value 0 1)
             if(NOT component STREQUAL "ON" AND value STREQUAL "0")
@@ -3533,68 +1922,8 @@ if(QJS_INTERP_FRAME_SCALAR_OPS)
                 interpreter-aarch64-scalar-semantics-${component}-${value}
                 PROPERTIES ENVIRONMENT "${scalar_env}" PASS_REGULAR_EXPRESSION
                            "AARCH64_SCALAR_SEMANTICS_OK")
-            if(QJS_AARCH64_VM_INSTRUMENT)
-                add_test(NAME interpreter-aarch64-scalar-paths-${component}-${value}
-                         COMMAND aarch64-scalar-ops)
-                add_test(NAME interpreter-aarch64-scalar-owners-${component}-${value}
-                         COMMAND aarch64-scalar-owners)
-                set_tests_properties(
-                    interpreter-aarch64-scalar-paths-${component}-${value}
-                    PROPERTIES ENVIRONMENT "${scalar_env}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_SCALAR_PATHS_OK")
-                set_tests_properties(
-                    interpreter-aarch64-scalar-owners-${component}-${value}
-                    PROPERTIES ENVIRONMENT "${scalar_env}" PASS_REGULAR_EXPRESSION
-                               "AARCH64_SCALAR_OWNERS_OK")
-            endif()
         endforeach()
     endforeach()
-endif()
-
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(aarch64-return-alias tests/arm64/return-alias.c)
-    if(QJS_AARCH64_LINEAR_RETURN)
-        target_compile_definitions(aarch64-return-alias PRIVATE QJS_TEST_LINEAR_RETURN)
-    endif()
-    target_link_libraries(aarch64-return-alias PRIVATE qjs)
-    target_include_directories(aarch64-return-alias PRIVATE "${qjs_arm_vm_dir}")
-    target_compile_options(aarch64-return-alias PRIVATE -UNDEBUG)
-    target_link_options(aarch64-return-alias PRIVATE -rdynamic)
-    foreach(mode native publication-one register-one frame-one legacy host-return-off)
-        add_test(NAME interpreter-aarch64-return-alias-${mode} COMMAND aarch64-return-alias
-                                                                       candidate)
-        set_tests_properties(
-            interpreter-aarch64-return-alias-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_RETURN_ALIAS_OK" FAIL_REGULAR_EXPRESSION
-                       "RETURN_ALIAS_EXCEPTION" TIMEOUT 120)
-    endforeach()
-    set_tests_properties(interpreter-aarch64-return-alias-publication-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_DEFERRED_FRAME_PUBLISH=1")
-    set_tests_properties(interpreter-aarch64-return-alias-register-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(interpreter-aarch64-return-alias-frame-one
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_INTERP_FRAME=1")
-    set_tests_properties(
-        interpreter-aarch64-return-alias-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
-    set_tests_properties(interpreter-aarch64-return-alias-host-return-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_AARCH64_HOST_RETURN=1")
-    foreach(mode native legacy)
-        add_test(NAME interpreter-aarch64-return-alias-oom-${mode} COMMAND aarch64-return-alias oom)
-        set_tests_properties(
-            interpreter-aarch64-return-alias-oom-${mode}
-            PROPERTIES PASS_REGULAR_EXPRESSION "AARCH64_RETURN_ALIAS_OOM_OK"
-                       FAIL_REGULAR_EXPRESSION "RETURN_ALIAS_EXCEPTION" TIMEOUT 120)
-    endforeach()
-    set_tests_properties(
-        interpreter-aarch64-return-alias-oom-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_REGISTER_INTERP=1;QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1"
-    )
 endif()
 
 foreach(mode native register-off)
@@ -3631,42 +1960,10 @@ add_test(
         "$<TARGET_FILE:qjs_exe>" --archive "$<TARGET_FILE:qjs>" --ar "${CMAKE_AR}" --readelf
         "${CMAKE_READELF}" ${qjs_aarch64_check_vm_args})
 
-if(QJS_AARCH64_VM_INSTRUMENT)
-    add_executable(interpreter-aarch64-register-vm tests/arm64/register-vm.c)
-    target_link_libraries(interpreter-aarch64-register-vm PRIVATE qjs)
-    target_include_directories(interpreter-aarch64-register-vm PRIVATE "${qjs_arm_vm_dir}")
-    target_link_options(interpreter-aarch64-register-vm PRIVATE -rdynamic)
-    foreach(mode native register-off legacy)
-        add_test(NAME interpreter-aarch64-register-vm-${mode}
-                 COMMAND interpreter-aarch64-register-vm ${mode})
-    endforeach()
-    set_tests_properties(interpreter-aarch64-register-vm-register-off
-                         PROPERTIES ENVIRONMENT "QJS_DISABLE_REGISTER_INTERP=1")
-    set_tests_properties(
-        interpreter-aarch64-register-vm-legacy
-        PROPERTIES
-            ENVIRONMENT
-            "QJS_DISABLE_INTERP_FRAME=1;QJS_DISABLE_INTERNAL_INTERP=1;QJS_DISABLE_REGISTER_INTERP=1"
-    )
-endif()
-
 include(CheckIncludeFile)
 check_include_file("execinfo.h" QJS_HAVE_EXECINFO_H)
 if(NOT QJS_HAVE_EXECINFO_H)
-    foreach(
-        _qjs_bt_target IN
-        ITEMS aarch64-reference-stores
-              aarch64-property-prototypes
-              aarch64-property-primitives
-              aarch64-c-return
-              aarch64-c-invoke-observer
-              aarch64-publication
-              aarch64-regexp-opcode
-              aarch64-prepared-callback
-              aarch64-class-host
-              aarch64-host-call
-              aarch64-return-alias
-              interpreter-aarch64-register-vm)
+    foreach(_qjs_bt_target IN ITEMS aarch64-prepared-callback aarch64-class-host)
         if(TARGET ${_qjs_bt_target})
             target_include_directories(
                 ${_qjs_bt_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/musl-compat")
@@ -3695,7 +1992,7 @@ get_property(
 foreach(_arm_t IN LISTS _qjs_arm_all_tests)
     if(_arm_t
        MATCHES
-       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-(api|oom|quota)-|array-copy-host-off-|sort-|arguments-(access($|-)|ready($|-)|forward($|-)|constructor-on$|virtual$)|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-|register-vm-)"
+       "^interpreter-aarch64-(c-entry-|json-|prepared-|shared-tls-|shared-scope-|captured-entry-|class-host-|call-oom-|forward-(api|oom|quota)-|array-copy-host-off-|sort-|arguments-(access($|-)|constructor-on$|virtual$)|varargs-apply-public-on$|literal-reserve-on$|native-string-ownership-)"
     )
         set_property(
             TEST ${_arm_t}

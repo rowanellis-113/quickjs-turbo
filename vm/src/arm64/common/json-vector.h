@@ -6,10 +6,6 @@
 #endif
 #include <arm_neon.h>
 #include <stdint.h>
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-void qjs_aarch64_json_vector_loaded(void);
-void qjs_aarch64_json_vector_stored(void);
-#endif
 typedef uint8x16_t QJSJSONVector;
 #define QJS_JSON_VECTOR_INLINE static inline __attribute__((always_inline))
 _Static_assert(sizeof(QJSJSONVector) == 16 && _Alignof(QJSJSONVector) == 16,
@@ -28,16 +24,10 @@ QJS_JSON_VECTOR_INLINE QJSJSONVector qjs_json_vec_splat16(int v)
 }
 QJS_JSON_VECTOR_INLINE QJSJSONVector qjs_json_vec_load(const void *p)
 {
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_json_vector_loaded();
-#endif
     return vld1q_u8((const uint8_t *)p);
 }
 QJS_JSON_VECTOR_INLINE void qjs_json_vec_store(void *p, QJSJSONVector v)
 {
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_json_vector_stored();
-#endif
     vst1q_u8((uint8_t *)p, v);
 }
 QJS_JSON_VECTOR_INLINE QJSJSONVector qjs_json_vec_or(QJSJSONVector a, QJSJSONVector b)

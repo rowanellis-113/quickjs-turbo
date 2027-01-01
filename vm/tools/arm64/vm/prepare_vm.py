@@ -184,7 +184,6 @@ def apply_elf_bti_landing_pads(out: Path, receipt: dict) -> None:
 
 
 _LINUX_PIC_TLS_SLOTS = (
-    ("leaf_ic", "uint8_t", 2048, 1, 16, ".Lfast_leaf_ic"),
     ("arr_proto_ic", "uint8_t", 64, 1, 16, ".Lfast_arr_proto_ic"),
     ("ta_len_ic", "uint8_t", 128, 1, 16, ".Lfast_ta_len_ic"),
     ("num_method_ic", "uint8_t", 256, 1, 16, ".Lfast_num_method_ic"),
@@ -192,16 +191,14 @@ _LINUX_PIC_TLS_SLOTS = (
 )
 
 _LINUX_TBSS_BLOCK_RE = re.compile(
-    r"#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
     r'\.section \.tbss\.qjs_aarch64_fast_vm,"awT",%nobits\n'
-    r".*?"
-    r"#endif\n",
+    r"(?:[^\n]*\n)*?\.Lfast_str_method_ic:\n    \.zero 256\n",
     re.S,
 )
 
 _LINUX_TLS_IC_ACCESS_RE = re.compile(
     r"    mrs (x\d+), tpidr_el0\n"
-    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:leaf|arr_proto|ta_len|num_method|str_method)_ic)\n"
+    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:arr_proto|ta_len|num_method|str_method)_ic)\n"
     r"    add \1, \1, :tprel_lo12_nc:\2\n"
 )
 
@@ -289,10 +286,8 @@ def apply_elf_pic_fast_vm_tls(out: Path, receipt: dict) -> None:
         raise ValueError("Expected unique .Lpublication_selected anchor in Linux ARM64 VM")
     tls_init = (
         ".Lpublication_selected:\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         "    bl qjs_linux_aarch64_get_fast_vm_tls\n"
         "    str x0, [x29, #112]\n"
-        "#endif\n"
     )
     text = text.replace(anchor, tls_init, 1)
 
@@ -683,7 +678,6 @@ _Static_assert(sizeof(double)==8 && FLT_RADIX==2 && DBL_MANT_DIG==53 && DBL_MAX_
         '#include "interpreter-private-abi.h"\n'
         '#include "src/arm64/linux/interpreter-compat.inc"\n'
     )
-    preamble += '#ifdef QJS_AARCH64_VM_INSTRUMENT\n#include "src/arm64/linux/interpreter-observe.h"\n#endif\n'
     from arm64.workers.property_primitives import (
         prepare as prepare_primitives,
         finish as finish_primitives,
@@ -1961,8 +1955,6 @@ FRAME_CODE int JS_FrameAArch64FinishCall(JSFrameRegisterState *state)
         numeric_contract_sha256=sha(numeric_path),
         policy_sha256=sha(source / "src/arm64/linux/interpreter-policy.c"),
         policy_header_sha256=sha(source / "src/arm64/linux/interpreter-policy.h"),
-        observer_sha256=sha(source / "src/arm64/linux/interpreter-observe.c"),
-        observer_header_sha256=sha(source / "src/arm64/linux/interpreter-observe.h"),
         current_function_sha256=sha(fragment),
         loop_sha256=sha(out / "interpreter-aarch64-loop.h"),
         c_dispatch_sha256=sha(out / "interpreter-aarch64-dispatch-c.inc"),

@@ -172,9 +172,8 @@ def generate(
             m = re.fullmatch(r"(?:call|j\w+) (\w+)", row)
             if m and (m[1] not in original_defined or m[1] == "JS_FrameInterpHostDispatch"):
                 targets.add(m[1])
-    # This exact-source uint64_t helper neither allocates nor calls JavaScript.
+    # This exact-source helper neither allocates nor calls JavaScript.
     pure = {
-        "JS_FrameLocaleCompareCompound",
         "JS_FrameSlowDirectTryInstanceOfLeaf",
         "JS_LinuxComparisonInit",
         "JS_LinuxLooseEqInit",

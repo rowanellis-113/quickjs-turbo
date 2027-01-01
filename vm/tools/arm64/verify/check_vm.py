@@ -609,8 +609,6 @@ def main():
         (source / "src/arm64/linux/abi/captures.json", "capture_contract_sha256"),
         (source / "src/arm64/linux/interpreter-policy.c", "policy_sha256"),
         (source / "src/arm64/linux/interpreter-policy.h", "policy_header_sha256"),
-        (source / "src/arm64/linux/interpreter-observe.c", "observer_sha256"),
-        (source / "src/arm64/linux/interpreter-observe.h", "observer_header_sha256"),
         (source / "src/common/call/interpreter-current-function.inc", "current_function_sha256"),
         (source / "src/common/call/interpreter-set-name.inc", "set_name_sha256"),
         (output / "interpreter-aarch64-shared.h", "shared_sha256"),
@@ -827,51 +825,6 @@ def main():
         "JS_FrameLongValidate",
         "js_frame_large_select",
     )
-    instrumented = "QJS_AARCH64_VM_INSTRUMENT:BOOL=ON" in cache_text
-    if instrumented and scalar["enabled"]:
-        names += ("qjs_aarch64_vm_scalar_counts",)
-    if instrumented and call_leaves["enabled"]:
-        names += ("qjs_aarch64_vm_call_leaf_counts",)
-    if instrumented and stack_insert["enabled"]:
-        names += ("qjs_aarch64_vm_stack_insert_count",)
-    if instrumented and strings["enabled"]:
-        names += ("qjs_aarch64_vm_string_counts",)
-    if instrumented and (numeric["numeric"]["enabled"] or numeric["projection"]["enabled"]):
-        names += ("qjs_aarch64_vm_numeric_counts",)
-    if instrumented and literals["enabled"]:
-        names += ("qjs_aarch64_vm_literal_counts",)
-    if instrumented and indexed["enabled"]:
-        names += ("qjs_aarch64_vm_indexed_counts",)
-    if instrumented and varargs["enabled"]:
-        names += ("qjs_aarch64_vm_varargs_counts",)
-    if instrumented:
-        names += (
-            "qjs_aarch64_vm_primitive_counts",
-            "qjs_aarch64_vm_store_counts",
-            "qjs_aarch64_vm_global_counts",
-        )
-        names += ("qjs_aarch64_vm_property_counts", "qjs_aarch64_vm_opcode_counts")
-        names += ("qjs_aarch64_vm_host_return_counts", "qjs_aarch64_vm_publication_extended_counts")
-        names += ("qjs_aarch64_vm_c_entry", "qjs_aarch64_vm_c_entry_counts")
-        names += ("qjs_aarch64_vm_publication_counts",)
-        names += (
-            "qjs_aarch64_vm_function_info",
-            "qjs_aarch64_vm_function_code",
-            "qjs_aarch64_vm_comparison_counts",
-            "qjs_aarch64_vm_constructor_counts",
-            "qjs_aarch64_vm_iterator_counts",
-        )
-        names += (
-            "qjs_aarch64_json_vector_loaded",
-            "qjs_aarch64_json_vector_stored",
-            "qjs_aarch64_json_vector_counts",
-        )
-        names += ("qjs_aarch64_regexp_worker_kind",)
-        names += (
-            "qjs_aarch64_vm_regexp_started",
-            "qjs_aarch64_vm_regexp_count",
-            "qjs_aarch64_vm_quota",
-        )
     frames = subprocess.check_output(
         [str(a.readelf), "-W", "--debug-dump=frames", image], text=True
     )
@@ -921,16 +874,16 @@ def main():
         "qjs_aarch64_json_vector_stored",
         "qjs_aarch64_json_vector_counts",
     ):
-        if (name in symbols) != instrumented:
+        if name in symbols:
             raise ValueError("Instrumented/release image mismatch: " + name)
-    if ("qjs_aarch64_regexp_worker_kind" in symbols) != instrumented:
+    if "qjs_aarch64_regexp_worker_kind" in symbols:
         raise ValueError("RegExp observer must be absent in release")
     for name in (
         "qjs_aarch64_vm_regexp_started",
         "qjs_aarch64_vm_regexp_count",
         "qjs_aarch64_vm_quota",
     ):
-        if (name in symbols) != instrumented:
+        if name in symbols:
             raise ValueError("Opcode/quota observer must be absent in release: " + name)
     result = dict(
         status="passed-aarch64-register-tier-image",
@@ -943,7 +896,7 @@ def main():
         pie=True,
         nx_stack=True,
         no_wx=True,
-        instrumented=instrumented,
+        instrumented=False,
         native_opcodes=len(receipt["native_opcodes"]),
         native_call_return=receipt["native_call_return"],
         native_host=receipt["native_host"],
@@ -980,7 +933,7 @@ def main():
     ):
         raise ValueError("Actual ARM C/frame/view geometry changed;review typed owner")
     for name in ("qjs_aarch64_vm_c_entry", "qjs_aarch64_vm_c_entry_counts"):
-        if (name in symbols) != instrumented:
+        if name in symbols:
             raise ValueError("C entry observer must be absent in release: " + name)
     result["c_entry"] = dict(record=c_entry, actual_geometry=list(values))
     result["c_return"] = c_return
@@ -995,57 +948,49 @@ def main():
         "qjs_aarch64_proto_counters",
         "qjs_aarch64_vm_proto_counts",
     ):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Prototype observer must be absent in release: " + name)
     for name in ("qjs_aarch64_vm_comparison_counts", "qjs_aarch64_compare_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Release comparison observer present: " + name)
     for name in ("qjs_aarch64_vm_constructor_counts", "qjs_aarch64_construct_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Constructor release observer present: " + name)
     for name in ("qjs_aarch64_iterator_counters", "qjs_aarch64_vm_iterator_counts"):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Iterator release observer present: " + name)
     for name in ("qjs_aarch64_array_own_counters", "qjs_aarch64_vm_array_own_counts"):
-        if any(s["name"] == name for s in elf.symbols()) != (instrumented and array_own["enabled"]):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Array-own observation must be absent in release/OFF: " + name)
     for name in ("qjs_aarch64_forward_counters", "qjs_aarch64_vm_forward_counts"):
-        if any(s["name"] == name for s in elf.symbols()) != (
-            instrumented and forwarding["enabled"]
-        ):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Forward release/OFF observer mismatch: " + name)
     for name in ("qjs_aarch64_vm_indexed_counts", "qjs_aarch64_indexed_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != (instrumented and indexed["enabled"]):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Indexed observer must be absent in release or compiled OFF: " + name)
     for name in ("qjs_aarch64_vm_literal_counts",):
-        if any(s["name"] == name for s in elf.symbols()) != (instrumented and literals["enabled"]):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Literal observer must be absent in Release/compiled OFF: " + name)
     for name in ("qjs_aarch64_vm_numeric_counts", "qjs_aarch64_numeric_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != (
-            instrumented and (numeric["numeric"]["enabled"] or numeric["projection"]["enabled"])
-        ):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Numeric observer must be absent in Release/whole OFF: " + name)
     for name in ("qjs_aarch64_vm_string_counts", "qjs_aarch64_string_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != (instrumented and strings["enabled"]):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Release/OFF string observer present: " + name)
     for name in ("qjs_aarch64_vm_stack_insert_count", "qjs_aarch64_stack_insert_counter"):
-        if any(s["name"] == name for s in elf.symbols()) != (
-            instrumented and stack_insert["enabled"]
-        ):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Release/OFF stack observer present: " + name)
     result["stack_insert"] = stack_insert
     result["call_leaves"] = call_leaves
     result["scalar_ops"] = scalar
     for name in ("qjs_aarch64_vm_scalar_counts", "qjs_aarch64_scalar_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != (instrumented and scalar["enabled"]):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Release/OFF scalar observer present: " + name)
     for name in ("qjs_aarch64_vm_scalar_policy", "scalar_mode"):
         if any(s["name"] == name for s in elf.symbols()) != scalar["enabled"]:
             raise ValueError("CompiledOFF scalar policy present: " + name)
     for name in ("qjs_aarch64_vm_call_leaf_counts", "qjs_aarch64_call_leaf_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != (
-            instrumented and call_leaves["enabled"]
-        ):
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Release/OFF leaf observer present: " + name)
     result["strings"] = strings
     result["numeric_workers"] = numeric
@@ -1065,7 +1010,7 @@ def main():
         "qjs_aarch64_vm_hint_counts",
         "qjs_aarch64_vm_own_allocation_counts",
     ):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Own-tail observer must be absent in release: " + name)
     result["property_primitives"] = primitives
     if (
@@ -1081,31 +1026,22 @@ def main():
             "Pure property helper must retain its explicit nonobserving classification"
         )
     for name in ("qjs_aarch64_vm_primitive_counts", "qjs_aarch64_primitive_counters"):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Primitive property observer must be absent in release: " + name)
     for name in (
         "qjs_aarch64_vm_property_counts",
         "qjs_aarch64_property_counters",
         "qjs_aarch64_vm_opcode_counts",
     ):
-        if any(s["name"] == name for s in elf.symbols()) != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Native property observer must be absent in release: " + name)
     for name in (
         "qjs_aarch64_vm_host_return_counts",
         "qjs_aarch64_vm_publication_extended_counts",
         "qjs_aarch64_host_return_counters",
     ):
-        present = any(s["name"] == name for s in elf.symbols())
-        if present != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Host return observer must be absent in release: " + name)
-    if instrumented:
-        tls = next(s for s in elf.symbols() if s["name"] == "qjs_aarch64_publish_counters")
-        if (
-            tls["size"] != 17 * 8
-            or publication["instrument_counter_words"] != 17
-            or publication["original_reader_words"] != 16
-        ):
-            raise ValueError("Extended C-free publication counter must preserve old16-word reader")
     tables = {}
     table_protections = {}
     vm = symbols["JS_FrameInterp"]
@@ -1162,8 +1098,7 @@ def main():
     ):
         raise ValueError("Clean table must override exactly eight call/two returns")
     for name in ("qjs_aarch64_publish_counters", "qjs_aarch64_vm_publication_counts"):
-        present = any(s["name"] == name for s in elf.symbols())
-        if present != instrumented:
+        if any(s["name"] == name for s in elf.symbols()):
             raise ValueError("Publication observer must be absent in release: " + name)
     result["deferred_publication"] = dict(
         record=publication, tables=tables, table_protections=table_protections
@@ -1172,8 +1107,7 @@ def main():
     print(
         "AARCH64_VM_ELF_OK native_opcodes="
         + str(result["native_opcodes"])
-        + " full-FDE PIE NX no-WX instrumented="
-        + str(instrumented)
+        + " full-FDE PIE NX no-WX instrumented=False"
     )
 
 

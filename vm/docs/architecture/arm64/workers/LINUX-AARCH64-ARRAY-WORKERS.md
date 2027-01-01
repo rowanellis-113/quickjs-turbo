@@ -25,9 +25,8 @@ Every sizeof/offsetof check uses actual target compiler declarations;no core
 type mirrors or new public/runtime/frame/state fields are introduced.
 
 Original process-presence 0/1 controls include QJS_DISABLE_ARRAY_COPY_GROW,
-QJS_DISABLE_DEFAULT_STRING_RADIX,QJS_DISABLE_CACHED_SORT_CALL,
-QJS_DISABLE_PREPARED_SORT_CALL,QJS_DISABLE_PREPARED_SORT_ENTRY and the existing
-register/shared/internal/frame/bypass/C-invoke controls. The component entry
+QJS_DISABLE_DEFAULT_STRING_RADIX and the existing
+register/shared/internal/frame/bypass/C-invoke controls (cached/prepared Tier-0 sort wrappers were retired in Phase 2B). The component entry
 or C-invoke controls are not pure whole-sort ablations;cached/prepared C
 ownership can remain active exactly as in the accepted Linux implementation.
 

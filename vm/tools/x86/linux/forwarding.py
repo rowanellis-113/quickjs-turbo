@@ -78,10 +78,6 @@ JSFramePrepareData JS_FrameCallPrepareData={.control=255};
         + """
 static FRAME_INLINE void js_linux_forward_controls_init(void)
 {
-    __atomic_store_n(&JS_FrameCallForwardBorrowMissingControl,
-        getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW_MISSING")?2:1,__ATOMIC_RELAXED);
-    __atomic_store_n(&JS_FrameCallForwardBorrowControl,
-        getenv("QJS_DISABLE_FRAME_CALL_FORWARD_BORROW")?2:1,__ATOMIC_RELAXED);
     __atomic_store_n(&JS_FrameCallForwardOwnedControl,
         getenv("QJS_DISABLE_FRAME_CALL_FORWARD_OWNED")?2:1,__ATOMIC_RELAXED);
     __atomic_store_n(&JS_FrameCallPrepareData.owned_control,
@@ -128,8 +124,6 @@ FRAME_CODE int JS_FrameCallPrepareCold(JSFrameRegisterState *state)
         "call-forward",
         "call-forward-native",
         "call-forward-owned",
-        "call-forward-borrow",
-        "call-forward-borrow-missing",
         "call-prepare",
         "call-prepare-owned",
     ]
@@ -166,16 +160,6 @@ def append(source, stream, layout):
     leaf = [
         ("JS_FrameCallForwardNativeProbe", probe),
         ("JS_FrameCallForwardOwnedTry", owned.lines(source, False, layout_override=layout)),
-        (
-            "JS_FrameCallForwardBorrowTry",
-            module(source, "call-forward-borrow").lines(source, False, layout_override=layout),
-        ),
-        (
-            "JS_FrameCallForwardBorrowMissingTry",
-            module(source, "call-forward-borrow-missing").lines(
-                source, False, layout_override=layout
-            ),
-        ),
     ]
     leaf += prepare.blocks(source, False, layout_override=layout)
     all_names = {name for name, _ in leaf}
@@ -310,8 +294,6 @@ def append(source, stream, layout):
         "qjs_linux_core_js_function_call",
         "JS_FrameCallForwardNativeControl",
         "JS_FrameCallForwardOwnedControl",
-        "JS_FrameCallForwardBorrowControl",
-        "JS_FrameCallForwardBorrowMissingControl",
         "JS_FrameCallPrepareData",
     ]
     contract = dict(

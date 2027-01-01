@@ -9,41 +9,26 @@
 #error Sort ownership qualification requires assertions.
 #endif
 #include "../native_oom_allocator.h"
-extern int JS_FrameLinuxPreparedSortProbe(JSContext *, uintptr_t *);
 typedef struct Observer {
-    unsigned calls, hits, reuse, gc, reentry;
+    unsigned calls, gc, reentry;
     int exercise;
-    uintptr_t first[4];
     JSContext *other;
     JSValue nested;
 } Observer;
 static JSValue probe(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv)
 {
     Observer *o = JS_GetRuntimeOpaque(JS_GetRuntime(ctx));
-    uintptr_t words[6], after[6];
     (void)self;
     (void)argc;
     (void)argv;
     ++o->calls;
-    if (JS_FrameLinuxPreparedSortProbe(ctx, words)) {
-        ++o->hits;
-        assert(words[0] && words[1] && words[2] && words[3] && words[4]);
-        if (!o->first[0])
-            memcpy(o->first, words, sizeof(o->first));
-        else {
-            assert(!memcmp(o->first, words, sizeof(o->first)));
-            ++o->reuse;
-        }
-        if (o->exercise && o->hits % 17 == 0) {
-            ++o->gc;
-            JS_RunGC(JS_GetRuntime(ctx));
-            JSValue value = JS_Call(o->other, o->nested, JS_UNDEFINED, 0, NULL);
-            assert(!JS_IsException(value));
-            JS_FreeValue(o->other, value);
-            ++o->reentry;
-            assert(JS_FrameLinuxPreparedSortProbe(ctx, after));
-            assert(!memcmp(words, after, sizeof(words)));
-        }
+    if (o->exercise && o->calls % 17 == 0) {
+        ++o->gc;
+        JS_RunGC(JS_GetRuntime(ctx));
+        JSValue value = JS_Call(o->other, o->nested, JS_UNDEFINED, 0, NULL);
+        assert(!JS_IsException(value));
+        JS_FreeValue(o->other, value);
+        ++o->reentry;
     }
     return JS_UNDEFINED;
 }
@@ -116,8 +101,7 @@ static JSValue function(JSContext *ctx, const char *name)
 }
 static void reset(Observer *o)
 {
-    o->calls = o->hits = o->reuse = 0;
-    memset(o->first, 0, sizeof(o->first));
+    o->calls = 0;
 }
 static unsigned interrupts;
 static int interrupt(JSContext *ctx, void *opaque)
@@ -141,12 +125,7 @@ static void semantics(void)
     JSValue foreign = evaluate(o.other, "Array.prototype.sort");
     assert(JS_SetPropertyStr(ctx, global, "foreignSort", foreign) > 0);
     JS_FreeValue(ctx, global);
-    int disabled = getenv("QJS_DISABLE_CACHED_SORT_CALL") ||
-                   getenv("QJS_DISABLE_PREPARED_SORT_CALL") ||
-                   getenv("QJS_DISABLE_REGISTER_INTERP") || getenv("QJS_DISABLE_INTERP_FRAME") ||
-                   getenv("QJS_DISABLE_SHARED_ENTRY") || getenv("QJS_DISABLE_INTERNAL_INTERP") ||
-                   getenv("QJS_DISABLE_SHARED_CALL_BYPASS");
-    unsigned total = 0, reused = 0;
+    unsigned total = 0;
     const char *names[] = {"numbers", "objects", "cross", "external"};
     for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
         JSValue fn = function(ctx, names[n]);
@@ -155,15 +134,9 @@ static void semantics(void)
             o.exercise = pass == 3;
             validate(ctx, JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL));
             if (pass >= 1) {
-                if (disabled ? o.hits != 0 : o.hits != o.calls)
-                    fprintf(stderr, "SORT_CASE %s pass=%u calls=%u hits=%u reuse=%u disabled=%d\n",
-                            names[n], pass, o.calls, o.hits, o.reuse, disabled);
-                assert(o.calls && (disabled ? o.hits == 0 : o.hits == o.calls));
-                assert(disabled ? o.reuse == 0 : o.reuse + 1 == o.hits);
-                total += o.hits;
-                reused += o.reuse;
+                assert(o.calls);
+                total += o.calls;
             }
-            assert(!JS_FrameLinuxPreparedSortProbe(ctx, NULL));
         }
         JS_FreeValue(ctx, fn);
     }
@@ -174,10 +147,7 @@ static void semantics(void)
         for (unsigned i = 0; i < 3; ++i) {
             reset(&o);
             validate(ctx, JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL));
-            if (o.hits)
-                fprintf(stderr, "SORT_FALLBACK_CASE %s pass=%u calls=%u hits=%u\n", fallbacks[n], i,
-                        o.calls, o.hits);
-            assert(!o.hits);
+            assert(o.calls);
         }
         JS_FreeValue(ctx, fn);
     }
@@ -187,7 +157,6 @@ static void semantics(void)
         JSValue value = JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL);
         assert(JS_IsException(value));
         JS_FreeValue(ctx, JS_GetException(ctx));
-        assert(!JS_FrameLinuxPreparedSortProbe(ctx, NULL));
     }
     JS_FreeValue(ctx, fn);
     fn = function(ctx, "busy");
@@ -201,11 +170,7 @@ static void semantics(void)
     for (unsigned pass = 0; pass < 3; ++pass) {
         reset(&o);
         validate(ctx, JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL));
-        if (pass && !disabled) {
-            assert(o.hits && o.hits < o.calls);
-            assert(o.reuse + 1 == o.hits);
-        }
-        assert(!JS_FrameLinuxPreparedSortProbe(ctx, NULL));
+        assert(o.calls);
     }
     JS_FreeValue(ctx, fn);
     fn = function(ctx, "numbers");
@@ -217,8 +182,8 @@ static void semantics(void)
     JS_FreeContext(o.other);
     JS_FreeContext(ctx);
     JS_FreeRuntime(rt);
-    printf("LINUX_SORT_SEMANTICS_OK hits=%u reuse=%u gc=%u reentry=%u interrupts=%u\n", total,
-           reused, o.gc, o.reentry, interrupts);
+    printf("LINUX_SORT_SEMANTICS_OK calls=%u gc=%u reentry=%u interrupts=%u\n", total, o.gc,
+           o.reentry, interrupts);
 }
 static unsigned failures, injected;
 static int growth_fault;
@@ -246,7 +211,6 @@ static size_t trial(size_t fault)
         JS_FreeValue(ctx, JS_GetException(ctx));
     } else
         validate(ctx, value);
-    assert(!JS_FrameLinuxPreparedSortProbe(ctx, NULL));
     reset(&o);
     validate(ctx, JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL));
     JS_FreeValue(ctx, fn);

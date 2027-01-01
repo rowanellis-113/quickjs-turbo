@@ -27,10 +27,3 @@ __attribute__((visibility("hidden"),
 __attribute__((visibility("hidden"),
                section(".data.qjs_linux_forward"))) unsigned char JS_FrameCallForwardOwnedControl =
     255;
-__attribute__((visibility("hidden"),
-               section(".data.qjs_linux_forward"))) unsigned char JS_FrameCallForwardBorrowControl =
-    255;
-__attribute__((
-    visibility("hidden"),
-    section(".data.qjs_linux_forward"))) unsigned char JS_FrameCallForwardBorrowMissingControl =
-    255;

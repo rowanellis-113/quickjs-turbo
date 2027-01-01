@@ -8,7 +8,7 @@ Upstream QuickJS-NG `0.18.0` (`d7215b0ad3fc2c562e8317fd9bca058fd4863804`) remain
 
 | Scope | Paths & Contents |
 | --- | --- |
-| **Common C overlays** | `src/common/{abi,array,bytecode,call,cdp,debug,function,internal,io,jit,json,kernel,linux,macho,memory,promise,property,regexp,string,value,wire}/` — includes `jit/{rjit.inc,tjit_*.{h,inc}}` (x86-64/shared TJIT + RJIT), `property/inline-*.{h,inc}`, `property/fast-*.inc`, `value/{instanceof-fast,bigint-divrem-fast}.inc`, `call/{compound-leaf,fast-for-of-next}.inc`, `kernel/{fast-construct,fast-array-from,fast-slow-ops,literal-field-scan}.*`, `internal/{fast-tls.h,framework-fastpaths.inc,fast-{json,promise,uri-num,string,array,object}.inc}`, `linux/virtual-arguments-fast.inc`, and `memory/{hybrid-gc.{h,inc},shared-source.inc}` |
+| **Common C overlays** | `src/common/{abi,array,bytecode,call,cdp,debug,function,internal,io,jit,json,kernel,linux,macho,memory,promise,property,regexp,string,value,wire}/` — includes `jit/{rjit.inc,tjit_*.{h,inc}}` (x86-64/shared TJIT + RJIT), `property/inline-*.{h,inc}`, `property/fast-*.inc`, `value/{instanceof-fast,bigint-divrem-fast}.inc`, `call/fast-for-of-next.inc`, `kernel/{fast-construct,fast-array-from,fast-slow-ops,literal-field-scan}.*`, `internal/{fast-tls.h,framework-fastpaths.inc,fast-{json,promise,uri-num,string,array,object}.inc}`, `linux/virtual-arguments-fast.inc`, and `memory/{hybrid-gc.{h,inc},shared-source.inc}` |
 | **ARM64** | `src/arm64/{common,common/jit,linux/abi}/` and `asm/arm64/{common,linux}/` |
 | **x86-64** | `src/x86/{android,common,common/jit,linux/abi,macos,win64/{abi,common,internal,mingw64}}/` and `asm/x86/{linux,win64/{common,mingw64}}/` |
 | **WebAssembly (`wasm32`)** | `src/wasm/{wasm32-hot-ops.inc,wasm32-runtime.inc,wjit-*,wasi-*}` |

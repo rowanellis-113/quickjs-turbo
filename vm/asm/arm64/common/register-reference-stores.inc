@@ -21,14 +21,6 @@
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     str x20, [x22, #ARM_OFF_JSStackFrame_cur_pc]
     str x21, [x22, #ARM_OFF_JSStackFrame_cur_sp]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x4, tpidr_el0
-    add x4, x4, :tprel_hi12:qjs_aarch64_store_counters
-    add x4, x4, :tprel_lo12_nc:qjs_aarch64_store_counters
-    ldr x5, [x4, #8]
-    add x5, x5, #1
-    str x5, [x4, #8]
-#endif
     ldr x1, [x22, #ARM_OFF_JSFrame_bytecode]
     ldr x1, [x1, #ARM_OFF_JSFunctionBytecode_realm]
     mov x0, x19
@@ -93,12 +85,4 @@
     stur w9, [x0, #ARM_REF_COUNT_OFFSET]
     sub x21, x21, #32
     add x20, x20, #5
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x4, tpidr_el0
-    add x4, x4, :tprel_hi12:qjs_aarch64_store_counters
-    add x4, x4, :tprel_lo12_nc:qjs_aarch64_store_counters
-    ldr x5, [x4, #16]
-    add x5, x5, #1
-    str x5, [x4, #16]
-#endif
     ARM_DISPATCH_NEXT 1

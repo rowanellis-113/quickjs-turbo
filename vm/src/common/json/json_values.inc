@@ -230,8 +230,7 @@ static JSValue frame_json_number(FrameJSONParser *p)
     buf[n] = 0;
     {
         JSATODTempMem atod_mem;
-#if defined(QJS_LINUX_REGISTER_FOUNDATION) && !defined(QJS_AARCH64_VM_INSTRUMENT) &&               \
-    !defined(QJS_X86_VM_INSTRUMENT)
+#if defined(QJS_LINUX_REGISTER_FOUNDATION) && !defined(QJS_X86_VM_INSTRUMENT)
         extern double JS_FrameAtod(const char *, const char **, int, int, JSATODTempMem *);
         value = JS_FrameAtod(buf, NULL, 10, 0, &atod_mem);
 #else

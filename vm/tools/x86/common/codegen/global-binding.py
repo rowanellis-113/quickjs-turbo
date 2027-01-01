@@ -41,7 +41,7 @@ def module(source, name):
 
 
 @source_abi
-def generate(source, build, diagnostics=False, leaf_entry=False):
+def generate(source, build, diagnostics=False):
     abi = current_abi()
     fields = abi["offsets"]
     values = abi_constants(abi)
@@ -631,8 +631,6 @@ def generate(source, build, diagnostics=False, leaf_entry=False):
     # The linker derives the exact directory size from this executable's
     # .pdata and checkpoint/literal/global contributions. No parent PE, spare
     # section header, fixed capacity or placement search is required.
-    if leaf_entry:
-        module(source, "leaf-entry").append(source, build, g, diagnostics)
     asm = _frame_generated_file(build, "quickjs-interpreter-global-binding-win64.S")
     asm.write_text("\n".join(g) + "\n", encoding="utf-8")
     proof = dict(

@@ -5,14 +5,6 @@
 #include "interpreter-aarch64-values.h"
 #if ARM_HAS_ARRAY_OWN
 .macro ARRAY_OWN_COUNT offset
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_array_own_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_array_own_counters
-    ldr x15, [x14, #\offset]
-    add x15, x15, #1
-    str x15, [x14, #\offset]
-#endif
 .endm
 .section .text.qjs_arm_array_own,"ax",%progbits
 .p2align 2

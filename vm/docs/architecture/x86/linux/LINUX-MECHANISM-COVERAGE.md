@@ -13,7 +13,7 @@ On pinned QuickJS-NG `0.17.0` (`7b5f588e0f9b643e2996f291bfc861abeaceddc2`), the 
 - `regexp-core` & `regexp-builtins`: `src/common/regexp`, `tools/x86/linux/{regexp_workers,admission}.py`
 - `allocator-environment`: `src/common/memory`, `src/common/internal/interpreter-env.c`
 - `core-PIC-lifetime`: `src/common/property/{property-ic,property-ic-lifetime}.inc`
-- `instanceof`: `src/common/value/instanceof-fast.inc`, `tools/x86/linux/vm_leaves.py`
+- `instanceof`: `src/common/value/instanceof-fast.inc`
 - `native-entry-VM`: `tools/x86/linux/{build-foundation,generate-vm,native_entries,js_calls}.py`
 - `C-scope-builtin`: `tools/x86/linux/{publication,c_invoke,builtin_vm}.py`, `asm/x86/linux/`
 - `null-prototype`: `tools/x86/linux/null_proto.py`, `src/x86/linux/`

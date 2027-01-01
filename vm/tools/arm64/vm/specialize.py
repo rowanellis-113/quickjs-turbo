@@ -522,11 +522,8 @@ def specialize(source, output, enabled, vm_receipt):
 .p2align 2
 .Lfast_vm_leaf_env:
     .zero 4
-#ifndef QJS_AARCH64_VM_INSTRUMENT
 .section .tbss.qjs_aarch64_fast_vm,"awT",%nobits
 .p2align 4
-.Lfast_leaf_ic:
-    .zero 2048
 .Lfast_arr_proto_ic:
     .zero 64
 .Lfast_ta_len_ic:
@@ -535,7 +532,6 @@ def specialize(source, output, enabled, vm_receipt):
     .zero 256
 .Lfast_str_method_ic:
     .zero 256
-#endif
 """
     from arm64.workers.cvm_fast_arm64 import emit_arm64_cvm_fast
 

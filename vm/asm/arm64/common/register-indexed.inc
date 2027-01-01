@@ -31,14 +31,6 @@
     add w8, w8, #1
     stur w8, [x6, #ARM_REF_COUNT_OFFSET]
 .Lindexed_get_array_el_dense:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #0]
-    add x13, x13, #1
-    str x13, [x12, #0]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -89,14 +81,6 @@
     add w8, w8, #1
     stur w8, [x6, #ARM_REF_COUNT_OFFSET]
 .Lindexed_get_array_el_own_value:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #24]
-    add x13, x13, #1
-    str x13, [x12, #24]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -131,14 +115,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x5, w2, uxtw #2]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -153,14 +129,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrb w6, [x5, w2, uxtw]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -180,14 +148,6 @@
     fmov x6, d0
     mov x7, #ARM_CONST_JS_TAG_FLOAT64
 .Lindexed_get_array_el_u32_boxed:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -202,14 +162,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrsb w6, [x5, w2, uxtw]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -224,14 +176,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrsh w6, [x5, w2, uxtw #1]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -246,14 +190,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrh w6, [x5, w2, uxtw #1]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -295,14 +231,6 @@
     add w8, w8, #1
     stur w8, [x6, #ARM_REF_COUNT_OFFSET]
 .Lindexed_get_array_el2_dense:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #8]
-    add x13, x13, #1
-    str x13, [x12, #8]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -349,14 +277,6 @@
     add w8, w8, #1
     stur w8, [x6, #ARM_REF_COUNT_OFFSET]
 .Lindexed_get_array_el2_own_value:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #32]
-    add x13, x13, #1
-    str x13, [x12, #32]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -387,14 +307,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x5, w2, uxtw #2]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -405,14 +317,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrb w6, [x5, w2, uxtw]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -428,14 +332,6 @@
     fmov x6, d0
     mov x7, #ARM_CONST_JS_TAG_FLOAT64
 .Lindexed_get_array_el2_u32_boxed:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -446,14 +342,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrsb w6, [x5, w2, uxtw]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -464,14 +352,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrsh w6, [x5, w2, uxtw #1]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -482,14 +362,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldrh w6, [x5, w2, uxtw #1]
     mov x7, #ARM_CONST_JS_TAG_INT
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     stp x6, x7, [x21, #-16]
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1
@@ -524,14 +396,6 @@
     tbnz x7, #63, .Lindexed_put_array_el_fallback
     ldp x6, x7, [x21, #-16]
     stp x6, x7, [x5]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #16]
-    add x13, x13, #1
-    str x13, [x12, #16]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -582,14 +446,6 @@
     tbnz x7, #63, .Lindexed_put_array_el_fallback
     ldp x6, x7, [x21, #-16]
     stp x6, x7, [x5]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #40]
-    add x13, x13, #1
-    str x13, [x12, #40]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -629,14 +485,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x21, #-16]
     str w6, [x5, w2, uxtw #2]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -658,14 +506,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x21, #-16]
     strb w6, [x5, w2, uxtw]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -687,14 +527,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x21, #-16]
     str w6, [x5, w2, uxtw #2]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -716,14 +548,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x21, #-16]
     strb w6, [x5, w2, uxtw]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -745,14 +569,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x21, #-16]
     strh w6, [x5, w2, uxtw #1]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -774,14 +590,6 @@
     ldr x5, [x0, #ARM_OFF_JSObject_u_array_u_values]
     ldr w6, [x21, #-16]
     strh w6, [x5, w2, uxtw #1]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -857,14 +665,6 @@
     mov w4, w4
     stp x4, xzr, [x5]
 .Lindexed_append_stored:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #64]
-    add x13, x13, #1
-    str x13, [x12, #64]
-#endif
     ldur w8, [x0, #ARM_REF_COUNT_OFFSET]
     sub w8, w8, #1
     stur w8, [x0, #ARM_REF_COUNT_OFFSET]
@@ -881,14 +681,6 @@
     mov x1, x21
     bl JS_FrameSlowDirectTryInstanceOfLeaf
     cbz w0, .Lslow
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_indexed_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_indexed_counters
-    ldr x13, [x12, #72]
-    add x13, x13, #1
-    str x13, [x12, #72]
-#endif
     sub x21, x21, #16
     add x20, x20, #1
     ARM_DISPATCH_NEXT 1

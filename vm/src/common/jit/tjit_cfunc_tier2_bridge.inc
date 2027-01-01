@@ -3151,8 +3151,7 @@ tjit_cf_reentrant_hof(TJitState *st, JSValue *call_argv, int argc, int is_method
             rc = unlikely(JS_IsException(res)) ? 1 : 0;
         }
     } else if (cp == JS_CFUNC_generic) {
-        if (fn->u.cfunc.c_function.generic == TJIT_CFUNC_ARRAY_SORT ||
-            fn->u.cfunc.c_function.generic == js_array_sort) {
+        if (fn->u.cfunc.c_function.generic == TJIT_CFUNC_ARRAY_SORT) {
             int srt_rc = tjit_fast_array_sort(ctx, fn, tval, argc, call_argv, &res);
             if (unlikely(srt_rc < 0))
                 tjit_ensure_sf_for_cfunc(st);
@@ -3783,7 +3782,7 @@ tjit_try_fast_cfunc_shared(JSContext *ctx, TJitState *st, JSObject *fn, JSValueC
         } else if (gf == js_array_indexOf || gf == js_array_includes || gf == js_array_reverse ||
                    gf == js_array_at || gf == js_array_from) {
             rc = tjit_fast_cf_array_ops(ctx, st, fn, tval, argc, call_argv, pret);
-        } else if (gf == TJIT_CFUNC_ARRAY_SORT || gf == js_array_sort) {
+        } else if (gf == TJIT_CFUNC_ARRAY_SORT) {
             tjit_ensure_sf_for_cfunc(st);
             int srt_rc = tjit_fast_array_sort(ctx, fn, tval, argc, call_argv, pret);
             return (srt_rc == 0) ? 0 : (srt_rc > 0 ? 1 : -1);

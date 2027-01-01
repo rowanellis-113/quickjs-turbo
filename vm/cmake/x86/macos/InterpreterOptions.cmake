@@ -119,7 +119,7 @@ foreach(required REGISTER_ABI INTERNAL_ENTRY)
     endif()
 endforeach()
 option(QJS_INTERP_FRAME_GLOBAL_BINDING "Live global and lexical binding hints" ON)
-foreach(unsupported TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY)
+foreach(unsupported TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL)
     if(QJS_INTERP_FRAME_${unsupported})
         set(frame_unavailable
             "Win64-specific entry switches are not macOS configuration options. Use the integrated macOS profile and its component controls"
@@ -267,7 +267,7 @@ else()
         ON
         CACHE BOOL "" FORCE)
 endif()
-foreach(option DIAGNOSTICS TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY)
+foreach(option DIAGNOSTICS TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL)
     set(QJS_INTERP_FRAME_${option} OFF)
 endforeach()
 if(NOT QJS_ENABLE_INTERP_FRAME)

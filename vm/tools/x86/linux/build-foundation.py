@@ -655,15 +655,6 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                             "Review actual prepared forward ABI: " + result + "(" + params + ")"
                         )
                     profile = "forward-prepared"
-                if helper == "JS_FrameLocaleCompareCompound":
-                    compound = (
-                        "JSContext*ctx,JSFunctionBytecode*b,constJSValue*args,constJSValue*thisp"
-                    )
-                    if signature != compound or result != "uint64_t":
-                        raise ValueError(
-                            "Review actual compound proof ABI: " + result + "(" + params + ")"
-                        )
-                    profile = "leaf-compound"
                 if helper == "JS_FrameSlowDirectTryInstanceOfLeaf":
                     if signature != "JSContext*ctx,JSValue*sp" or result != "int":
                         raise ValueError("Review actual pure instanceof SysV signature")
@@ -672,9 +663,7 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                     if signature != state_only or re.sub(r"\s+", "", result) != "void*":
                         raise ValueError("The native C TLS initializer signature changed")
                     profile = "tls-slot"
-                if profile is None or (
-                    result not in ("int", "void") and profile not in ("tls-slot", "leaf-compound")
-                ):
+                if profile is None or (result not in ("int", "void") and profile != "tls-slot"):
                     raise ValueError(
                         "Unreviewed actual SysV helper profile: "
                         + helper
@@ -883,7 +872,6 @@ JSValue JS_LinuxCallPublicFallback(JSContext *ctx, JSValueConst func_obj, JSValu
                             "quickjs-linux-set-name.h",
                             "FORWARDING.json",
                             "quickjs-linux-forward.h",
-                            "VM-LEAVES.json",
                         )
                         + (
                             (

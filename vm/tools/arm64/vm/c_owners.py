@@ -51,53 +51,15 @@ def _specialize_c_owners(source, output):
         "static FastGetFieldCache fg_cache[32];",
         "static _Thread_local FastGetFieldCache fg_cache[32];",
     )
-    cl_inc = _tls_fast_inc(
-        source,
-        "src/common/call/compound-leaf.inc",
-        "static CLCacheEntry cl_cache[64];",
-        "static _Thread_local CLCacheEntry cl_cache[64];",
-    )
-    cl_inc = _replace_exact(
-        cl_inc,
-        "typedef struct {\n    JSContext *ctx;\n    JSFunctionBytecode *b;",
-        "typedef struct {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
-        1,
-        "compound-leaf epoch field",
-    )
-    cl_inc = _replace_exact(
-        cl_inc,
-        "    if (unlikely(e->b != b || e->ctx != ctx || e->bc_len != len || e->bc_head != head ||\n"
-        "                 e->bc_tail != tail)) {\n"
-        "        memset(e, 0, sizeof(*e));\n"
-        "        e->ctx = ctx;\n"
-        "        e->b = b;",
-        "#ifdef QJS_PROPERTY_IC\n"
-        "    uint64_t pic_epoch = state->rt->property_ic_epoch;\n"
-        "#else\n"
-        "    uint64_t pic_epoch = 0ULL;\n"
-        "#endif\n"
-        "    if (unlikely(e->epoch != pic_epoch || e->b != b || e->ctx != ctx ||\n"
-        "                 e->bc_len != len || e->bc_head != head || e->bc_tail != tail)) {\n"
-        "        memset(e, 0, sizeof(*e));\n"
-        "        e->ctx = ctx;\n"
-        "        e->epoch = pic_epoch;\n"
-        "        e->b = b;",
-        1,
-        "compound-leaf epoch check and store",
-    )
     fast_includes = (
         "\n#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         "#define QJS_FAST_INSTANCEOF_STATE_ENTRY\n"
-        "#define QJS_EMIT_FAST_CORE_BUILTINS\n"
         + fast_ctor_inc.rstrip()
         + "\n"
         + instof_inc.rstrip()
         + "\n"
         + fg_inc.rstrip()
         + "\n"
-        + cl_inc.rstrip()
-        + "\n"
-        "#undef QJS_EMIT_FAST_CORE_BUILTINS\n"
         "#undef QJS_FAST_INSTANCEOF_STATE_ENTRY\n"
         "#endif\n"
     )
@@ -132,47 +94,6 @@ def _specialize_c_owners(source, output):
     updated["prepared_callbacks"] = sha(prep_path)
 
     arr_path = output / "quickjs-linux-arrays.h"
-    arr_text = arr_path.read_text()
-    arr_text = _replace_exact(
-        arr_text,
-        "    --ctx->interrupt_counter;\n    frame = (JSFrame *)call->data;",
-        "#if defined(QJS_AARCH64_CALL_LEAVES) && !defined(QJS_AARCH64_VM_INSTRUMENT)\n"
-        "    {\n"
-        "        extern JSValue JS_FrameAArch64CallLeaf(JSContext *, JSValueConst, JSValueConst, int, const JSValue *, unsigned);\n"
-        "        JSValue leaf_res = JS_FrameAArch64CallLeaf(ctx, call->cache.callee, JS_UNDEFINED, 2, argv, 2);\n"
-        "        if (!JS_IsException(leaf_res))\n"
-        "            return leaf_res;\n"
-        "    }\n"
-        "#endif\n"
-        "    --ctx->interrupt_counter;\n    frame = (JSFrame *)call->data;",
-        1,
-        "sort compare leaf bypass",
-    )
-    arr_text = _replace_exact(
-        arr_text,
-        "    JS_FrameInterp(&state);\n",
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    extern int JS_LinuxLiteralEnter(JSFrameRegisterState *);\n"
-        "    JS_LinuxLiteralEnter(&state);\n"
-        "#else\n"
-        "    JS_FrameInterp(&state);\n"
-        "#endif\n",
-        1,
-        "arrays sort state enter",
-    )
-    arr_text = _replace_exact(
-        arr_text,
-        "    JS_FrameInterp(state);\n",
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    extern int JS_LinuxLiteralEnter(JSFrameRegisterState *);\n"
-        "    JS_LinuxLiteralEnter(state);\n"
-        "#else\n"
-        "    JS_FrameInterp(state);\n"
-        "#endif\n",
-        1,
-        "arrays sort direct state enter",
-    )
-    arr_path.write_text(arr_text)
     updated["array_workers"] = sha(arr_path)
 
     # 3. Switch C-entry and call-leaves to external Release -fast.inc owners.
@@ -180,11 +101,7 @@ def _specialize_c_owners(source, output):
     centry_text = _replace_exact(
         centry_path.read_text(),
         '#include "src/arm64/linux/interpreter-c-entry.inc"\n',
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        '#include "src/arm64/linux/interpreter-c-entry.inc"\n'
-        "#else\n"
-        '#include "src/arm64/linux/interpreter-c-entry-fast.inc"\n'
-        "#endif\n",
+        '#include "src/arm64/linux/interpreter-c-entry-fast.inc"\n',
         1,
         "interpreter-aarch64-c-entry.h flatten",
     )
@@ -194,11 +111,7 @@ def _specialize_c_owners(source, output):
     cl_path = output / "quickjs-aarch64-call-leaves.c"
     cl_path.write_text(
         '#include "quickjs-aarch64-call-leaves-private.h"\n'
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        '#include "src/arm64/linux/interpreter-call-leaves.inc"\n'
-        "#else\n"
         '#include "src/arm64/linux/interpreter-call-leaves-fast.inc"\n'
-        "#endif\n"
     )
     updated["call_leaves"] = sha(cl_path)
 
@@ -209,10 +122,8 @@ def _specialize_c_owners(source, output):
     va_path = output / "quickjs-linux-virtual-arguments.c"
     va_path.write_text(
         '#include "quickjs-linux-virtual-arguments-private.h"\n'
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        '#include "src/common/linux/interpreter-virtual-arguments.inc"\n'
-        "#else\n" + va_fast_inc.rstrip() + '\n#include "src/common/kernel/fast-array-from.inc"\n'
-        "#endif\n"
+        + va_fast_inc.rstrip()
+        + '\n#include "src/common/kernel/fast-array-from.inc"\n'
         '__attribute__((visibility("hidden"))) FRAME_CODE\n'
         "int JS_LinuxVirtualArgumentsStep(JSFrameRegisterState *state)\n"
         "{\n    return js_linux_virtual_arguments_step(state);\n}\n"
@@ -626,8 +537,8 @@ def _specialize_c_owners(source, output):
         r"qjs_inline_property_realloc(p->ctx, o, \1)",
         json_path.read_text(),
     )
-    if n_json != 3:
-        raise ValueError(f"Expected 3 JSON property reallocs, got {n_json}")
+    if n_json != 1:
+        raise ValueError(f"Expected 1 JSON property realloc, got {n_json}")
     json_path.write_text(json_text)
     updated["json_workers"] = sha(json_path)
 

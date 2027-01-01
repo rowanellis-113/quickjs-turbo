@@ -4,10 +4,6 @@
 #endif
 #include "quickjs.h"
 #include "interpreter-aarch64-values.h"
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#include "src/arm64/linux/interpreter-observe.h"
-extern int qjs_aarch64_vm_function_info(JSValueConst, uintptr_t *);
-#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,15 +99,7 @@ static void check_name(JSContext *ctx, JSValue function)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    int native = strcmp(argv[1], "register-off") && strcmp(argv[1], "legacy");
-    int capture_off = !strcmp(argv[1], "capture-off") || !strcmp(argv[1], "capture-zero");
-    int missing_off = !strcmp(argv[1], "missing-off") || !strcmp(argv[1], "missing-zero");
-    int owned_off = !strcmp(argv[1], "owned-off");
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    int readonly_captured = ARM_HAS_FORWARDING && !getenv("QJS_DISABLE_FRAME_CAPTURED_READONLY");
-#endif
-    int window_off = !strcmp(argv[1], "window-off");
-    int name_off = !strcmp(argv[1], "name-off") || !strcmp(argv[1], "name-zero");
+    (void)argv;
     JSRuntime *rt = JS_NewRuntime();
     assert(rt);
     JS_SetMaxStackSize(rt, 4 * 1024 * 1024);
@@ -141,17 +129,6 @@ int main(int argc, char **argv)
     for (unsigned k = 0; k < 5; k++) {
         JSValue v = checked(ctx, JS_Call(ctx, functions[k], JS_UNDEFINED, 3, warm));
         JS_FreeValue(ctx, v);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-        uintptr_t info[6];
-        assert(qjs_aarch64_vm_function_info(functions[k], info));
-        assert(info[3] == (k == 0 ? 0 : k == 2 ? 3 : 1));
-        assert(info[0] == (!strcmp(argv[1], "legacy")    ? 0
-                           : k >= 3 && name_off          ? 2
-                           : k == 0                      ? 1
-                           : k == 2                      ? 11
-                           : k == 1 && readonly_captured ? 15
-                                                         : 13));
-#endif
     }
     JSValue throw_warm[] = {JS_UNDEFINED, save};
     JSValue v = JS_Call(ctx, functions[5], JS_UNDEFINED, 2, throw_warm);
@@ -170,50 +147,9 @@ int main(int argc, char **argv)
                 if (k == 4 && missing)
                     continue;
                 JSValue args[] = {functions[k], a, k == 4 ? cb : b, b};
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-                QJSArmVMCounts before, after;
-                qjs_aarch64_vm_counts(&before);
-#endif
                 JSValue selected = missing ? (pass & 1 ? tails[1] : missing_driver)
                                            : (pass & 1 ? tails[0] : driver);
                 v = checked(ctx, JS_Call(ctx, selected, JS_UNDEFINED, missing ? 2 : 4, args));
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-                qjs_aarch64_vm_counts(&after);
-                calls += after.native_calls - before.native_calls;
-                int expected_call = native;
-                if (k == 0)
-                    expected_call &= !owned_off && (!missing || !missing_off);
-                else if (k == 1 && readonly_captured)
-                    expected_call &=
-                        !capture_off && (!missing || !window_off || (!owned_off && !missing_off));
-                else
-                    expected_call &= !capture_off && (k == 2 || !owned_off) &&
-                                     (!missing || k == 2 || !missing_off);
-                if (k == 2 && missing && window_off)
-                    expected_call = 0;
-                if (k >= 3 && name_off)
-                    expected_call = 0;
-                if (after.native_calls - before.native_calls != (uint64_t)expected_call) {
-                    uintptr_t info[6];
-                    assert(qjs_aarch64_vm_function_info(functions[k], info));
-                    fprintf(
-                        stderr,
-                        "CAPTURE_METADATA kind=%llu formal=%llu locals=%llu refs=%llu code=%llu stack=%llu\n",
-                        (unsigned long long)info[0], (unsigned long long)info[1],
-                        (unsigned long long)info[2], (unsigned long long)info[3],
-                        (unsigned long long)info[4], (unsigned long long)info[5]);
-                    fprintf(stderr,
-                            "CAPTURE_ROUTE k=%u missing=%u mode=%s calls=%llu expected=%d\n", k,
-                            missing, argv[1],
-                            (unsigned long long)(after.native_calls - before.native_calls),
-                            expected_call);
-                }
-                assert(after.native_calls - before.native_calls == (uint64_t)expected_call);
-                if (native)
-                    assert(after.activations > before.activations);
-                else
-                    assert(after.activations == 0);
-#endif
                 JSValue expected = (k == 0 || k == 3) ? (missing ? JS_UNDEFINED : b)
                                    : k == 4           ? b
                                                       : a;
@@ -238,23 +174,7 @@ int main(int argc, char **argv)
     JSValue zero_driver = eval(ctx, "(function(f){var r=f();return r;})");
     for (unsigned k = 0; k < 4; k++) {
         JSValue arg = functions[k];
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-        QJSArmVMCounts before, after;
-        qjs_aarch64_vm_counts(&before);
-#endif
         v = checked(ctx, JS_Call(ctx, zero_driver, JS_UNDEFINED, 1, &arg));
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-        qjs_aarch64_vm_counts(&after);
-        calls += after.native_calls - before.native_calls;
-        int expected_call =
-            native && (k == 0 ? !owned_off && !missing_off
-                       : k == 1 && readonly_captured
-                           ? !capture_off && (!window_off || (!owned_off && !missing_off))
-                           : !capture_off && (k == 2 ? !window_off : !owned_off && !missing_off));
-        if (k == 3 && name_off)
-            expected_call = 0;
-        assert(after.native_calls - before.native_calls == (uint64_t)expected_call);
-#endif
         if (k) {
             JSValue r = checked(ctx, JS_Call(ctx, v, JS_UNDEFINED, 0, NULL));
             assert(JS_IsUndefined(r));
@@ -275,10 +195,6 @@ int main(int argc, char **argv)
     JS_FreeValue(ctx, v);
     uintptr_t shallow_sp = host_sp;
     recursive_args[0] = JS_NewInt32(ctx, 100);
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    QJSArmVMCounts recursive_before, recursive_after;
-    qjs_aarch64_vm_counts(&recursive_before);
-#endif
     v = checked(ctx, JS_Call(ctx, recurse, JS_UNDEFINED, 3, recursive_args));
     assert(JS_ToInt32(ctx, &recursive_result, v) == 0 && recursive_result == 137);
     JS_FreeValue(ctx, v);
@@ -288,18 +204,6 @@ int main(int argc, char **argv)
     else
         assert(delta > 0);
     uint64_t recursive_calls = 0;
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_counts(&recursive_after);
-    recursive_calls = recursive_after.native_calls - recursive_before.native_calls;
-    if (native && !capture_off && !missing_off && !owned_off)
-        assert(recursive_calls >= 85);
-    else
-        assert(recursive_calls == 0);
-    if (native)
-        assert(recursive_after.activations - recursive_before.activations == 2);
-    else
-        assert(recursive_after.activations == 0);
-#endif
     JS_FreeValue(ctx, recurse);
     JS_FreeValue(ctx, probe);
     /* Captures must detach on the exceptional return as well. */

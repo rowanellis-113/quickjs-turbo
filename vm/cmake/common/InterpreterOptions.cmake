@@ -11,8 +11,7 @@ foreach(
     QJS_INTERP_FRAME_TAIL_ENTRY
     QJS_INTERP_FRAME_INLINE_WINDOW
     QJS_INTERP_FRAME_ITERATOR_LITERAL
-    QJS_INTERP_FRAME_GLOBAL_BINDING
-    QJS_INTERP_FRAME_LEAF_ENTRY)
+    QJS_INTERP_FRAME_GLOBAL_BINDING)
     string(REPLACE "INTERP" "${qjs_previous_backend}" qjs_previous_option "${qjs_current_option}")
     if(DEFINED ${qjs_previous_option})
         if(DEFINED ${qjs_current_option})
@@ -103,7 +102,7 @@ if(frame_requested STREQUAL "PORTABLE" AND (EMSCRIPTEN OR CMAKE_SYSTEM_NAME STRE
     option(QJS_WASM_SIMD128 "Enable WebAssembly SIMD128 (-msimd128) optimizations for Wasm32" ON)
     set(QJS_INTERP_FRAME_REGISTER_ABI OFF)
     set(QJS_INTERP_FRAME_INTERNAL_ENTRY OFF)
-    foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY GLOBAL_BINDING)
+    foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL GLOBAL_BINDING)
         set(QJS_INTERP_FRAME_${feature} OFF)
     endforeach()
     message(
@@ -146,8 +145,7 @@ if(frame_requested STREQUAL "AUTO" AND ANDROID)
         TAIL_ENTRY
         INLINE_WINDOW
         ITERATOR_LITERAL
-        GLOBAL_BINDING
-        LEAF_ENTRY)
+        GLOBAL_BINDING)
         set(QJS_INTERP_FRAME_${frame_option} OFF)
     endforeach()
     message(STATUS "QuickJS frame AUTO fallback: ${frame_fallback_reason}")
@@ -218,8 +216,7 @@ if(frame_requested STREQUAL "AUTO" AND _qjs_darwin_multi_arch)
         TAIL_ENTRY
         INLINE_WINDOW
         ITERATOR_LITERAL
-        GLOBAL_BINDING
-        LEAF_ENTRY)
+        GLOBAL_BINDING)
         set(QJS_INTERP_FRAME_${frame_option} OFF)
     endforeach()
     message(
@@ -274,8 +271,7 @@ if(frame_requested STREQUAL "AUTO" AND _qjs_apple_target)
         TAIL_ENTRY
         INLINE_WINDOW
         ITERATOR_LITERAL
-        GLOBAL_BINDING
-        LEAF_ENTRY)
+        GLOBAL_BINDING)
         set(QJS_INTERP_FRAME_${frame_option} OFF)
     endforeach()
     message(
@@ -311,8 +307,7 @@ if(NOT QJS_ENABLE_INTERP_FRAME)
         TAIL_ENTRY
         INLINE_WINDOW
         ITERATOR_LITERAL
-        GLOBAL_BINDING
-        LEAF_ENTRY)
+        GLOBAL_BINDING)
         set(QJS_INTERP_FRAME_${frame_option} OFF)
     endforeach()
 endif()

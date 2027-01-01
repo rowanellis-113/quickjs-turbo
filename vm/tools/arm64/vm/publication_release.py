@@ -721,11 +721,6 @@ def _unify_publication_release(text, output, op_ids, has_property_ic=True):
         "#endif\n"
         ".Lknown_linear_return_pop_publish_pop_ready:\n"
         "    str x4, [x19, #ARM_OFF_JSFrameRegisterState_frame]\n"
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    ldr x10, [sp, #104]\n"
-        "    add x10, x10, #1\n"
-        "    str x10, [sp, #104]\n"
-        "#endif\n"
         "    cbz x4, .Lknown_linear_return_root\n"
     )
     new_kpop = (

@@ -3,7 +3,6 @@
 
 # Hot __TEXT,__qjs_text cluster (adjacent to __TEXT,__qjs_vm)
 _JS_FastConstructCall
-_JS_FastCompoundLeaf
 _JS_FastInstanceOf
 _JS_FastGetField
 _JS_FrameMacosArm64HostDirectValue

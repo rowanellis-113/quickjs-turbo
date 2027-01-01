@@ -5,37 +5,6 @@ from arm64.vm.specialize import _replace_exact
 
 
 def _reclaim_x26_x27(text):
-    # 1. Expand instrumented stack save area by 16 bytes for [sp,#128]=native_ops, [sp,#136]=slow_calls.
-    text = _replace_exact(
-        text,
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n#define ARM_VM_POLICY_OFF 128\n#else",
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n#define ARM_VM_POLICY_OFF 144\n#else",
-        1,
-        "instrumented policy offset",
-    )
-    text = _replace_exact(
-        text,
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    stp xzr, xzr, [sp, #96]\n"
-        "    stp xzr, xzr, [sp, #112]\n"
-        "    str xzr, [sp, #(ARM_VM_POLICY_OFF+8)]\n"
-        "#endif",
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    stp xzr, xzr, [sp, #96]\n"
-        "    stp xzr, xzr, [sp, #112]\n"
-        "    stp xzr, xzr, [sp, #128]\n"
-        "    str xzr, [sp, #(ARM_VM_POLICY_OFF+8)]\n"
-        "#endif",
-        1,
-        "instrumented counter zeroing",
-    )
-    text = _replace_exact(
-        text,
-        "    mov x1, x26\n    mov x2, x27\n    mov x3, sp",
-        "    ldp x1, x2, [sp, #128]\n    mov x3, sp",
-        1,
-        "instrumented completion args",
-    )
     text = _replace_exact(
         text,
         "    str w0, [sp, #ARM_VM_POLICY_OFF]\n"
@@ -46,19 +15,11 @@ def _reclaim_x26_x27(text):
         "    add x25, x25, :lo12:qjs_aarch64_publish_clean\n"
         ".Lpublication_selected:\n",
         "    str w0, [sp, #ARM_VM_POLICY_OFF]\n"
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    adrp x25, .Ldispatch_table\n"
-        "    add x25, x25, :lo12:.Ldispatch_table\n"
-        "    tbz w0, #9, .Lpublication_selected\n"
-        "    adrp x25, qjs_aarch64_publish_clean\n"
-        "    add x25, x25, :lo12:qjs_aarch64_publish_clean\n"
-        "#else\n"
         "    adrp x25, .Lfast_orig_ptrs\n"
         "    add x25, x25, :lo12:.Lfast_orig_ptrs\n"
         "    tbz w0, #9, .Lpublication_selected\n"
         "    adrp x25, .Lfast_clean_ptrs\n"
         "    add x25, x25, :lo12:.Lfast_clean_ptrs\n"
-        "#endif\n"
         ".Lpublication_selected:\n",
         1,
         "publication pointer table select",
@@ -72,40 +33,15 @@ def _reclaim_x26_x27(text):
         "    add x10, x25, x10\n"
         "    br x10\n",
         ".macro ARM_DISPATCH_NEXT native_ops\n"
-        "#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    ldr x9, [sp, #128]\n"
-        "    add x9, x9, #\\native_ops\n"
-        "    str x9, [sp, #128]\n"
-        "    ldrb w9, [x20]\n"
-        "    ldrsw x10, [x25, x9, lsl #2]\n"
-        "    add x10, x25, x10\n"
-        "#else\n"
         "    ldrb w9, [x20]\n"
         "    ldr x10, [x25, x9, lsl #3]\n"
-        "#endif\n"
         "    br x10\n",
         1,
         "ARM_DISPATCH_NEXT macro",
     )
 
-    text, n_x26 = re.subn(
-        r"(?m)^    add x26, x26, #(\d+)$",
-        r"#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        r"    ldr x14, [sp, #128]\n"
-        r"    add x14, x14, #\1\n"
-        r"    str x14, [sp, #128]\n"
-        r"#endif",
-        text,
-    )
-    text, n_x27 = re.subn(
-        r"(?m)^    add x27, x27, #(\d+)$",
-        r"#ifdef QJS_AARCH64_VM_INSTRUMENT\n"
-        r"    ldr x14, [sp, #136]\n"
-        r"    add x14, x14, #\1\n"
-        r"    str x14, [sp, #136]\n"
-        r"#endif",
-        text,
-    )
+    text, n_x26 = re.subn(r"(?m)^    add x26, x26, #(\d+)\n", "", text)
+    text, n_x27 = re.subn(r"(?m)^    add x27, x27, #(\d+)\n", "", text)
     if n_x26 < 100 or n_x27 < 50:
         raise ValueError(f"Unexpected counter site counts: x26={n_x26}, x27={n_x27}")
 
@@ -165,15 +101,13 @@ def _reclaim_x26_x27(text):
     if folded + moved < 15:
         raise ValueError(f"Expected >=15 bytecode pointer folds, got {folded + moved}")
 
-    # 3. Maintain x26 = frame->bytecode, x27 = 0, and (in Release) x28 = bytecode->realm at all 15 frame updates.
+    # 3. Maintain x26 = frame->bytecode, x27 = 0, and x28 = bytecode->realm at all 15 frame updates.
     text, n_reload = re.subn(
         r"(?m)^    ldr x22, \[x19, #ARM_OFF_JSFrameRegisterState_frame\]\n",
         "    ldr x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]\n"
         "    ldr x26, [x22, #ARM_OFF_JSFrame_bytecode]\n"
         "    mov x27, #0\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n"
-        "#endif\n",
+        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n",
         text,
     )
     if n_reload != 2:
@@ -184,9 +118,7 @@ def _reclaim_x26_x27(text):
         "    mov x22, x10\n"
         "    mov x26, x7\n"
         "    mov x27, #0\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n"
-        "#endif\n",
+        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n",
         text,
     )
     if n_child != 4:
@@ -197,9 +129,7 @@ def _reclaim_x26_x27(text):
         "    mov x22, x4\n"
         "    ldr x26, [x22, #ARM_OFF_JSFrame_bytecode]\n"
         "    mov x27, #0\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n"
-        "#endif\n",
+        "    ldr x28, [x26, #ARM_OFF_JSFunctionBytecode_realm]\n",
         text,
     )
     if n_parent != 9:

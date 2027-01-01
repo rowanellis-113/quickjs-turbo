@@ -58,15 +58,8 @@ static inline JSValue js_arm_c_restore(JSFrameRegisterState *state, JSAArch64CIn
 }
 static inline void js_arm_c_observe(unsigned kind, unsigned proto)
 {
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_c_entry(kind);
-    qjs_aarch64_vm_direct_host(proto == JS_CFUNC_generic         ? 0
-                               : proto == JS_CFUNC_generic_magic ? 1
-                                                                 : 2);
-#else
     (void)kind;
     (void)proto;
-#endif
 }
 /* Same checked native leaf as the SysV owner. All misses enter the complete
  * source-owned dense-pop C function,including its original core fallback. */
@@ -99,9 +92,6 @@ static inline bool js_arm_dense_pop(JSObject *function, JSValue receiver, int ar
         p->u.array.count = n;
         p->prop[0].u.value = js_int32(n);
     }
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_c_entry(5);
-#endif
     return true;
 }
 ARM_C_ENTRY JSValue JS_FrameAArch64GenericInvoke(JSFrameRegisterState *state, JSValue *argv,
@@ -173,9 +163,6 @@ ARM_C_ENTRY JSValue JS_FrameAArch64BuiltinInvoke(JSFrameRegisterState *state, JS
             (FRAME_FLAGS(state->frame) & FRAME_FLAG_C_WINDOW)) {
             view = (JSLinuxBuiltinView *)(uintptr_t)state->pushes;
             view->transient_segment = NULL;
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-            qjs_aarch64_vm_c_entry(6);
-#endif
         } else
             view = JS_LinuxBuiltinPrepare(state);
     }

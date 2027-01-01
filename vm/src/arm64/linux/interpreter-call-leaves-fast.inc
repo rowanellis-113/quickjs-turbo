@@ -508,8 +508,7 @@ LEAF_CODE JSValue JS_FrameAArch64CallLeaf(JSContext *ctx, JSValueConst function,
     }
 #endif
     if (b->var_count) {
-        if (!shape && b->byte_code_len != 19 && b->byte_code_len != 20 && b->byte_code_len != 21 &&
-            b->byte_code_len != 22 && b->byte_code_len != 33 && b->byte_code_len != 35)
+        if (!shape && b->byte_code_len != 22)
             leaf_cache(b, 0);
         return JS_EXCEPTION;
     }
@@ -629,8 +628,7 @@ LEAF_CODE JSValue JS_FrameAArch64CallLeaf(JSContext *ctx, JSValueConst function,
         !(b->byte_code_len == 8 && p[0] == OP_get_arg0 && p[1] == OP_get_arg1 && p[6] == OP_or) &&
         !(b->byte_code_len == 14 && b->closure_var_count == 1 && p[0] == OP_get_var_ref_check &&
           p[13] == OP_return_undef) &&
-        b->byte_code_len != 8 && b->byte_code_len != 9 && b->byte_code_len != 22 &&
-        b->byte_code_len != 30)
+        b->byte_code_len != 22 && b->byte_code_len != 30)
         leaf_cache(b, 0);
     return JS_EXCEPTION;
 simple:

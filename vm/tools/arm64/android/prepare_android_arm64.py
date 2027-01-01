@@ -46,16 +46,14 @@ STANDALONE_C_SOURCES = (
 )
 
 TBSS_BLOCK_RE = re.compile(
-    r"#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
     r'\.section \.tbss\.qjs_aarch64_fast_vm,"awT",%nobits\n'
-    r".*?"
-    r"#endif\n",
+    r"(?:[^\n]*\n)*?\.Lfast_str_method_ic:\n    \.zero 256\n",
     re.S,
 )
 
 TLS_IC_ACCESS_RE = re.compile(
     r"    mrs (x\d+), tpidr_el0\n"
-    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:leaf|arr_proto|ta_len|num_method|str_method)_ic)\n"
+    r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:arr_proto|ta_len|num_method|str_method)_ic)\n"
     r"    add \1, \1, :tprel_lo12_nc:\2\n"
 )
 
@@ -164,10 +162,8 @@ def adapt_vm_asm(text: str) -> tuple[str, dict[str, int]]:
         raise ValueError("Expected unique .Lpublication_selected anchor in ARM64 VM")
     tls_init = (
         ".Lpublication_selected:\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         "    bl qjs_android_arm64_get_fast_vm_tls\n"
         "    str x0, [x29, #112]\n"
-        "#endif\n"
     )
     text = text.replace(anchor, tls_init, 1)
 
@@ -250,22 +246,6 @@ def _patch_android_literals_header(text: str) -> str:
             "FastGetFieldCache *e = &fg_cache[slot];",
             "FastGetFieldCache *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];",
             "android fg_cache use",
-        ),
-        (
-            "typedef struct {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
-            "typedef struct __attribute__((__may_alias__)) {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
-            "android CLCacheEntry may_alias",
-        ),
-        (
-            "static _Thread_local CLCacheEntry cl_cache[64];",
-            "QJS_ANDROID_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_ANDROID_TLS_SIZE_CL_CACHE,\n"
-            '                            QJS_ANDROID_TLS_ALIGN_CL_CACHE, "Android ARM64 cl_cache layout");',
-            "android cl_cache decl",
-        ),
-        (
-            "CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];",
-            "CLCacheEntry *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];",
-            "android cl_cache use",
         ),
     ):
         text = _replace_exact(text, old_s, new_s, label)

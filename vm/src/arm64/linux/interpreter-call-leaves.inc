@@ -16,17 +16,7 @@ enum {
     LEAF_COMPOUND = 32
 };
 static _Atomic unsigned leaf_policy __attribute__((section(".bss.qjs_aarch64_leaf")));
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-__thread uint64_t qjs_aarch64_call_leaf_counters[12]
-    __attribute__((visibility("hidden"), tls_model("local-exec")));
-LEAF_CODE void qjs_aarch64_vm_call_leaf_counts(uint64_t out[12])
-{
-    memcpy(out, qjs_aarch64_call_leaf_counters, sizeof(qjs_aarch64_call_leaf_counters));
-}
-#define LEAF_COUNT(n) (++qjs_aarch64_call_leaf_counters[n])
-#else
 #define LEAF_COUNT(n) ((void)0)
-#endif
 static unsigned leaf_modes(JSRuntime *rt)
 {
     unsigned m = atomic_load_explicit(&leaf_policy, memory_order_acquire);

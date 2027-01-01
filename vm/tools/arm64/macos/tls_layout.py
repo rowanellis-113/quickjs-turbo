@@ -1,7 +1,7 @@
 """Single source of truth for the unified macOS ARM64 Darwin TLV layout.
 
 Consolidates all hot _Thread_local caches (ASM fast-VM ICs, shared C-call anchor
-slot, FastGetField/CompoundLeaf caches, and RegExp/framework caches) into one
+slot, FastGetField cache, and RegExp/framework caches) into one
 64-byte aligned _Thread_local struct (QJSMacosArm64FastVMTLS) accessed via a
 lock-free 4-slot reclaimable tpidrro_el0 TSD cache or the VM's cached tls_base
 register slot ([x29, #112]), preventing Apple Clang GlobalOpt TLV scalarization
@@ -10,14 +10,12 @@ and eliminating dyld _tlv_get_addr overhead across main + worker JS threads.
 
 # (field_name, c_type, count_or_none, elem_size, align, asm_label_or_none)
 TLS_SLOTS = (
-    ("leaf_ic", "uint8_t", 2048, 1, 16, ".Lfast_leaf_ic"),
     ("arr_proto_ic", "uint8_t", 64, 1, 16, ".Lfast_arr_proto_ic"),
     ("ta_len_ic", "uint8_t", 128, 1, 16, ".Lfast_ta_len_ic"),
     ("shared_top", "struct JSFrameSharedAnchor *", None, 8, 8, None),
     ("num_method_ic", "uint8_t", 256, 1, 16, ".Lfast_num_method_ic"),
     ("str_method_ic", "uint8_t", 256, 1, 16, ".Lfast_str_method_ic"),
     ("fg_cache", "unsigned char", 2304, 1, 16, None),
-    ("cl_cache", "unsigned char", 12288, 1, 16, None),
     ("regexp_empty_cache", "unsigned char", 192, 1, 16, None),
     ("regexp_test_cache", "unsigned char", 64, 1, 16, None),
     ("for_in_proto_cache", "unsigned char", 48, 1, 16, None),

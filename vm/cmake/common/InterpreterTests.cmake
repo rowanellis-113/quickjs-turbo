@@ -819,11 +819,6 @@ add_test(NAME interpreter-semantics
 add_test(NAME interpreter-character-set-leaf
          COMMAND qjs_exe --std -m
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_character_set_leaf.js")
-add_test(NAME interpreter-character-set-leaf-off
-         COMMAND qjs_exe --std -m
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_character_set_leaf.js")
-set_tests_properties(interpreter-character-set-leaf-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CHARACTER_SET_LEAF=0")
 add_test(NAME interpreter-minimum-calls
          COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_min_call_state.js")
 
@@ -1666,18 +1661,10 @@ else()
     add_executable(interpreter-test-p0_p2_probes tests/common/native_p0_p2_host.c)
     target_link_libraries(interpreter-test-p0_p2_probes PRIVATE qjs-test-p0_p2_probe_lib)
 endif()
-set(qjs_test_vm_instrument OFF)
-if(qjs_probe_defs)
-    string(FIND "${qjs_probe_defs}" "VM_INSTRUMENT" qjs_vm_inst_idx)
-    if(NOT qjs_vm_inst_idx EQUAL -1)
-        set(qjs_test_vm_instrument ON)
-    endif()
-endif()
 target_compile_features(interpreter-test-p0_p2_probes PRIVATE c_std_11)
 target_compile_definitions(
-    interpreter-test-p0_p2_probes
-    PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1 QJS_TEST_HAS_PROPERTY_IC=$<BOOL:${QJS_PROPERTY_IC}>
-            QJS_TEST_VM_INSTRUMENT=$<BOOL:${qjs_test_vm_instrument}>)
+    interpreter-test-p0_p2_probes PRIVATE QJS_TEST_CTOR_CACHE_PROBES=1
+                                          QJS_TEST_HAS_PROPERTY_IC=$<BOOL:${QJS_PROPERTY_IC}>)
 add_test(NAME interpreter-p0-p2-probes COMMAND interpreter-test-p0_p2_probes)
 set_tests_properties(interpreter-p0-p2-probes PROPERTIES ENVIRONMENT "QJS_BASELINE_JIT=0" LABELS
                                                          "interpreter-whitebox")

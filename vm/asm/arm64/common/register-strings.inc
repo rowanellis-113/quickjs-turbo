@@ -11,14 +11,6 @@
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     mov x0, x19
     add x27, x27, #1
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12,tpidr_el0
-    add x12,x12,:tprel_hi12:qjs_aarch64_string_counters
-    add x12,x12,:tprel_lo12_nc:qjs_aarch64_string_counters
-    ldr x13,[x12,#16]
-    add x13,x13,#1
-    str x13,[x12,#16]
-#endif
     bl JS_FrameLinuxStringAdd
     cbz w0, .Lreload
     b .Ldone
@@ -37,14 +29,6 @@
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     mov x0, x19
     add x27, x27, #1
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12,tpidr_el0
-    add x12,x12,:tprel_hi12:qjs_aarch64_string_counters
-    add x12,x12,:tprel_lo12_nc:qjs_aarch64_string_counters
-    ldr x13,[x12,#8]
-    add x13,x13,#1
-    str x13,[x12,#8]
-#endif
     bl JS_FrameAddLocalString
     cmp w0, #2
     b.eq .Lreload
@@ -70,14 +54,6 @@
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     mov x0, x19
     add x27, x27, #1
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12,tpidr_el0
-    add x12,x12,:tprel_hi12:qjs_aarch64_string_counters
-    add x12,x12,:tprel_lo12_nc:qjs_aarch64_string_counters
-    ldr x13,[x12,#0]
-    add x13,x13,#1
-    str x13,[x12,#0]
-#endif
     bl JS_FrameStringIndexStep
     cbz w0, .Lreload
     b .Ldone

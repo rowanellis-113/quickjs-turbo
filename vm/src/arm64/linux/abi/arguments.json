@@ -9,8 +9,8 @@
     "src/common/linux/interpreter-virtual-arguments.inc": "287ced1178bfb9c145d8e6fe9f2f86bd5ea7960b94e88a54d8ae7b9eafb23b27",
     "src/common/call/interpreter-arguments-special.inc": "95c1d9e5ba04620a7d40997b22488df97d3d3c9360e951954cd707a582cb5833",
     "src/arm64/linux/interpreter-arguments.inc": "4534349667f33a2ed6fe79a3c27cb53545e9bf457d88caf043cc07d41fb34302",
-    "asm/arm64/common/register-arguments.inc": "bb4352f9f2f8bd91cf76d33eeb7e7dea512df370d8c0dade7f7e81e0073a3cef",
-    "asm/arm64/linux/forwarding-probe.S": "fc26560850c01918b0b630eedbd39004f5b5fd7ce7805ceb27215ea8deb2f900"
+    "asm/arm64/common/register-arguments.inc": "16302a22bd7e9b82429637ebe2036d6a2171e75615c36ab22857464467210e4c",
+    "asm/arm64/linux/forwarding-probe.S": "f394f752b8178f2b97e6c4eac3470896e5f5b5b4732c79542549227ba4360c4f"
   },
   "frame_growth": 0,
   "state_growth": 0,

@@ -148,7 +148,6 @@ add_custom_command(
                "${qjs_linux_native_dir}/quickjs-linux-forward.h"
                "${qjs_linux_native_dir}/FORWARDING.json"
                "${qjs_linux_native_dir}/ENTRIES.json"
-               "${qjs_linux_native_dir}/VM-LEAVES.json"
                "${qjs_linux_native_dir}/CONSTRUCT.json"
                "${qjs_linux_native_dir}/quickjs-linux-construct.h"
                "${qjs_linux_native_dir}/quickjs-linux-construct-dispatch.h"

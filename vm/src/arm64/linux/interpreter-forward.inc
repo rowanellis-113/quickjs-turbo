@@ -29,12 +29,6 @@ __attribute__((visibility("hidden"),
 __attribute__((visibility("hidden"),
                section(".data.qjs_arm_forward"))) unsigned char JS_FrameCallForwardOwnedControl =
     255;
-__attribute__((visibility("hidden"),
-               section(".data.qjs_arm_forward"))) unsigned char JS_FrameCallForwardBorrowControl =
-    255;
-__attribute__((
-    visibility("hidden"),
-    section(".data.qjs_arm_forward"))) unsigned char JS_FrameCallForwardBorrowMissingControl = 255;
 _Static_assert(FRAME_ITERATOR_OFFSET + 3 == ARM_FORWARD_MODE_OFFSET,
                "actual existing forward metadata byte");
 
@@ -42,16 +36,9 @@ _Static_assert(FRAME_ITERATOR_OFFSET + 3 == ARM_FORWARD_MODE_OFFSET,
 typedef int QJSAArch64ForwardChild(JSFrameRegisterState *, JSFunctionBytecode *, JSValue *,
                                    unsigned);
 extern QJSAArch64ForwardChild JS_AArch64ForwardOwnedTry;
-extern QJSAArch64ForwardChild JS_AArch64ForwardBorrowTry;
-extern QJSAArch64ForwardChild JS_AArch64ForwardBorrowMissingTry;
 _Static_assert(sizeof(unsigned) == 4 && sizeof(void *) == 8 &&
                    sizeof(JSVarRef *) == ARM_VAR_REF_POINTER_BYTES,
                "private continuation integer/pointer contract");
-_Static_assert(__builtin_types_compatible_p(__typeof__(&JS_AArch64ForwardOwnedTry),
-                                            __typeof__(&JS_AArch64ForwardBorrowTry)) &&
-                   __builtin_types_compatible_p(__typeof__(&JS_AArch64ForwardOwnedTry),
-                                                __typeof__(&JS_AArch64ForwardBorrowMissingTry)),
-               "same actual private continuation type");
 
 extern QJSAArch64ForwardChild JS_AArch64CallPrepareOne;
 extern int JS_AArch64CallPrepareDeep(JSFrameRegisterState *, JSObject *, JSValue *, unsigned);

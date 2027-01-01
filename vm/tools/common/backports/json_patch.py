@@ -47,7 +47,7 @@ def patch_json_stringify_fast_and_decline(
         "    if ((mode & JSON_NO_STRINGIFY) || !JS_IsUndefined(replacer) || !JS_IsUndefined(space))\n"
         "        goto original;"
     )
-    if text.count(stringify_guard) != 2:
+    if text.count(stringify_guard) != 1:
         raise ValueError(f"{label} JSON stringify guard changed")
     text = text.replace(
         stringify_guard,

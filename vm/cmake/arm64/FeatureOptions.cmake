@@ -5,8 +5,6 @@ option(
     ON)
 option(QJS_AARCH64_NUMBER_DATAFLOW "Opcode-owned value flow and native number operators" ON)
 option(QJS_AARCH64_LINEAR_RETURN "Opcode-owned single-pass ordinary return cleanup" ON)
-option(QJS_AARCH64_VM_INSTRUMENT
-       "Instrument completed ARM64 VM activations for functional path proof" OFF)
 option(QJS_INTERP_FRAME_GLOBAL_BINDING
        "Native global cells,activation hints and resolved Symbol continuations" ON)
 option(QJS_INTERP_FRAME_COMPARISONS "Complete native loose/strict and C identity comparison family"
@@ -16,8 +14,7 @@ option(QJS_INTERP_FRAME_CONSTRUCT_CONTINUATION
 option(QJS_INTERP_FRAME_ITERATORS "Complete synchronous iterator/checkpoint and dense-array family"
        ON)
 option(QJS_INTERP_FRAME_CALL_FORWARD "Logical Function.call forwarding family" ON)
-option(QJS_INTERP_FRAME_ARRAY_SORT "Complete array copy and default/cached/prepared sort C owners"
-       ON)
+option(QJS_INTERP_FRAME_ARRAY_SORT "Complete array copy and default string sort C owners" ON)
 option(QJS_INTERP_FRAME_NATIVE_NULL_PROTO
        "Complete native null-prototype admission and warm allocation" ON)
 option(QJS_INTERP_FRAME_ARGUMENTS "Shared argument root,child and object owners" ON)

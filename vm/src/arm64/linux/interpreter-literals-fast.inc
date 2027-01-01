@@ -9,7 +9,6 @@ FRAME_CODE int JS_LinuxLiteralEnter(JSFrameRegisterState *state)
     JSFunctionBytecode *b = state->frame->bytecode;
     bool extended = (FRAME_ITERATOR_KIND(b) & 1) != 0 ||
                     (FRAME_KIND(b) == 2 && (((unsigned char *)b)[FRAME_CALL_AUX_OFFSET] & 1));
-#ifndef QJS_AARCH64_VM_INSTRUMENT
     int event;
     if (extended) {
         event = JS_FrameOrdinaryLiteralEnter(state);
@@ -43,10 +42,6 @@ FRAME_CODE int JS_LinuxLiteralEnter(JSFrameRegisterState *state)
             }
         }
     }
-#else
-    int event =
-        extended ? JS_FrameOrdinaryLiteralEnter(state) : JS_FrameOrdinaryLiteralLazyEnter(state);
-#endif
     ORD_ACTIVE(state) = previous_active;
     ORD_LAZY(state) = previous_lazy;
     return event;

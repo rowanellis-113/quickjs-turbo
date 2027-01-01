@@ -117,7 +117,6 @@ add_custom_command(
                "${qjs_android_x86_native_dir}/quickjs-linux-forward.h"
                "${qjs_android_x86_native_dir}/FORWARDING.json"
                "${qjs_android_x86_native_dir}/ENTRIES.json"
-               "${qjs_android_x86_native_dir}/VM-LEAVES.json"
                "${qjs_android_x86_native_dir}/CONSTRUCT.json"
                "${qjs_android_x86_native_dir}/quickjs-linux-construct.h"
                "${qjs_android_x86_native_dir}/quickjs-linux-construct-dispatch.h"

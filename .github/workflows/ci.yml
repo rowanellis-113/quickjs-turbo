@@ -208,16 +208,6 @@ jobs:
             --check-pic \
             --shared-so build/consumer-arm64/libinterpreter-installed-consumer-shared.so
 
-      - name: Check instrumented ARM64 bytecode reservations
-        run: |
-          CC=gcc-13 cmake -S vm -B build/arm64-instrumented -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DQJS_FRAME_BACKEND=LINUX_AARCH64 \
-            -DQJS_AARCH64_VM_INSTRUMENT=ON -DQJS_PROPERTY_IC=ON -DQJS_FRAME_BUILD_TESTS=ON
-          cmake --build build/arm64-instrumented --parallel 4 --target aarch64-property-hints interpreter-test-compiler_memory
-          for name in aarch64-property-hints-oom-reserve aarch64-property-hints-oom-original compiler-memory-contracts own-bytecode-tail; do
-            ctest --test-dir build/arm64-instrumented --no-tests=error --output-on-failure -R "^interpreter-${name}$"
-          done
-
       - name: Verify Python-free pregen bundle on LINUX_AARCH64
         shell: bash
         run: |

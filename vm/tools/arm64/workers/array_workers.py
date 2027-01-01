@@ -24,9 +24,7 @@ def generate(source, output, core, enabled, *, is_macos=False):
             module(source, "object-adapter-c"),
             include_dense=False,
             include_append=False,
-            stack_pointer_stmt='__asm__ volatile("mov %0, sp" : "=r"(sp));',
         )
-        record["entries"].append("JS_FrameLinuxPreparedSortProbe")
         record["architecture"] = "aarch64"
         record["enabled"] = True
         record["private_core_type_mirrors"] = False

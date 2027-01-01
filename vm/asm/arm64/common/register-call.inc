@@ -192,20 +192,6 @@
     str w12, [x15, #ARM_OFF_JSContext_interrupt_counter]
 // Commit begins here. There are no remaining fallbacks or calls to C.
     cbz x6, .Lcall_window_ready
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-// Observe the actual successful route, using the existing save area's
-// spare word. No new frame/state field and no C call during admission.
-    ldr x12, [sp, #(ARM_VM_POLICY_OFF+8)]
-    orr x12, x12, #1
-    cbz x5, .Lcall_window_observe_owner
-    orr x12, x12, #2
-.Lcall_window_observe_owner:
-    cmp x8, x6
-    b.eq .Lcall_window_observe_done
-    orr x12, x12, #4
-.Lcall_window_observe_done:
-    str x12, [sp, #(ARM_VM_POLICY_OFF+8)]
-#endif
     cbz x5, .Lcall_window_padding
     str x11, [x6, #ARM_OFF_JSFrameSegment_used]
     ldr w12, [x22, #ARM_OFF_JSFrame_frame_bytes]
@@ -329,16 +315,6 @@
     ldr x11, [x19, #ARM_OFF_JSFrameRegisterState_rt]
     str x10, [x11, #ARM_OFF_JSRuntime_current_stack_frame]
     mov x22, x10
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x12, [sp, #96]
-    add x12, x12, #1
-    str x12, [sp, #96]
-    tbz w17, #1, .Lcall_observed
-    ldr x12, [sp, #112]
-    add x12, x12, #1
-    str x12, [sp, #112]
-.Lcall_observed:
-#endif
     ARM_DISPATCH_NEXT 1
 
 // Existing typed C host bridge, reached without a C interpreter-step frame.
@@ -390,14 +366,6 @@
 .Lcall_host_finish:
     b .Lhost_return
 .Lcall_host_finish_c:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x9, tpidr_el0
-    add x9, x9, :tprel_hi12:qjs_aarch64_host_return_counters
-    add x9, x9, :tprel_lo12_nc:qjs_aarch64_host_return_counters
-    ldr x10, [x9, #24]
-    add x10, x10, #1
-    str x10, [x9, #24]
-#endif
     add x9, x19, #ARM_OFF_JSFrameRegisterState_result
     stp x0, x1, [x9]
     mov x0, x19
@@ -546,14 +514,6 @@
     b .Lreturn_take_forward_tail
 .Lreturn_forward_tail_done:
     str x12, [x22, #ARM_OFF_JSStackFrame_prev_frame]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_forward_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_forward_counters
-    ldr x15, [x14, #24]
-    add x15, x15, #1
-    str x15, [x14, #24]
-#endif
 .Lreturn_no_forward_tail:
 #endif
     ldr x11, [x19, #ARM_OFF_JSFrameRegisterState_used_bytes]
@@ -563,11 +523,6 @@
     ldr x12, [x22, #ARM_OFF_JSStackFrame_prev_frame]
     str x12, [x11, #ARM_OFF_JSRuntime_current_stack_frame]
     str x4, [x19, #ARM_OFF_JSFrameRegisterState_frame]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x10, [sp, #104]
-    add x10, x10, #1
-    str x10, [sp, #104]
-#endif
     cbz x4, .Lreturn_root
     mov x22, x4
     strh wzr, [x22, #ARM_OFF_JSFrame_pending]
@@ -579,11 +534,6 @@
     add x21, x7, #16
     b .Ldispatch
 .Lreturn_tail_parent:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x9, [sp, #120]
-    add x9, x9, #1
-    str x9, [sp, #120]
-#endif
     mov x21, x7
     mov x2, x7
     mov w28, #1

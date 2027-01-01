@@ -1,11 +1,11 @@
 # Linux source-owned JSON family
 
 ## Scope and integration
-tools/x86/linux/json_workers.py assembles the accepted common parser/writer,
-reviver/replacer traversal, source records, Unicode code-unit handling and
-direct quote algorithms in the actual generated Linux core translation unit.
-It reuses tools/common/c_extract/json_callback_c.py source preparation; default Win64
-source output remains unchanged. No COFF input, copied private struct ABI or
+tools/x86/linux/json_workers.py assembles the common single-island parser/writer
+and fast-path JSON helpers in the generated Linux core translation unit (callback
+islands and `tools/common/c_extract/json_callback_c.py` were retired in Phase 2B;
+reviver/replacer/space calls fall back to `JS_LegacyParseJSON`/`JS_LegacyJSONStringify`).
+Default Win64 source output remains unchanged. No COFF input, copied private struct ABI or
 Windows TLS/assembly/unwind carrier is used by this Linux owner.
 
 The ordinary CMake native generation edge emits quickjs-linux-json.h and
@@ -42,13 +42,11 @@ remain safe under those live checks. Linux uses compiler-generated SysV C;
 the Windows leaf-selector assembly and its offsets are not reused.
 
 ## Controls and normal tests
-Use a fresh process: controls are cached. QJS_JSON_MODE=127 selects the original
-JSON path. The presence-disable controls, including value0, are:
-  QJS_DISABLE_JSON_REVIVER_VALUE / QJS_DISABLE_JSON_VALUE_PREPARED
-  QJS_DISABLE_JSON_REVIVER_SOURCE / QJS_DISABLE_JSON_SOURCE_PREPARED
-  QJS_DISABLE_JSON_SOURCE_CODEUNITS / QJS_DISABLE_JSON_CALLBACK_WRITE
-  QJS_DISABLE_JSON_DIRECT_QUOTE / QJS_DISABLE_JSON_TOJSON_SLOT
-Shared prepared-callback, arity and register-interpreter controls also apply.
+Use a fresh process: controls are cached. `QJS_JSON_MODE=127` selects the original
+JSON path (`JSON_NO_SIMD=32`, `JSON_NO_CACHE=4`, `JSON_NO_STRINGIFY=8`, `JSON_NO_DIRECT=16`).
+(The callback/reviver island presence-disable controls were retired in Phase 2B along
+with `src/common/kernel/json-callback.inc` and `tools/common/c_extract/json_callback_c.py`.)
+Register-interpreter controls also apply.
 
   bash tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-native
   ctest --test-dir build/linux-native --output-on-failure -R '^linux-native-json-'

@@ -2,9 +2,6 @@
 #undef NDEBUG
 #endif
 #include "quickjs.h"
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-#include "src/arm64/linux/interpreter-observe.h"
-#endif
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -67,11 +64,6 @@ int main(int argc, char **argv)
 {
     assert(argc == 2 || (argc == 3 && !strcmp(argv[2], "trace")));
     trace = argc == 3;
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    int vm = strcmp(argv[1], "register-off") && strcmp(argv[1], "legacy");
-    int branch_off = !strcmp(argv[1], "truth-off") || !strcmp(argv[1], "truth-zero") ||
-                     !strcmp(argv[1], "number-off") || !strcmp(argv[1], "number-zero");
-#endif
     JSRuntime *rt = JS_NewRuntime();
     assert(rt);
     JS_SetMaxStackSize(rt, 4 * 1024 * 1024);
@@ -124,10 +116,6 @@ int main(int argc, char **argv)
         values[count++] = __JS_NewFloat64(d);
     }
     uint64_t numeric_steps = 0, branch_steps = 0;
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    QJSArmVMCounts before, after;
-    qjs_aarch64_vm_counts(&before);
-#endif
     for (unsigned k = 0; k < 12; k++)
         for (unsigned a = 0; a < count; a++)
             for (unsigned b = 0; b < count; b++) {
@@ -137,34 +125,15 @@ int main(int argc, char **argv)
                 ++cases;
                 JS_FreeValue(ctx, result);
             }
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_counts(&after);
-    numeric_steps = after.c_steps - before.c_steps;
-    if (vm)
-        assert(numeric_steps == 0 && after.native_ops > before.native_ops);
-    else
-        assert(after.activations == 0);
-#endif
     const char *truth = "(function(a){if(a)return 17;return -13;})";
     JSValue test =
         check(ctx, JS_Eval(ctx, truth, strlen(truth), "<arm-number-truth>", JS_EVAL_TYPE_GLOBAL));
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_counts(&before);
-#endif
     for (unsigned k = 0; k < count; k++) {
         JSValue result = check(ctx, JS_Call(ctx, test, JS_UNDEFINED, 1, &values[k]));
         record(result, 12, k, 0);
         ++cases;
         JS_FreeValue(ctx, result);
     }
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    qjs_aarch64_vm_counts(&after);
-    branch_steps = after.c_steps - before.c_steps;
-    if (vm && branch_off)
-        assert(branch_steps > 0);
-    else if (vm)
-        assert(branch_steps <= 1); // natural interrupt-reset boundary
-#endif
     for (unsigned k = 0; k < count; k++)
         JS_FreeValue(ctx, values[k]);
     for (unsigned k = 0; k < 12; k++)
@@ -175,12 +144,6 @@ int main(int argc, char **argv)
     printf(
         "AARCH64_NUMERIC_OK mode=%s cases=%u digest=%016llx semantic=%016llx numeric_steps=%llu branch_steps=%llu observed=%d\n",
         argv[1], cases, (unsigned long long)digest, (unsigned long long)semantic,
-        (unsigned long long)numeric_steps, (unsigned long long)branch_steps,
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-        1
-#else
-        0
-#endif
-    );
+        (unsigned long long)numeric_steps, (unsigned long long)branch_steps, 0);
     return 0;
 }

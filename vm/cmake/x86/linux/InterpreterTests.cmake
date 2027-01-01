@@ -652,23 +652,6 @@ foreach(kind primitive compound character paths)
     set_tests_properties(
         linux-native-vm-leaf-${kind}-on PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256"
                                                    PASS_REGULAR_EXPRESSION "${leaf_success}")
-    foreach(
-        pair IN
-        ITEMS "leaf=QJS_DISABLE_FRAME_LEAF_ENTRY" "compound=QJS_DISABLE_FRAME_COMPOUND_LEAF"
-              "character=QJS_DISABLE_FRAME_CHARACTER_SET_LEAF"
-              "latin=QJS_DISABLE_LOCALE_COMPARE_LATIN1")
-        string(REPLACE "=" ";" fields "${pair}")
-        list(GET fields 0 label)
-        list(GET fields 1 control)
-        foreach(value 1)
-            add_test(NAME linux-native-vm-leaf-${kind}-${label}-${value}
-                     COMMAND qjs_exe --std -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/${leaf_fixture}")
-            set_tests_properties(
-                linux-native-vm-leaf-${kind}-${label}-${value}
-                PROPERTIES ENVIRONMENT "QJS_EXPERIMENT_ALLOCATOR=256;${control}=${value}"
-                           PASS_REGULAR_EXPRESSION "${leaf_success}")
-        endforeach()
-    endforeach()
     add_test(NAME linux-native-vm-leaf-${kind}-frame-off
              COMMAND qjs_exe --std -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/${leaf_fixture}")
     set_tests_properties(
@@ -680,7 +663,7 @@ endforeach()
 add_executable(linux-vm-leaves-api tests/common/linux/native_linux_vm_leaves.c)
 target_compile_options(linux-vm-leaves-api PRIVATE -UNDEBUG)
 target_link_libraries(linux-vm-leaves-api PRIVATE qjs)
-foreach(mode on leaf-1 compound-1 character-1 latin-1 frame-off)
+foreach(mode on frame-off)
     add_test(NAME linux-native-vm-leaf-api-${mode} COMMAND linux-vm-leaves-api)
     get_test_property(linux-native-vm-leaf-paths-${mode} ENVIRONMENT leaf_environment)
     set_tests_properties(
@@ -688,7 +671,7 @@ foreach(mode on leaf-1 compound-1 character-1 latin-1 frame-off)
         PROPERTIES ENVIRONMENT "${leaf_environment}" PASS_REGULAR_EXPRESSION
                    "LINUX_VM_LEAVES_API_OK")
 endforeach()
-foreach(mode on leaf-1 compound-1 character-1 latin-1 frame-off)
+foreach(mode on frame-off)
     add_test(NAME linux-native-vm-leaf-oom-${mode} COMMAND linux-vm-leaves-api oom)
     get_test_property(linux-native-vm-leaf-paths-${mode} ENVIRONMENT leaf_environment)
     set_tests_properties(
@@ -876,68 +859,22 @@ set_tests_properties(linux-native-prepared-oom-write-off PROPERTIES ENVIRONMENT
 add_executable(linux-json-family tests/common/linux/native_linux_json_family.c)
 target_compile_options(linux-json-family PRIVATE -UNDEBUG)
 target_link_libraries(linux-json-family PRIVATE qjs)
-foreach(
-    mode
-    on
-    mode127
-    value-off
-    source-off
-    codeunits-off
-    write-off
-    quote-off
-    slot-off
-    prepared-off
-    arity-off
-    source-prepared-off
-    value-prepared-off
-    no-simd
-    no-cache
-    register-off)
-    set(json_expect active)
-    if(mode MATCHES "^(mode127|prepared-off|register-off)$")
-        set(json_expect idle)
-    endif()
+foreach(mode on mode127 no-simd no-cache register-off)
     add_test(
         NAME linux-native-json-${mode}
-        COMMAND
-            linux-json-family
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js"
-            "${json_expect}")
+        COMMAND linux-json-family
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/linux/test_linux_json_family.js" "idle")
     set_tests_properties(linux-native-json-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
                                                               "LINUX_JSON_SEMANTICS_OK" TIMEOUT 120)
 endforeach()
 set_tests_properties(linux-native-json-mode127 PROPERTIES ENVIRONMENT "QJS_JSON_MODE=127")
-set_tests_properties(linux-native-json-value-off PROPERTIES ENVIRONMENT
-                                                            "QJS_DISABLE_JSON_REVIVER_VALUE=0")
-set_tests_properties(linux-native-json-source-off PROPERTIES ENVIRONMENT
-                                                             "QJS_DISABLE_JSON_REVIVER_SOURCE=0")
-set_tests_properties(linux-native-json-codeunits-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_SOURCE_CODEUNITS=0")
-set_tests_properties(linux-native-json-write-off PROPERTIES ENVIRONMENT
-                                                            "QJS_DISABLE_JSON_CALLBACK_WRITE=0")
-set_tests_properties(linux-native-json-quote-off PROPERTIES ENVIRONMENT
-                                                            "QJS_DISABLE_JSON_DIRECT_QUOTE=0")
-set_tests_properties(linux-native-json-slot-off PROPERTIES ENVIRONMENT
-                                                           "QJS_DISABLE_JSON_TOJSON_SLOT=0")
-set_tests_properties(linux-native-json-prepared-off PROPERTIES ENVIRONMENT
-                                                               "QJS_DISABLE_PREPARED_CALLBACK=0")
-set_tests_properties(linux-native-json-arity-off PROPERTIES ENVIRONMENT
-                                                            "QJS_DISABLE_CALLBACK_ARITY=0")
-set_tests_properties(linux-native-json-source-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_SOURCE_PREPARED=0")
-set_tests_properties(linux-native-json-value-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_JSON_VALUE_PREPARED=0")
 set_tests_properties(linux-native-json-no-simd PROPERTIES ENVIRONMENT "QJS_JSON_MODE=32")
 set_tests_properties(linux-native-json-no-cache PROPERTIES ENVIRONMENT "QJS_JSON_MODE=4")
 set_tests_properties(linux-native-json-register-off PROPERTIES ENVIRONMENT
-                                                               "QJS_DISABLE_REGISTER_INTERP=0")
-foreach(mode on prepared-off)
-    add_test(NAME linux-native-json-oom-${mode} COMMAND linux-json-family sweep)
-    set_tests_properties(linux-native-json-oom-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
-                                                                  "LINUX_JSON_OOM_OK" TIMEOUT 120)
-endforeach()
-set_tests_properties(linux-native-json-oom-prepared-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_PREPARED_CALLBACK=0")
+                                                               "QJS_DISABLE_REGISTER_INTERP=1")
+add_test(NAME linux-native-json-oom-on COMMAND linux-json-family sweep)
+set_tests_properties(linux-native-json-oom-on PROPERTIES PASS_REGULAR_EXPRESSION
+                                                         "LINUX_JSON_OOM_OK" TIMEOUT 120)
 foreach(component ADD_BOUNDARY ADD_LOCAL LOCAL_ROPE_APPEND FRAME_NATIVE_ROPE_APPEND)
     foreach(value 1)
         string(TOLOWER "${component}" label)
@@ -1012,40 +949,20 @@ target_link_libraries(linux-sort-ownership PRIVATE qjs)
 add_test(NAME linux-native-sort-ownership-on COMMAND linux-sort-ownership)
 set_tests_properties(linux-native-sort-ownership-on
                      PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_SORT_SEMANTICS_OK" TIMEOUT 120)
-foreach(
-    component
-    CACHED_SORT_CALL
-    PREPARED_SORT_CALL
-    PREPARED_SORT_ENTRY
-    REGISTER_INTERP
-    SHARED_ENTRY
-    INTERNAL_INTERP
-    INTERP_FRAME
-    SHARED_CALL_BYPASS
-    C_INVOKE)
-    foreach(value 1)
-        string(TOLOWER "${component}" label)
-        add_test(NAME linux-native-sort-${label}-off-${value} COMMAND linux-sort-ownership)
-        set_tests_properties(
-            linux-native-sort-${label}-off-${value}
-            PROPERTIES ENVIRONMENT "QJS_DISABLE_${component}=${value}" PASS_REGULAR_EXPRESSION
-                       "LINUX_SORT_SEMANTICS_OK" TIMEOUT 120)
-    endforeach()
+foreach(component REGISTER_INTERP INTERP_FRAME)
+    string(TOLOWER "${component}" label)
+    add_test(NAME linux-native-sort-${label}-off-1 COMMAND linux-sort-ownership)
+    set_tests_properties(
+        linux-native-sort-${label}-off-1
+        PROPERTIES ENVIRONMENT "QJS_DISABLE_${component}=1" PASS_REGULAR_EXPRESSION
+                   "LINUX_SORT_SEMANTICS_OK" TIMEOUT 120)
 endforeach()
-foreach(mode on off)
-    add_test(NAME linux-native-sort-oom-${mode} COMMAND linux-sort-ownership oom)
-    set_tests_properties(linux-native-sort-oom-${mode} PROPERTIES PASS_REGULAR_EXPRESSION
-                                                                  "LINUX_SORT_OOM_OK" TIMEOUT 120)
-endforeach()
-set_tests_properties(linux-native-sort-oom-off PROPERTIES ENVIRONMENT
-                                                          "QJS_DISABLE_PREPARED_SORT_CALL=0")
-foreach(mode on off)
-    add_test(NAME linux-native-sort-growth-oom-${mode} COMMAND linux-sort-ownership growth-oom)
-    set_tests_properties(linux-native-sort-growth-oom-${mode}
-                         PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_SORT_OOM_OK" TIMEOUT 120)
-endforeach()
-set_tests_properties(linux-native-sort-growth-oom-off PROPERTIES ENVIRONMENT
-                                                                 "QJS_DISABLE_PREPARED_SORT_CALL=0")
+add_test(NAME linux-native-sort-oom-on COMMAND linux-sort-ownership oom)
+set_tests_properties(linux-native-sort-oom-on PROPERTIES PASS_REGULAR_EXPRESSION
+                                                         "LINUX_SORT_OOM_OK" TIMEOUT 120)
+add_test(NAME linux-native-sort-growth-oom-on COMMAND linux-sort-ownership growth-oom)
+set_tests_properties(linux-native-sort-growth-oom-on PROPERTIES PASS_REGULAR_EXPRESSION
+                                                                "LINUX_SORT_OOM_OK" TIMEOUT 120)
 foreach(mode on off-one frame-off)
     add_test(NAME linux-native-array-append-${mode}
              COMMAND qjs_exe -m
@@ -1252,8 +1169,6 @@ foreach(
     FRAME_CALL_FORWARD_LEAF
     FRAME_CALL_FORWARD_NATIVE
     FRAME_CALL_FORWARD_OWNED
-    FRAME_CALL_FORWARD_BORROW
-    FRAME_CALL_FORWARD_BORROW_MISSING
     FRAME_CALL_PREPARE
     FRAME_CALL_PREPARE_OWNED
     FRAME_CAPTURED_READONLY
@@ -1277,15 +1192,7 @@ foreach(
                        "LINUX_FORWARD_HOST_OK" TIMEOUT 120)
     endforeach()
 endforeach()
-foreach(
-    mode
-    on
-    forward-off
-    native-off
-    owned-off
-    borrow-off
-    prepare-off
-    prepared-owned-off)
+foreach(mode on forward-off native-off owned-off prepare-off prepared-owned-off)
     add_test(NAME linux-native-call-forward-oom-${mode} COMMAND linux-call-forward oom)
     set_tests_properties(linux-native-call-forward-oom-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_FORWARD_OOM_OK" TIMEOUT 120)
@@ -1296,8 +1203,6 @@ set_tests_properties(linux-native-call-forward-oom-native-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=0")
 set_tests_properties(linux-native-call-forward-oom-owned-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_OWNED=0")
-set_tests_properties(linux-native-call-forward-oom-borrow-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_BORROW=0")
 set_tests_properties(linux-native-call-forward-oom-prepare-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_PREPARE=0")
 set_tests_properties(linux-native-call-forward-oom-prepared-owned-off
@@ -2141,48 +2046,17 @@ endforeach()
 foreach(_wb_mode on off-zero write-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-prepared-oom-${_wb_mode})
 endforeach()
-foreach(
-    _wb_mode
-    on
-    mode127
-    value-off
-    source-off
-    codeunits-off
-    write-off
-    quote-off
-    slot-off
-    prepared-off
-    arity-off
-    source-prepared-off
-    value-prepared-off
-    no-simd
-    no-cache
-    register-off)
+foreach(_wb_mode on mode127 no-simd no-cache register-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-${_wb_mode})
 endforeach()
-foreach(_wb_mode on prepared-off)
-    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-oom-${_wb_mode})
-endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-oom-on)
 list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-ownership-on)
-foreach(
-    _wb_comp
-    CACHED_SORT_CALL
-    PREPARED_SORT_CALL
-    PREPARED_SORT_ENTRY
-    REGISTER_INTERP
-    SHARED_ENTRY
-    INTERNAL_INTERP
-    INTERP_FRAME
-    SHARED_CALL_BYPASS
-    C_INVOKE)
+foreach(_wb_comp REGISTER_INTERP INTERP_FRAME)
     string(TOLOWER "${_wb_comp}" _wb_lbl)
-    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-${_wb_lbl}-off-0
-         linux-native-sort-${_wb_lbl}-off-1)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-${_wb_lbl}-off-1)
 endforeach()
-foreach(_wb_mode on off)
-    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-oom-${_wb_mode}
-         linux-native-sort-growth-oom-${_wb_mode})
-endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-oom-on
+     linux-native-sort-growth-oom-on)
 list(APPEND _qjs_linux_interp_whitebox_tests linux-native-c-entry-on
      linux-native-c-entry-numeric-both-off linux-native-c-entry-oom-on linux-native-c-entry-oom-off)
 foreach(
@@ -2230,8 +2104,6 @@ foreach(
     FRAME_CALL_FORWARD_LEAF
     FRAME_CALL_FORWARD_NATIVE
     FRAME_CALL_FORWARD_OWNED
-    FRAME_CALL_FORWARD_BORROW
-    FRAME_CALL_FORWARD_BORROW_MISSING
     FRAME_CALL_PREPARE
     FRAME_CALL_PREPARE_OWNED
     FRAME_CAPTURED_READONLY
@@ -2241,15 +2113,7 @@ foreach(
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-host-${_wb_lbl}-off-0
          linux-native-call-forward-host-${_wb_lbl}-off-1)
 endforeach()
-foreach(
-    _wb_mode
-    on
-    forward-off
-    native-off
-    owned-off
-    borrow-off
-    prepare-off
-    prepared-owned-off)
+foreach(_wb_mode on forward-off native-off owned-off prepare-off prepared-owned-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-oom-${_wb_mode})
 endforeach()
 foreach(_wb_mode on forward-off native-off frame-off)

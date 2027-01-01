@@ -57,14 +57,6 @@ def main():
         raise ValueError("Generated native bridges changed")
     if sha(generated / "quickjs-interpreter-slow.h") != prepare["slow_header_sha256"]:
         raise ValueError("Generated C-step boundary changed")
-    vm_leaves = json.loads((generated / "VM-LEAVES.json").read_text())
-    if vm_leaves != vm.get("native_vm_leaves"):
-        raise ValueError("Native VM leaf receipt differs from generated stream")
-    if (
-        sha(source_file(source, vm_leaves["source"])) != vm_leaves["source_sha256"]
-        or sha(source / "src/x86/linux/interpreter-vm-leaf.inc") != vm_leaves["policy_sha256"]
-    ):
-        raise ValueError("Shared VM leaf owner/policy changed")
     for name, digest in prepare.get("c_workers", {}).items():
         if sha(generated / name) != digest:
             raise ValueError("Generated source-owned C worker changed: " + name)
@@ -403,9 +395,7 @@ def main():
         worker_entries += array_workers["entries"]
         required += array_workers["entries"]
         worker_indirect += [
-            "JS_FrameCachedArraySort",
             "JS_FrameDenseArrayPop",
-            "JS_FramePreparedSortCompare",
         ]
         builtin_workers = json.loads((generated / "BUILTIN-WORKERS.json").read_text())
         if sha(generated / "quickjs-linux-builtin.h") != builtin_workers["generated_sha256"]:
@@ -522,7 +512,7 @@ def main():
         js_calls=js_calls,
         forwarding=forwarding,
         native_entries=entries,
-        native_vm_leaves=vm_leaves,
+        native_vm_leaves=None,
         native_construct=construct,
         native_publication=publication,
         native_arguments=arguments,

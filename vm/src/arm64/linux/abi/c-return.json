@@ -5,9 +5,9 @@
     "src/common/call/quickjs-interpreter-loop.inc": "008dff05decf1449550fb9410e4c36ed6027347a8774ceda827c6409bf040e2f",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",
     "src/common/call/quickjs-interpreter-register.h": "c9c63178bb3300dd2f6f0c45cefcf72c8117f0681827f0e74043a66f9169b3e3",
-    "asm/arm64/common/register-call.inc": "ded480581b2407c3b2ed827beee0357025fdf7aab134adf0aceba11aa0f70708",
-    "asm/arm64/common/register-host-return.inc": "3517d03ac25610f06b7d483aff9d55a524af28e7c1061fd0c71219a3b20ec181",
-    "src/arm64/linux/interpreter-c-entry.inc": "8d7cadc4a77e4a970d469c389bdd03e3fb026c9047d7830ad13ea0f564b7a246",
+    "asm/arm64/common/register-call.inc": "4db59643cf20520aaa2034c122ebbc9a390ff6ddee09fcceff6d98b99bc165ab",
+    "asm/arm64/common/register-host-return.inc": "1de34d6350d10db83aeb5c8ff284759927173079552e6888db70c1fa0a9b1e70",
+    "src/arm64/linux/interpreter-c-entry.inc": "dab8588264d1e92310f6d23bca24c30a2f60b69c1071e8d44da1f52331bdc7a6",
     "tools/arm64/vm/c_return.py": "976c81aef09a55310bbad9db941da868bf823dc8ddab7c1d36e69055680f1647",
     "tools/arm64/vm/publication.py": "5620bbb549d670b0e3334ccc8186159641d68a38dee60953bb62d1927a38ada9"
   },

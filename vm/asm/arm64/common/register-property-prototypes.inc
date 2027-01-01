@@ -86,37 +86,10 @@
     ldr w10, [x9]
     tst w10, #ARM_PROPERTY_DESC_TMASK
     b.ne .Lproperty_proto_fallback
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_proto_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_proto_counters
-    mov w14, #2
-    sub w14, w14, w15
-    add x12, x12, x14, lsl #3
-    ldr x13, [x12]
-    add x13, x13, #1
-    str x13, [x12]
-#endif
     b .Lproperty_proto_value
 .Lproperty_proto_negative:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_proto_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_proto_counters
-    ldr x13, [x12, #48]
-    add x13, x13, #1
-    str x13, [x12, #48]
-#endif
     b .Lproperty_proto_fallback
 .Lproperty_proto_miss:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_proto_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_proto_counters
-    ldr x13, [x12, #64]
-    add x13, x13, #1
-    str x13, [x12, #64]
-#endif
 // The accepted deep-only probe skips a direct hit so its original
 // cache-fill policy remains. Exotics and every miss go to the old try.
     cmp x1, #ARM_CONST_JS_TAG_OBJECT
@@ -244,18 +217,6 @@
     cmp w9, #ARM_CONST_JS_CLASS_ARRAY
     b.eq .Lproperty_proto_fill
 .Lproperty_proto_direct_ready:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_proto_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_proto_counters
-    cmp x1, #ARM_CONST_JS_TAG_STRING
-    cset w14, eq
-    add w14, w14, #3
-    add x12, x12, x14, lsl #3
-    ldr x13, [x12]
-    add x13, x13, #1
-    str x13, [x12]
-#endif
     b .Lproperty_proto_value
 .Lproperty_proto_promote_first:
     mov x7, x3
@@ -269,14 +230,6 @@
     str x5, [x7, #ARM_OFF_JSFrameProtoHint_atom_slot]
     mov w9, #-1
     str x9, [x7, #ARM_OFF_JSFrameProtoHint_marker]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_proto_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_proto_counters
-    ldr x13, [x12, #16]
-    add x13, x13, #1
-    str x13, [x12, #16]
-#endif
     b .Lproperty_proto_retry
 .Lproperty_proto_fill:
     str x22, [x19, #ARM_OFF_JSFrameRegisterState_frame]
@@ -292,14 +245,6 @@
     b.eq .Lproperty_proto_object_absent
     b .Lproperty_proto_string
 .Lproperty_proto_fallback:
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x12, tpidr_el0
-    add x12, x12, :tprel_hi12:qjs_aarch64_proto_counters
-    add x12, x12, :tprel_lo12_nc:qjs_aarch64_proto_counters
-    ldr x13, [x12, #56]
-    add x13, x13, #1
-    str x13, [x12, #56]
-#endif
     ldp x0, x1, [x21, #-16]
     cmp x1, #ARM_CONST_JS_TAG_OBJECT
     b.eq .Lproperty_method_live

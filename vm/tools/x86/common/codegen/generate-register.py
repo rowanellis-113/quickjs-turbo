@@ -39,7 +39,6 @@ def generate(
     diagnostics=False,
     internal_entry=False,
     native_slice=False,
-    leaf_entry_masm=False,
     c_invoke_masm=False,
     foundation_only=False,
     numeric_compare=False,
@@ -136,7 +135,7 @@ def generate(
         bc_code - 3,
         bc_code - 1,
     )
-    if foundation_only and (native_slice or leaf_entry_masm or c_invoke_masm):
+    if foundation_only and (native_slice or c_invoke_masm):
         raise ValueError(
             "The development foundation stage cannot claim unported native supplements"
         )
@@ -3566,16 +3565,6 @@ def generate(
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             module.append(masm, gas, *arguments)
-    if leaf_entry_masm:
-        assert internal_entry and not native_slice
-        import importlib.util
-
-        leaf_spec = importlib.util.spec_from_file_location(
-            "primitive_leaf", _frame_tool_path("leaf-entry")
-        )
-        leaf_module = importlib.util.module_from_spec(leaf_spec)
-        leaf_spec.loader.exec_module(leaf_module)
-        leaf_module.append_masm(root, out, masm, diagnostics)
     if c_invoke_masm:
         assert internal_entry and not native_slice
         import importlib.util
@@ -3628,7 +3617,6 @@ if __name__ == "__main__":
     parser.add_argument("--diagnostics", action="store_true")
     parser.add_argument("--internal-entry", action="store_true")
     parser.add_argument("--native-slice", action="store_true")
-    parser.add_argument("--leaf-entry-masm", action="store_true")
     parser.add_argument("--c-invoke-masm", action="store_true")
     parser.add_argument(
         "--foundation-only",
@@ -3652,7 +3640,6 @@ if __name__ == "__main__":
         args.diagnostics,
         args.internal_entry,
         args.native_slice,
-        args.leaf_entry_masm,
         args.c_invoke_masm,
         args.foundation_only,
         args.numeric_compare,

@@ -1,6 +1,5 @@
 /* Cold, source-owned policy/proof for native JS frame construction. MIT. */
 #include <stdatomic.h>
-#include "src/x86/linux/interpreter-vm-leaf.inc"
 __attribute__((visibility("hidden"))) _Atomic unsigned char JS_LinuxJSOwnedControl;
 __attribute__((visibility("hidden"))) _Atomic unsigned char JS_LinuxJSCapturedControl;
 _Static_assert(
@@ -18,7 +17,6 @@ _Static_assert(
 
 static FRAME_INLINE void js_frame_linux_js_calls_init(void)
 {
-    js_frame_linux_vm_leaf_init();
     unsigned char expected = 0;
     if (!atomic_load_explicit(&JS_LinuxJSOwnedControl, memory_order_relaxed)) {
         unsigned char mode = getenv("QJS_DISABLE_FRAME_JS_OWNED_MISSING") ? 2 : 1;

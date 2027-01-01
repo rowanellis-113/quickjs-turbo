@@ -250,14 +250,6 @@
     str x10, [x0, #ARM_OFF_JSFrameRegisterState_sp]
     ldr x10, [x0, #ARM_OFF_JSFrameRegisterState_rt]
     str x8, [x10, #ARM_OFF_JSRuntime_current_stack_frame]
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_forward_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_forward_counters
-    ldr x15, [x14, #(40+8*\mode)]
-    add x15, x15, #1
-    str x15, [x14, #(40+8*\mode)]
-#endif
     mov w0, #1
     ret
 .Lff_C_\@:
@@ -299,93 +291,15 @@ JS_AArch64ForwardOwnedGeneral:
     b.eq .Lff_owned_C
     b JS_FrameCallForwardOwnedCold
 .Lff_owned_enabled:
-    ldrb w4, [x1, #ARM_FRAME_KIND_OFFSET]
-    tbnz w4, #1, .Lff_owned_borrow
 JS_AArch64ForwardOwnedCopy:
 #if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
     hint #34
 #endif
     FORWARD_CHILD 0
-.Lff_owned_borrow:
-    b JS_AArch64ForwardBorrowTry
 .Lff_owned_C:
     b JS_FrameVarargsForwardTry
 .cfi_endproc
 .size JS_AArch64ForwardOwnedTry,.-JS_AArch64ForwardOwnedTry
-
-.p2align 2
-.global JS_AArch64ForwardBorrowTry
-.hidden JS_AArch64ForwardBorrowTry
-.type JS_AArch64ForwardBorrowTry,%function
-JS_AArch64ForwardBorrowTry:
-.cfi_startproc
-#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
-    hint #34
-#endif
-    adrp x4, JS_FrameCallForwardBorrowControl
-    ldrb w4, [x4, :lo12:JS_FrameCallForwardBorrowControl]
-    cmp w4, #1
-    b.eq .Lff_borrow_enabled
-    cmp w4, #2
-    b.eq .Lff_borrow_copy
-    b JS_FrameCallForwardOwnedCold
-.Lff_borrow_enabled:
-    cmp w3, #1
-    b.lo .Lff_borrow_missing
-    sub w4, w3, #1
-    ldrh w5, [x1, #ARM_OFF_JSFunctionBytecode_arg_count]
-    cmp w4, w5
-    b.lo .Lff_borrow_missing
-    FORWARD_CHILD 1
-.Lff_borrow_copy:
-    b JS_AArch64ForwardOwnedCopy
-.Lff_borrow_missing:
-    b JS_AArch64ForwardBorrowMissingTry
-.cfi_endproc
-.size JS_AArch64ForwardBorrowTry,.-JS_AArch64ForwardBorrowTry
-
-.p2align 2
-.global JS_AArch64ForwardBorrowMissingTry
-.hidden JS_AArch64ForwardBorrowMissingTry
-.type JS_AArch64ForwardBorrowMissingTry,%function
-JS_AArch64ForwardBorrowMissingTry:
-.cfi_startproc
-#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT
-    hint #34
-#endif
-    adrp x4, JS_FrameCallForwardBorrowMissingControl
-    ldrb w4, [x4, :lo12:JS_FrameCallForwardBorrowMissingControl]
-    cmp w4, #1
-    b.eq .Lff_missing_enabled
-    cmp w4, #2
-    b.eq .Lff_missing_copy
-    b JS_FrameCallForwardOwnedCold
-.Lff_missing_enabled:
-    subs w4, w3, #1
-    csel w4, w4, wzr, hs
-    ldrh w5, [x1, #ARM_OFF_JSFunctionBytecode_arg_count]
-    cmp w4, w5
-    b.hs .Lff_missing_copy
-    add x5, x2, x5, lsl #4
-    add x5, x5, #16
-    ldr x6, [x0, #ARM_OFF_JSFrameRegisterState_frame]
-    ldr x7, [x6, #ARM_OFF_JSFrame_bytecode]
-    ldrh w9, [x7, #ARM_OFF_JSFunctionBytecode_var_count]
-    ldr x10, [x6, #ARM_OFF_JSStackFrame_var_buf]
-    add x10, x10, x9, lsl #4
-    ldrh w9, [x7, #ARM_OFF_JSFunctionBytecode_stack_size]
-    add x10, x10, x9, lsl #4
-    cmp x5, x10
-    b.hi .Lff_missing_copy
-    ldr w9, [x6, #ARM_OFF_JSFrame_frame_bytes]
-    add x10, x6, x9
-    cmp x5, x10
-    b.hi .Lff_missing_copy
-    FORWARD_CHILD 2
-.Lff_missing_copy:
-    b JS_AArch64ForwardOwnedCopy
-.cfi_endproc
-.size JS_AArch64ForwardBorrowMissingTry,.-JS_AArch64ForwardBorrowMissingTry
 .purgem FORWARD_CHILD
 #endif
 .section .note.GNU-stack,"",%progbits

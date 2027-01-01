@@ -162,17 +162,13 @@ def _rewrite_tls_ic_in_vm(text):
     if text.count(anchor) != 1:
         raise ValueError("Expected unique .Lpublication_selected anchor in ARM64 VM")
     tls_init = (
-        ".Lpublication_selected:\n"
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    bl qjs_macos_arm64_get_fast_vm_tls\n"
-        "    str x0, [x29, #112]\n"
-        "#endif\n"
+        ".Lpublication_selected:\n    bl qjs_macos_arm64_get_fast_vm_tls\n    str x0, [x29, #112]\n"
     )
     text = text.replace(anchor, tls_init, 1)
 
     tls_pat = re.compile(
         r"    mrs (x\d+), tpidr_el0\n"
-        r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:leaf|arr_proto|ta_len|num_method|str_method)_ic)\n"
+        r"    add \1, \1, :tprel_hi12:(\.Lfast_(?:arr_proto|ta_len|num_method|str_method)_ic)\n"
         r"    add \1, \1, :tprel_lo12_nc:\2\n"
     )
     tls_counts = {sym: 0 for sym in TLS_IC_OFFSETS}
@@ -206,7 +202,6 @@ def _rewrite_tls_ic_in_vm(text):
         ("    b JS_FastConstructCall\n", "x1"),
         ("    bl JS_FastGetField\n", "x1"),
         ("    bl JS_FastInstanceOf\n", "x2"),
-        ("    bl JS_FastCompoundLeaf\n", "x6"),
         ("    bl JS_FastGetPrivateField\n", "x1"),
         ("    bl JS_FastPutPrivateField\n", "x1"),
     ):
@@ -214,19 +209,14 @@ def _rewrite_tls_ic_in_vm(text):
             raise ValueError(f"Expected call site {old_call.strip()} in ARM64 VM")
         text = text.replace(
             old_call,
-            f"#ifndef QJS_AARCH64_VM_INSTRUMENT\n    ldr {reg}, [x29, #112]\n#endif\n{old_call}",
+            f"    ldr {reg}, [x29, #112]\n{old_call}",
         )
     old_va_call = "    bl JS_LinuxVirtualArgumentsStep\n"
     if text.count(old_va_call) != 1:
         raise ValueError("Expected unique JS_LinuxVirtualArgumentsStep call in ARM64 VM")
     text = text.replace(
         old_va_call,
-        "#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
-        "    ldr x1, [x29, #112]\n"
-        "    bl JS_MacosArm64VirtualArgumentsStep\n"
-        "#else\n"
-        "    bl JS_LinuxVirtualArgumentsStep\n"
-        "#endif\n",
+        "    ldr x1, [x29, #112]\n    bl JS_MacosArm64VirtualArgumentsStep\n",
         1,
     )
 

@@ -58,30 +58,13 @@ def _specialize_property_ic(text):
 
             old_mc = """.Lproperty_method_commit:
     stp x8, x16, [x21], #16
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #8]
-    add x15, x15, #1
-    str x15, [x14, #8]
-#endif
     add x20, x20, #5
     ARM_DISPATCH_NEXT 1"""
             new_mc = """.Lproperty_method_commit:
     stp x8, x16, [x21], #16
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    mrs x14, tpidr_el0
-    add x14, x14, :tprel_hi12:qjs_aarch64_property_counters
-    add x14, x14, :tprel_lo12_nc:qjs_aarch64_property_counters
-    ldr x15, [x14, #8]
-    add x15, x15, #1
-    str x15, [x14, #8]
-#else
     cmn x16, #1
     b.eq .Lfast_method_call_fuse
 .Lfast_method_commit_next:
-#endif
     add x20, x20, #5
     ARM_DISPATCH_NEXT 1"""
             text = _replace_exact(text, old_mc, new_mc, 1, "property_method_commit call fuse")

@@ -64,7 +64,7 @@ foreach(required REGISTER_ABI INTERNAL_ENTRY)
         )
     endif()
 endforeach()
-foreach(unsupported TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY)
+foreach(unsupported TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL)
     if(QJS_INTERP_FRAME_${unsupported})
         set(frame_unavailable
             "ANDROID_ARM64 does not support ${unsupported}; omit this option for the native tier")
@@ -116,7 +116,7 @@ else()
 endif()
 set(QJS_INTERP_FRAME_REGISTER_ABI ${QJS_ENABLE_INTERP_FRAME})
 set(QJS_INTERP_FRAME_INTERNAL_ENTRY ${QJS_ENABLE_INTERP_FRAME})
-foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL LEAF_ENTRY)
+foreach(feature TAIL_ENTRY INLINE_WINDOW ITERATOR_LITERAL)
     set(QJS_INTERP_FRAME_${feature} OFF)
 endforeach()
 option(QJS_INTERP_FRAME_GLOBAL_BINDING
@@ -132,14 +132,6 @@ option(QJS_INTERP_FRAME_ITERATORS "Complete synchronous iterator/checkpoint and 
        ON)
 option(QJS_INTERP_FRAME_CALL_FORWARD "Logical Function.call forwarding family (experimental)" ON)
 option(QJS_INTERP_FRAME_ARRAY_OWN "Native ordinary numeric-array own-data leaf" ON)
-option(QJS_AARCH64_VM_INSTRUMENT
-       "Instrument completed ARM64 VM activations for functional path proof" OFF)
-if(QJS_AARCH64_VM_INSTRUMENT)
-    message(
-        FATAL_ERROR
-            "ANDROID_ARM64 does not support QJS_AARCH64_VM_INSTRUMENT=ON (use LINUX_AARCH64 or omit this option)"
-    )
-endif()
 message(
     STATUS "QuickJS frame backend: ${QJS_FRAME_BACKEND_EFFECTIVE} (requested ${frame_requested})")
 file(

@@ -60,16 +60,6 @@ def _specialize_constructors_and_host(text):
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     mov x0, x19
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x14, [sp, #128]
-    add x14, x14, #1
-    str x14, [sp, #128]
-#endif
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x14, [sp, #136]
-    add x14, x14, #1
-    str x14, [sp, #136]
-#endif
     bl qjs_aarch64_publish_before_FrameInterpProperty_call_constructor
     cbz w0, .Lpub_reload
     b .Ldone"""
@@ -77,25 +67,13 @@ def _specialize_constructors_and_host(text):
     str x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     str x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     mov x0, x19
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x14, [sp, #128]
-    add x14, x14, #1
-    str x14, [sp, #128]
-#endif
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-    ldr x14, [sp, #136]
-    add x14, x14, #1
-    str x14, [sp, #136]
-#endif
     bl qjs_aarch64_publish_before_FrameInterpProperty_call_constructor
-#ifndef QJS_AARCH64_VM_INSTRUMENT
     cmp w0, #2
     b.ne .L{p}construct_not_t1
     ldr x20, [x19, #ARM_OFF_JSFrameRegisterState_pc]
     ldr x21, [x19, #ARM_OFF_JSFrameRegisterState_sp]
     ARM_DISPATCH_NEXT 1
 .L{p}construct_not_t1:
-#endif
     cbz w0, .Lpub_reload
     b .Ldone"""
         text = _replace_exact(

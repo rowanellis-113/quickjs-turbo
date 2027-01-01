@@ -465,7 +465,6 @@ typedef struct TJitMapIterLayout {
 /* ---- 3. Native Frame Builtin Dispatch Aliases & Upstream Prototypes ---- */
 
 JSValue JS_FrameDenseArrayPop(JSContext *, JSValueConst, int, JSValueConst *, int);
-JSValue JS_FrameCachedArraySort(JSContext *, JSValueConst, int, JSValueConst *);
 static __maybe_unused JSValue js_array_sort(JSContext *ctx, JSValueConst this_val, int argc,
                                             JSValueConst *argv);
 static JSValue js_date_constructor(JSContext *ctx, JSValueConst new_target, int argc,
@@ -533,7 +532,7 @@ static JSValue js_array_find(JSContext *, JSValueConst, int, JSValueConst *, int
 #define TJIT_CFUNC_ASYNC_GEN_NEXT JS_GeneratorCapabilityNext
 #define TJIT_CFUNC_JSON_PARSE JS_FrameJSONParse
 #define TJIT_CFUNC_JSON_STRINGIFY JS_FrameJSONStringify
-#define TJIT_CFUNC_ARRAY_SORT JS_FrameCachedArraySort
+#define TJIT_CFUNC_ARRAY_SORT js_array_sort
 #endif
 
 static JSValue js_math_imul(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv);

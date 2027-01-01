@@ -5,8 +5,8 @@
     "src/common/value/loose_control.inc": "a745c1af37af6eb690d26053f91d223e19ef0ae3d19011ab14c807638f143ae9",
     "src/common/call/reference-config.inc": "cb82244dd9e6840b9d16ffdbc8f379b1053dcfdcc5c39fbed01310b9500f9c78",
     "src/common/linux/interpreter-comparisons.inc": "872fa8bcecde8511479f67bc137870e3d82c8586b9b70270f55b1e7a293a0f39",
-    "asm/arm64/common/register-comparisons.inc": "636ee7164d0b5dc66e807664c32cc4c117e98951a91edb643db93b515ad81abd",
-    "asm/arm64/linux/comparison-identity.S": "50a69dcfb470b45c41ec0521939b771d4096abec43d7e8fb703c1ebaf95065fe"
+    "asm/arm64/common/register-comparisons.inc": "4204b392613ca9fb198cbcd4b0559c5641008fd9f351561e2d55821c140d6f93",
+    "asm/arm64/linux/comparison-identity.S": "afc63f4c714e74cd9b5e0519a83c1b5c0b8d9b494d132ef6407c7b67ddf25b4e"
   },
   "scope": "Complete GNU loose/strict/reference/C-identity kernels and original controls/owners",
   "new_frame_fields": 0,

@@ -18,12 +18,3 @@ qjs_aarch64_vm_scalar_policy(void)
     }
     return inherited | (m == 1 ? 65536u : 0u);
 }
-#ifdef QJS_AARCH64_VM_INSTRUMENT
-__thread uint64_t qjs_aarch64_scalar_counters[22]
-    __attribute__((visibility("hidden"), tls_model("local-exec")));
-__attribute__((noipa, visibility("hidden"), section(".text.qjs_aarch64_scalar_policy"))) void
-qjs_aarch64_vm_scalar_counts(uint64_t out[22])
-{
-    memcpy(out, qjs_aarch64_scalar_counters, sizeof(qjs_aarch64_scalar_counters));
-}
-#endif

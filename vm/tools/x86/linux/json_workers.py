@@ -47,8 +47,8 @@ def _adapt(source, output, text, adapter):
     )
     text = text.replace("QJS_STACK_POINTER(sp);", '__asm__ volatile("movq %%rsp,%0" : "=r"(sp));')
     old = "                prop = js_realloc(p->ctx, o->prop, sizeof(JSProperty) * (size_t)e->to->prop_size);"
-    if text.count(old) != 3:
-        raise ValueError("Review the three JSON property storage growth boundaries")
+    if text.count(old) != 1:
+        raise ValueError("Review the JSON property storage growth boundary")
     text = text.replace(
         old,
         "#ifdef QJS_HYBRID_INLINE_PROPERTIES\n"
@@ -56,7 +56,7 @@ def _adapt(source, output, text, adapter):
         "                    p->ctx, o, sizeof(JSProperty) * (size_t)e->to->prop_size);\n"
         "#else\n" + old + "\n#endif",
     )
-    return text, {"inline_prop_growth_sites": 3}
+    return text, {"inline_prop_growth_sites": 1}
 
 
 def generate(source, output, core, adapter, layout):

@@ -449,16 +449,11 @@ static void test_string_grow_speculative_oom(void)
 
 static int has_native_ctor_cache(JSRuntime *rt)
 {
-#if defined(QJS_TEST_VM_INSTRUMENT) && QJS_TEST_VM_INSTRUMENT
-    (void)rt;
-    return 0;
-#else
     QJSTurboInfo info;
     memset(&info, 0, sizeof(info));
     info.struct_size = (uint32_t)sizeof(info);
     assert(QJS_GetTurboInfo(rt, &info) == 0);
     return info.backend != QJS_TURBO_BACKEND_C_FALLBACK && info.property_ic_compiled;
-#endif
 }
 
 static void assert_ctor_learn_and_hit(JSContext *ctx, JSValue fn_one, JSValue fn_many, JSValue ctor,
