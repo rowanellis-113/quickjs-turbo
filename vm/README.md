@@ -2,7 +2,7 @@
 
 `vm/` contains the interpreter, JIT compilers, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
-[SDKs for `v0.18.0-turbo.5`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release notes](docs/releases/v0.18.0-turbo.5.md)
+[SDKs for `v0.18.0-turbo.6`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [Release notes](docs/releases/v0.18.0-turbo.6.md)
 
 ## Backend selection
 
@@ -108,7 +108,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [turbo.5 Linux benchmark](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md).
+See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [turbo.6 Linux benchmark](docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -169,7 +169,7 @@ See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interprete
 
 ## Benchmarking execution modes
 
-The [turbo.5 comparison](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) keeps the binary fixed. Run the same workload in a fresh process for each mode. On Linux, set `QJS_BASELINE_JIT=0` for the interpreter. For a WASI module, pass `--env=QJS_WASM_JIT=0` to Wasmtime. Keep backend selection and JIT selection separate. Both `WASM32_TURBO` and Wasm32 `PORTABLE` support WJIT.
+The [turbo.6 comparison](docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) keeps the binary fixed. Run the same workload in a fresh process for each mode. On Linux, pass `--no-jit`, `QJS_TURBO_OPT_JIT_OFF`, or `QJS_BASELINE_JIT=0` for the interpreter. For a WASI module, pass `--no-jit` or `--env=QJS_WASM_JIT=0` to Wasmtime. Keep backend selection and JIT selection separate. Both `WASM32_TURBO` and Wasm32 `PORTABLE` support WJIT.
 
 The [benchmark runner](tools/common/bench/README.md) also supports separate builds of TJIT, TVM and PORTABLE. It defaults to NG `0.19.0`. Pass `--ng-src .` from the repository root for the pinned `0.18.0` control.
 

@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20261231a" />
+    <link rel="stylesheet" href="./styles.css?v=20270102b" />
   </head>
   <body>
     <header class="site-header">
@@ -26,7 +26,7 @@
         <a href="#top" class="brand">
           <span class="brand-mark" aria-hidden="true">⚡</span>
           <span>QuickJS-Turbo</span>
-          <span class="brand-ver" id="header-version">v0.18.0-turbo.5</span>
+          <span class="brand-ver" id="header-version">v0.18.0-turbo.6</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
           <a href="#architecture">Embedding</a>
@@ -70,7 +70,7 @@
               </p>
               <div class="hero-cta">
                 <a id="hero-release-link" class="btn btn-primary"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5">Download SDKs ↗</a>
+                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6">Download SDKs ↗</a>
                 <a class="btn btn-secondary" href="#quickstart">Embed in C</a>
               </div>
             </div>
@@ -197,11 +197,11 @@
                   </ul>
                 </div>
                 <div>
-                  <h4 class="details-heading">Execution modes in turbo.5</h4>
+                  <h4 class="details-heading">Execution modes in turbo.6</h4>
                   <ul class="inspector-list">
                     <li>On supported native targets, TJIT compiles JavaScript and RJIT compiles regular expressions. Code pages switch from writable to executable access.</li>
-                    <li>Set <code>QJS_BASELINE_JIT=0</code> at launch if your host disallows executable allocations.</li>
-                    <li>Both Wasm32 backends support WJIT. Set <code>QJS_WASM_JIT=0</code> in the guest to turn it off.</li>
+                    <li>Pass <code>--no-jit</code>, set <code>QJS_TURBO_OPT_JIT_OFF</code> via <code>QJS_SetTurboDefaults</code> / <code>JS_SetRuntimeTurboOptions</code>, or set <code>QJS_BASELINE_JIT=0</code> when your host disallows executable allocations.</li>
+                    <li>Both Wasm32 backends support WJIT. Pass <code>--no-jit</code>, set <code>QJS_TURBO_OPT_JIT_OFF</code>, or set <code>QJS_WASM_JIT=0</code> in the guest to turn it off.</li>
                   </ul>
                   <a
                     id="abi-doc-link"
@@ -369,7 +369,7 @@
           <div class="section-head">
             <div class="section-kicker">Linux x86-64 · Interpreter archive</div>
             <h2>V8-v7 by build</h2>
-            <p>Turbo.3 and turbo.4 share a test session. The turbo.5 runtime comparison uses a separate scale and session.</p>
+            <p>Turbo.3 and turbo.4 share a test session. The turbo.6 runtime comparison uses a separate scale and session.</p>
           </div>
 
           <div class="history-grid">
@@ -441,13 +441,13 @@
         </div>
         <div class="footer-links">
           <a href="https://github.com/rowanellis-113/quickjs-turbo" target="_blank" rel="noopener">Repository</a>
-          <a id="footer-release-link" href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5" target="_blank" rel="noopener">Release v0.18.0-turbo.5</a>
+          <a id="footer-release-link" href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6" target="_blank" rel="noopener">Release v0.18.0-turbo.6</a>
           <a id="footer-audit-link" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md" target="_blank" rel="noopener">turbo.4 audit</a>
           <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">Test262 CI</a>
         </div>
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20261231a"></script>
+    <script type="module" src="./app.js?v=20270102b"></script>
   </body>
 </html>

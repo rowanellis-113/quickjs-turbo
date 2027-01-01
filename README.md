@@ -8,27 +8,27 @@
 [![Test262](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml/badge.svg)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml)
 [![Stability](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/stability.yml?branch=main&label=stability)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/stability.yml)
 [![Fuzz CI](https://img.shields.io/github/actions/workflow/status/rowanellis-113/quickjs-turbo/optimization.yml?branch=main&label=fuzz)](https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/optimization.yml)
-[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5)
+[![Release](https://img.shields.io/github/v/release/rowanellis-113/quickjs-turbo?include_prereleases&label=release)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Benchmarks](#benchmarks) · [Docs](docs/docs/quickjs-turbo.md)
+[Start](#quick-start "Quick Start") · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [Benchmarks](#benchmarks) · [Docs](docs/docs/quickjs-turbo.md)
 
 </div>
 
-QuickJS-Turbo keeps the public C ABI of QuickJS-NG `0.18.0`. The host controls memory limits, allocation and lazy bytecode loading. In `turbo.5`, supported native builds enable TJIT and RJIT by default. Wasm32 builds enable WJIT.
+QuickJS-Turbo keeps the public C ABI of QuickJS-NG `0.18.0`. The host controls memory limits, allocation, runtime JIT policy (`--no-jit` / `QJS_TURBO_OPT_JIT_OFF`) and lazy bytecode loading. Supported native builds enable TJIT and RJIT by default; Wasm32 builds enable WJIT.
 
 ## Benchmarks
 
-On Linux x86-64, enabling JIT in the same `turbo.5` binary raised the median V8-v7 score from 2,067.5 to 3,231.5 (**1.56×**). Median peak RSS rose from **182.8 to 208.7 MiB**.
+On Linux x86-64, enabling JIT in the same `turbo.6` binary raised the median V8-v7 score from 2,318.5 to 3,784.5 (**1.63×**, **3.30×** NG `0.18.0`). Median peak RSS rose from **182.6 to 208.5 MiB**.
 
 | V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 3,231.5 | 2,067.5 | 1,007.5 | 1.56× | 3.21× |
-| WASI · Wasmtime 48 | 946.5 | 950.5 | 685.5 | 0.996× | 1.38× |
+| Linux x86-64 | 3,784.5 | 2,318.5 | 1,146.5 | 1.63× | 3.30× |
+| WASI · Wasmtime 48 | 1,027.0 | 1,041.0 | 747.0 | 0.99× | 1.37× |
 
-We ran [`519b40b5`](https://github.com/rowanellis-113/quickjs-turbo/commit/519b40b5670ac7618e271c2d1d8ac7c211759b82) on a Ryzen 3 3300X under WSL2, pinned to CPU 2. The table shows medians of four alternating runs. On Wasmtime, each mode won two of four runs. The test covers WJIT L1 with the host compiler enabled.
+We ran [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c) on a Ryzen 3 3300X under WSL2, pinned to CPU 2. The table shows medians of four alternating runs. On standalone Wasmtime 48 without an L2 host bridge, default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 interpreter; see the [turbo.6 report](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) for the Node.js 24 WASI Layer-2 comparison.
 
-[Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/) · [turbo.5 report](vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) · [C → JS calls](vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md#calls-from-c-into-javascript) · [Reproduce](#reproduce-benchmarks)
+[Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/) · [turbo.6 report](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) · [C → JS calls](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript) · [Reproduce](#reproduce-benchmarks)
 
 <details>
 <summary>Archive · turbo.4 interpreter and Node.js 24 --jitless</summary>
@@ -52,7 +52,7 @@ Peak RSS covers the whole process during V8-v7. V8-v7 scores and peak RSS are me
 
 - **Many runtimes.** Set a budget with `JS_SetMemoryLimit`. With a custom allocator (`JS_NewRuntime2`), opt in to fast pools with `QJS_TURBO_OPT_FAST_POOLS_ON`. A nonzero limit stops pool growth. Call `JS_PurgePropertyIC` to release idle pools between requests.
 - **Short-lived workers.** QBC v2 loads functions on demand. In a [turbo.3 cold-start test](vm/docs/releases/v0.18.0-turbo.3.md), the workload touched 5% of a 1,000-module bundle. Boot heap fell from 3.76 to 1.45 MiB and load time from 2.88 to 0.57 ms compared with legacy bytecode.
-- **Restricted hosts.** Native JIT pages switch between writable and executable access. To avoid executable allocations, build with `-DQJS_BASELINE_JIT=OFF` or launch with `QJS_BASELINE_JIT=0`. On Wasm32, set `QJS_WASM_JIT=0` in the guest.
+- **Restricted hosts.** Native JIT pages switch between writable and executable access. To avoid executable allocations, pass `QJS_TURBO_OPT_JIT_OFF` via `QJS_SetTurboDefaults` / `JS_SetRuntimeTurboOptions`, run `qjs --no-jit`, build with `-DQJS_BASELINE_JIT=OFF`, or launch with `QJS_BASELINE_JIT=0`. On Wasm32, set `QJS_WASM_JIT=0` or `QJS_TURBO_OPT_JIT_OFF` in the guest.
 
 <details>
 <summary>Archive · compiler heap in v0.17.0-turbo.9</summary>
@@ -69,7 +69,7 @@ Retained heap on Linux x86-64 after compilation and `std.gc()`.
 
 ## Quick Start
 
-Download a [v0.18.0-turbo.5 SDK](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) for Linux, macOS, Windows or Android. Each SDK includes `libqjs`, `qjs` and `qjsc`.
+Download a [v0.18.0-turbo.6 SDK](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) for Linux, macOS, Windows or Android. Each SDK includes `libqjs`, `qjs` and `qjsc`.
 
 `qjsc` now emits QBC v2 for scripts and ES modules. Use `--legacy-bytecode` for readers that expect QuickJS-NG v29.
 
@@ -183,9 +183,9 @@ Native builds start in the interpreter. TJIT compiles hot JavaScript functions a
 
 ## WebAssembly · `WASM32_TURBO`
 
-Both `WASM32_TURBO` and Wasm32 `PORTABLE` support WJIT. Standalone WASI runs hot functions as register IR. Hosts can bind a compiler callback to emit WebAssembly modules at the second tier.
+Both `WASM32_TURBO` and Wasm32 `PORTABLE` support WJIT. Under default `QJS_WASM_JIT=AUTO`, standalone `WASM32_TURBO` stays on the zero-overhead Tier-0 split-loop interpreter until a host binds a Layer-2 compiler callback (`QJS_WasmJitBindHost`) to emit WebAssembly modules; passing `QJS_WASM_JIT=1` or running on Wasm32 `PORTABLE` activates the Layer-1 register IR.
 
-[WASI and browser builds](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI measurements](vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md)
+[WASI and browser builds](vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI measurements](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md)
 
 <a id="real-world-js--100-npm-packages"></a>
 
@@ -205,7 +205,7 @@ In the [turbo.4 interpreter run](vm/docs/benchmarks/turbo.4/realworld-npm100.md)
 
 ## Reproduce Benchmarks
 
-Repeat the [same-binary test](vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md#reproduce-the-measurements) to measure the runtime switch. For separate JIT and interpreter builds, run the following from the repository root. `--ng-src .` selects the bundled NG 0.18.0. The runner defaults to NG 0.19.0.
+Repeat the [same-binary test](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#reproduce-the-measurements) to measure the runtime switch. For separate JIT and interpreter builds, run the following from the repository root. `--ng-src .` selects the bundled NG 0.18.0. The runner defaults to NG 0.19.0.
 
 ```sh
 python3 vm/tools/common/bench/bootstrap.py --suite v8,micro56,jetstream --mode native --ng-src .
@@ -218,11 +218,11 @@ docker run --rm --cpuset-cpus=2 -v "${PWD}:/src" -v qjs-bench-cache:/cache \
   ghcr.io/rowanellis-113/quickjs-turbo-bench --suite micro56 --mode native --ng-src /src
 ```
 
-[Runner options](vm/tools/common/bench/README.md) · [Linux samples](vm/docs/benchmarks/turbo.5/linux.json) · [WASI samples](vm/docs/benchmarks/turbo.5/wasm.json)
+[Runner options](vm/tools/common/bench/README.md) · [Linux samples](vm/docs/benchmarks/turbo.6/linux.json) · [WASI samples](vm/docs/benchmarks/turbo.6/wasm.json)
 
 ## Documentation
 
-[Release notes](vm/docs/releases/v0.18.0-turbo.5.md) · [Production and security](vm/docs/architecture/common/PRODUCTION.md) · [Architecture index](vm/docs/architecture/common/README.md) · [Upstream manual](docs/docs/intro.md)
+[Release notes](vm/docs/releases/v0.18.0-turbo.6.md) · [Production and security](vm/docs/architecture/common/PRODUCTION.md) · [Architecture index](vm/docs/architecture/common/README.md) · [Upstream manual](docs/docs/intro.md)
 
 ---
 

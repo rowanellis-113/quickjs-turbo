@@ -213,8 +213,8 @@ function renderReleaseComparison(target) {
   const primary = rows.default;
   const baseline = rows.off;
   const labels = {
-    default: wasm ? "WJIT L1" : "TJIT + RJIT",
-    off: wasm ? "WJIT off" : "JIT off",
+    default: wasm ? "AUTO (Tier-0)" : "TJIT + RJIT",
+    off: wasm ? "JIT off" : "JIT off",
     ng: `QuickJS-NG ${release.ngVersion}`,
   };
 
@@ -249,7 +249,7 @@ function renderReleaseComparison(target) {
   const rss = primary.peakMiB - baseline.peakMiB;
   const setting = wasm ? "QJS_WASM_JIT=0" : "QJS_BASELINE_JIT=0";
   const note = wasm
-    ? "Each mode won two runs. L2 requires a host callback. RSS includes Wasmtime. We calculate differences before rounding."
+    ? "Standalone AUTO stays on Tier-0 until a host binds L2 (QJS_WasmJitBindHost). RSS includes Wasmtime. We calculate differences before rounding."
     : "Peak RSS covers the whole CLI process. TJIT and RJIT are on by default.";
   const ratio = (peer) => {
     const value = primary.score / peer.score;

@@ -1,6 +1,8 @@
 # Linux x86-64 Release Qualification
 
-**v0.18.0-turbo.4 on Linux x86-64** · `faa017e4` · [suite results](../../../benchmarks/turbo.4/linux-x86_64.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) compared with turbo.3.
+Current release: [`v0.18.0-turbo.6`](../../../releases/v0.18.0-turbo.6.md) ([turbo.6 benchmark report](../../../benchmarks/turbo.6/BENCHMARK-turbo.6.md)).
+
+Historical interpreter baseline: **v0.18.0-turbo.4 on Linux x86-64** · `faa017e4` · [suite results](../../../benchmarks/turbo.4/linux-x86_64.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-linux-x86_64.md) compared with turbo.3.
 
 ## `v0.18.0-turbo.4` · Native Linux x86-64
 

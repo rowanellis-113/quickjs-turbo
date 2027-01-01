@@ -1,6 +1,6 @@
 # macOS x86-64 Native Mach-O ASM VM (`MACOS_X86_64`)
 
-**v0.18.0-turbo.4 on Intel Mac** · `803b431c` · [suite results](../../../benchmarks/turbo.4/macos-x86_64-pr56.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md) compared with turbo.3.
+Current release: [`v0.18.0-turbo.6`](../../../releases/v0.18.0-turbo.6.md). Historical interpreter baseline: **v0.18.0-turbo.4 on Intel Mac** · `803b431c` · [suite results](../../../benchmarks/turbo.4/macos-x86_64-pr56.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md) compared with turbo.3.
 
 Earlier Intel measurements cover [turbo.3](../../../benchmarks/turbo.3/macos-x86_64.md), [turbo.3 C→JS](../../../benchmarks/turbo.3/nsh-jscall-macos-x86_64.md) and [turbo.2](../../../benchmarks/turbo.2/macos-x86_64.md).
 

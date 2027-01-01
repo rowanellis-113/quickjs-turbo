@@ -15,7 +15,7 @@ Keep `latestVersion` in [benchmarks.json](data/benchmarks.json) aligned with `vm
 
 | View | Source | Scope |
 | --- | --- | --- |
-| V8-v7 with and without JIT | `releaseComparison` and [the turbo.5 report](../vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) | Same binary, fresh processes, four alternating blocks per target. Record the revision and NG version. Use `blocks` for per-launch scores and `calls` for the 32-block Linux medians. Both list default, off and NG in that order. Divide median peak KiB by 1,024 for MiB. |
+| V8-v7 with and without JIT | `releaseComparison` and [the turbo.6 report](../vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) | Same binary, fresh processes, four alternating blocks per target. Record the revision and NG version. Use `blocks` for per-launch scores and `calls` for the 32-block Linux medians. Both list default, off and NG in that order. Divide median peak KiB by 1,024 for MiB. |
 | Interpreter charts and history | `benchmarkCohort`, `executionMode`, `heroMetrics`, `platforms` and `versionHistory` | Eight-target turbo.4 archive. Keep the paired turbo.3 and turbo.4 results in the same session. |
 | 100 npm packages | [realworld-npm100.json](data/realworld-npm100.json) | Package medians and digest checks from turbo.4. |
 | Startup and compiler heap | `#memory` and `compilerMemory` | Separate turbo.3 and v0.17.0-turbo.9 experiments. |

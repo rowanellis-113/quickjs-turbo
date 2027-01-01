@@ -1,0 +1,482 @@
+{
+  "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+  "platform": "6.6.87.2-microsoft-standard-WSL2",
+  "cpu": "AMD Ryzen 3 3300X 4-Core Processor",
+  "affinity": [
+    2
+  ],
+  "aslr": 2,
+  "compiler": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "host": "native",
+  "sha256": {
+    "turbo": "da88679506a7f7dca65505ae14de881805fb644c83c42258b673914610539f4c",
+    "ng": "9e1b750249358a3f3eb93f73572743b3b8ee5a1ee71ba0f616831e8a3be504db",
+    "turbo-call": "db14ba4fb8065044b3441fda0e09fb7688f34085131c2519fe635cb2c7d5e220",
+    "ng-call": "9ca9928f94cb1ee0a7203eabd9ef0e5ab8540d8bfef66b9d654b20f5d126a8fd"
+  },
+  "workload": {
+    "base.js": "ac383759c3cbf5f3a499ade526a4e296f7925733d8c3889b6d5840ce6867ff51",
+    "richards.js": "d86eac4108343a54ba6e10621a77b46f82f554c3b0a46e8fb4032d5cf65a2a11",
+    "deltablue.js": "74b5a95f4877701073c6efef08e4ae306562747067e292925b69cbd629a511b9",
+    "crypto.js": "d8b885eadc8be11c28f79543876beaa85bd70c71cfd5265c020005f43b59f48a",
+    "raytrace.js": "d52183ca324cdb88d9ee3e78326433fe2ca28d6436f0a6c3ec013ab67cb798eb",
+    "earley-boyer.js": "7bfa888839dee0939798d0f5da251f0ecb30fc5ea2ee52747b4adc5b0386e6ad",
+    "regexp.js": "f04a1b4817e5d687363e99d941cc78de9b29b722b46cc034d877f59a269bdfdf",
+    "splay.js": "1f875cec579d03af40d256ceaeb6823f3ef16c883652650ca51d183472a8185d",
+    "navier-stokes.js": "ce241465ffeee77b5c4f7119f522aa971fe1fe92c3aed76f7514ea43e07fec84",
+    "run.js": "11ef403ccc064bccf8230542510fdf2fce0bf09379e05badf5e01663b3d2a576"
+  },
+  "v8": [
+    {
+      "block": 1,
+      "mode": "default",
+      "score": 3816.0,
+      "cases": {
+        "Richards": 2672.0,
+        "DeltaBlue": 2446.0,
+        "Crypto": 3616.0,
+        "RayTrace": 4387.0,
+        "EarleyBoyer": 3406.0,
+        "RegExp": 4532.0,
+        "Splay": 5625.0,
+        "NavierStokes": 4991.0
+      },
+      "rssKiB": 213536,
+      "wall": 24.2,
+      "user": 23.48,
+      "system": 0.71
+    },
+    {
+      "block": 1,
+      "mode": "off",
+      "score": 2334.0,
+      "cases": {
+        "Richards": 1502.0,
+        "DeltaBlue": 1291.0,
+        "Crypto": 1670.0,
+        "RayTrace": 3083.0,
+        "EarleyBoyer": 2799.0,
+        "RegExp": 2199.0,
+        "Splay": 4180.0,
+        "NavierStokes": 3423.0
+      },
+      "rssKiB": 186916,
+      "wall": 27.24,
+      "user": 25.87,
+      "system": 1.35
+    },
+    {
+      "block": 1,
+      "mode": "ng",
+      "score": 1156.0,
+      "cases": {
+        "Richards": 723.0,
+        "DeltaBlue": 807.0,
+        "Crypto": 908.0,
+        "RayTrace": 1365.0,
+        "EarleyBoyer": 1908.0,
+        "RegExp": 370.0,
+        "Splay": 3058.0,
+        "NavierStokes": 2040.0
+      },
+      "rssKiB": 158268,
+      "wall": 38.83,
+      "user": 38.44,
+      "system": 0.38
+    },
+    {
+      "block": 2,
+      "mode": "ng",
+      "score": 1145.0,
+      "cases": {
+        "Richards": 733.0,
+        "DeltaBlue": 807.0,
+        "Crypto": 901.0,
+        "RayTrace": 1305.0,
+        "EarleyBoyer": 1914.0,
+        "RegExp": 362.0,
+        "Splay": 3028.0,
+        "NavierStokes": 2023.0
+      },
+      "rssKiB": 158244,
+      "wall": 38.9,
+      "user": 38.52,
+      "system": 0.38
+    },
+    {
+      "block": 2,
+      "mode": "off",
+      "score": 2320.0,
+      "cases": {
+        "Richards": 1492.0,
+        "DeltaBlue": 1329.0,
+        "Crypto": 1679.0,
+        "RayTrace": 3038.0,
+        "EarleyBoyer": 2762.0,
+        "RegExp": 2178.0,
+        "Splay": 4034.0,
+        "NavierStokes": 3417.0
+      },
+      "rssKiB": 186996,
+      "wall": 27.27,
+      "user": 25.88,
+      "system": 1.38
+    },
+    {
+      "block": 2,
+      "mode": "default",
+      "score": 3784.0,
+      "cases": {
+        "Richards": 2602.0,
+        "DeltaBlue": 2437.0,
+        "Crypto": 3573.0,
+        "RayTrace": 4323.0,
+        "EarleyBoyer": 3354.0,
+        "RegExp": 4479.0,
+        "Splay": 5737.0,
+        "NavierStokes": 4976.0
+      },
+      "rssKiB": 212284,
+      "wall": 24.13,
+      "user": 23.44,
+      "system": 0.69
+    },
+    {
+      "block": 3,
+      "mode": "default",
+      "score": 3785.0,
+      "cases": {
+        "Richards": 2659.0,
+        "DeltaBlue": 2435.0,
+        "Crypto": 3606.0,
+        "RayTrace": 4306.0,
+        "EarleyBoyer": 3341.0,
+        "RegExp": 4479.0,
+        "Splay": 5582.0,
+        "NavierStokes": 5016.0
+      },
+      "rssKiB": 213560,
+      "wall": 24.09,
+      "user": 23.4,
+      "system": 0.68
+    },
+    {
+      "block": 3,
+      "mode": "off",
+      "score": 2306.0,
+      "cases": {
+        "Richards": 1497.0,
+        "DeltaBlue": 1326.0,
+        "Crypto": 1649.0,
+        "RayTrace": 3010.0,
+        "EarleyBoyer": 2755.0,
+        "RegExp": 2164.0,
+        "Splay": 4075.0,
+        "NavierStokes": 3346.0
+      },
+      "rssKiB": 187012,
+      "wall": 27.25,
+      "user": 26.0,
+      "system": 1.24
+    },
+    {
+      "block": 3,
+      "mode": "ng",
+      "score": 1148.0,
+      "cases": {
+        "Richards": 703.0,
+        "DeltaBlue": 800.0,
+        "Crypto": 904.0,
+        "RayTrace": 1378.0,
+        "EarleyBoyer": 1887.0,
+        "RegExp": 370.0,
+        "Splay": 3050.0,
+        "NavierStokes": 2026.0
+      },
+      "rssKiB": 158268,
+      "wall": 38.97,
+      "user": 38.58,
+      "system": 0.38
+    },
+    {
+      "block": 4,
+      "mode": "ng",
+      "score": 1144.0,
+      "cases": {
+        "Richards": 743.0,
+        "DeltaBlue": 801.0,
+        "Crypto": 893.0,
+        "RayTrace": 1281.0,
+        "EarleyBoyer": 1891.0,
+        "RegExp": 372.0,
+        "Splay": 3037.0,
+        "NavierStokes": 2013.0
+      },
+      "rssKiB": 158172,
+      "wall": 39.35,
+      "user": 38.99,
+      "system": 0.35
+    },
+    {
+      "block": 4,
+      "mode": "off",
+      "score": 2317.0,
+      "cases": {
+        "Richards": 1506.0,
+        "DeltaBlue": 1341.0,
+        "Crypto": 1644.0,
+        "RayTrace": 3102.0,
+        "EarleyBoyer": 2755.0,
+        "RegExp": 2166.0,
+        "Splay": 4070.0,
+        "NavierStokes": 3327.0
+      },
+      "rssKiB": 186876,
+      "wall": 27.26,
+      "user": 25.98,
+      "system": 1.27
+    },
+    {
+      "block": 4,
+      "mode": "default",
+      "score": 3762.0,
+      "cases": {
+        "Richards": 2651.0,
+        "DeltaBlue": 2418.0,
+        "Crypto": 3606.0,
+        "RayTrace": 4262.0,
+        "EarleyBoyer": 3337.0,
+        "RegExp": 4437.0,
+        "Splay": 5517.0,
+        "NavierStokes": 4981.0
+      },
+      "rssKiB": 213524,
+      "wall": 24.06,
+      "user": 23.3,
+      "system": 0.75
+    }
+  ],
+  "calls": [
+    {
+      "block": 1,
+      "mode": "default",
+      "ns": [
+        14.1,
+        25.9,
+        16.7,
+        160.2,
+        229.8,
+        365.6
+      ]
+    },
+    {
+      "block": 1,
+      "mode": "off",
+      "ns": [
+        15.0,
+        29.0,
+        21.4,
+        189.5,
+        288.3,
+        837.5
+      ]
+    },
+    {
+      "block": 1,
+      "mode": "ng",
+      "ns": [
+        18.2,
+        19.0,
+        43.4,
+        242.7,
+        301.1,
+        1174.3
+      ]
+    },
+    {
+      "block": 2,
+      "mode": "ng",
+      "ns": [
+        17.6,
+        19.2,
+        42.8,
+        242.9,
+        302.1,
+        1194.2
+      ]
+    },
+    {
+      "block": 2,
+      "mode": "off",
+      "ns": [
+        14.9,
+        28.4,
+        20.2,
+        190.7,
+        290.6,
+        791.7
+      ]
+    },
+    {
+      "block": 2,
+      "mode": "default",
+      "ns": [
+        13.4,
+        25.2,
+        16.6,
+        162.1,
+        234.5,
+        368.1
+      ]
+    },
+    {
+      "block": 3,
+      "mode": "default",
+      "ns": [
+        13.3,
+        25.5,
+        16.3,
+        163.6,
+        232.8,
+        374.6
+      ]
+    },
+    {
+      "block": 3,
+      "mode": "off",
+      "ns": [
+        15.1,
+        28.8,
+        20.4,
+        187.8,
+        287.0,
+        830.8
+      ]
+    },
+    {
+      "block": 3,
+      "mode": "ng",
+      "ns": [
+        18.1,
+        19.3,
+        43.5,
+        242.5,
+        305.2,
+        1225.3
+      ]
+    },
+    {
+      "block": 4,
+      "mode": "ng",
+      "ns": [
+        17.7,
+        19.6,
+        43.4,
+        242.9,
+        299.4,
+        1068.2
+      ]
+    },
+    {
+      "block": 4,
+      "mode": "off",
+      "ns": [
+        14.7,
+        28.8,
+        21.1,
+        186.9,
+        288.2,
+        883.9
+      ]
+    },
+    {
+      "block": 4,
+      "mode": "default",
+      "ns": [
+        13.6,
+        25.7,
+        16.4,
+        174.6,
+        264.2,
+        366.8
+      ]
+    },
+    {
+      "block": 5,
+      "mode": "default",
+      "ns": [
+        13.4,
+        26.7,
+        16.5,
+        176.4,
+        257.8,
+        365.1
+      ]
+    },
+    {
+      "block": 5,
+      "mode": "off",
+      "ns": [
+        14.9,
+        28.7,
+        19.9,
+        193.7,
+        288.7,
+        783.0
+      ]
+    },
+    {
+      "block": 5,
+      "mode": "ng",
+      "ns": [
+        17.8,
+        19.2,
+        42.6,
+        242.8,
+        297.6,
+        1188.2
+      ]
+    },
+    {
+      "block": 6,
+      "mode": "ng",
+      "ns": [
+        17.6,
+        19.8,
+        43.6,
+        244.0,
+        301.8,
+        1225.4
+      ]
+    },
+    {
+      "block": 6,
+      "mode": "off",
+      "ns": [
+        15.4,
+        29.0,
+        19.8,
+        188.1,
+        291.1,
+        855.9
+      ]
+    },
+    {
+      "block": 6,
+      "mode": "default",
+      "ns": [
+        13.4,
+        27.3,
+        16.7,
+        172.4,
+        243.0,
+        368.3
+      ]
+    }
+  ],
+  "callSource": "293cc7c7465dbc655e3ce4821bf6011f12cf766a3fdc1cd4215a6f198effb09c",
+  "versions": [
+    "0.18.0",
+    "0.18.0"
+  ]
+}
