@@ -69,9 +69,7 @@ post-tail window design would require its own ownership/geometry/cost proof.
 QJS_DISABLE_FRAME_CALL_FORWARD: original wrapper invocation.
 QJS_DISABLE_FRAME_CALL_FORWARD_LEAF: retain observable frames for leaf bodies.
 QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE: shared C normalizer instead of probes.
-QJS_DISABLE_FRAME_CALL_FORWARD_OWNED: retain original/C ownership constructor.
-QJS_DISABLE_FRAME_CALL_FORWARD_BORROW: independent owned argument prefix.
-QJS_DISABLE_FRAME_CALL_FORWARD_BORROW_MISSING: own the missing-arity prefix.
+QJS_DISABLE_FRAME_CALL_FORWARD_OWNED: retain original/C ownership constructor (the borrow/borrow-missing micro-variants were retired in Phase 2B in favor of unified `OwnedCopy`).
 QJS_DISABLE_FRAME_CALL_PREPARE: retain complete original discovery/normalizer.
 QJS_DISABLE_FRAME_CALL_PREPARE_OWNED: retain the typed prepared C constructor.
 The captured-readonly and parent register/frame controls remain independent.

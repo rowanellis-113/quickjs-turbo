@@ -4,6 +4,12 @@ __attribute__((visibility("hidden"))) void *const qjs_fast_core_js_math_min_max 
     (void *)(uintptr_t)&js_math_min_max;
 __attribute__((visibility("hidden"))) void *const qjs_fast_core_js_math_imul =
     (void *)(uintptr_t)&js_math_imul;
+__attribute__((visibility("hidden"))) void *const qjs_fast_core_js_array_push =
+    (void *)(uintptr_t)&js_array_push;
+__attribute__((visibility("hidden"))) void *const qjs_fast_core_js_string_charCodeAt =
+    (void *)(uintptr_t)&js_string_charCodeAt;
+__attribute__((visibility("hidden"))) void *const qjs_fast_core_js_string_codePointAt =
+    (void *)(uintptr_t)&js_string_codePointAt;
 typedef struct JSAArch64CInvokeScope {
     JSLinuxCInvokeFrame frame;
     JSFrameSharedAnchor anchor;

@@ -1,6 +1,8 @@
-# Linux in-VM primitive, compound and character leaves (development)
+# Linux in-VM primitive, compound and character leaves (historical / retired in Phase 2B)
 
-This group reuses the complete accepted tools/x86/common/codegen/leaf-entry.py kernels
+> **Phase 2B retirement note**: Fixed-bytecode frameless leaf stencils (`tools/x86/linux/vm_leaves.py`, `src/x86/linux/interpreter-vm-leaf.inc`, `src/common/call/compound-leaf.inc`, and `leaf-entry.py` codegen) were retired in Phase 2B (`PR #78`) after TJIT superseded them; `tools/x86/common/codegen/leaf-entry.py` now retains only `checked_opcodes()`. The historical bring-up notes below are preserved for reference.
+
+This group historically reused tools/x86/common/codegen/leaf-entry.py kernels
 inside the existing Linux register VM. It does not substitute a C entry or a
 benchmark-specific implementation. The accepted Windows product is unchanged.
 Constructor/root3, deferred publication and the remaining mechanism families

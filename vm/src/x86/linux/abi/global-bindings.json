@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "owners": {
-    "tools/x86/common/codegen/global-binding.py": "c52e5d2fc8d83a19af2b920c061989be50bdce33f7c57bab2ceeba50fc8966f8",
+    "tools/x86/common/codegen/global-binding.py": "594fab2c484e59a158cfba82ca66064ab8cf209d66a3ae96dfaf789cbf051343",
     "tools/x86/common/codegen/property_ic_native.py": "31305fc24096d0427f680e3ce2b3e8df118cfd260562c657218f2915f743ad0b",
     "src/common/call/reference-config.inc": "cb82244dd9e6840b9d16ffdbc8f379b1053dcfdcc5c39fbed01310b9500f9c78",
     "src/common/call/interpreter-context-types.inc": "d06023f6c75af07582cb92c09c842575fa6e8f5a7d3e0d95f648220ab6078b31",

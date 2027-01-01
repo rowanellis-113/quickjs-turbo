@@ -11,8 +11,7 @@ foreach(
     QJS_INTERP_FRAME_TAIL_ENTRY
     QJS_INTERP_FRAME_INLINE_WINDOW
     QJS_INTERP_FRAME_ITERATOR_LITERAL
-    QJS_INTERP_FRAME_GLOBAL_BINDING
-    QJS_INTERP_FRAME_LEAF_ENTRY)
+    QJS_INTERP_FRAME_GLOBAL_BINDING)
     string(REPLACE "INTERP" "${qjs_previous_backend}" qjs_previous_option "${qjs_current_option}")
     if(DEFINED ${qjs_previous_option})
         if(DEFINED ${qjs_current_option})

@@ -1169,8 +1169,6 @@ foreach(
     FRAME_CALL_FORWARD_LEAF
     FRAME_CALL_FORWARD_NATIVE
     FRAME_CALL_FORWARD_OWNED
-    FRAME_CALL_FORWARD_BORROW
-    FRAME_CALL_FORWARD_BORROW_MISSING
     FRAME_CALL_PREPARE
     FRAME_CALL_PREPARE_OWNED
     FRAME_CAPTURED_READONLY
@@ -1194,15 +1192,7 @@ foreach(
                        "LINUX_FORWARD_HOST_OK" TIMEOUT 120)
     endforeach()
 endforeach()
-foreach(
-    mode
-    on
-    forward-off
-    native-off
-    owned-off
-    borrow-off
-    prepare-off
-    prepared-owned-off)
+foreach(mode on forward-off native-off owned-off prepare-off prepared-owned-off)
     add_test(NAME linux-native-call-forward-oom-${mode} COMMAND linux-call-forward oom)
     set_tests_properties(linux-native-call-forward-oom-${mode}
                          PROPERTIES PASS_REGULAR_EXPRESSION "LINUX_FORWARD_OOM_OK" TIMEOUT 120)
@@ -1213,8 +1203,6 @@ set_tests_properties(linux-native-call-forward-oom-native-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_NATIVE=0")
 set_tests_properties(linux-native-call-forward-oom-owned-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_OWNED=0")
-set_tests_properties(linux-native-call-forward-oom-borrow-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_FORWARD_BORROW=0")
 set_tests_properties(linux-native-call-forward-oom-prepare-off
                      PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CALL_PREPARE=0")
 set_tests_properties(linux-native-call-forward-oom-prepared-owned-off
@@ -2077,29 +2065,14 @@ foreach(
     register-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-${_wb_mode})
 endforeach()
-foreach(_wb_mode on prepared-off)
-    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-oom-${_wb_mode})
-endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-json-oom-on)
 list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-ownership-on)
-foreach(
-    _wb_comp
-    CACHED_SORT_CALL
-    PREPARED_SORT_CALL
-    PREPARED_SORT_ENTRY
-    REGISTER_INTERP
-    SHARED_ENTRY
-    INTERNAL_INTERP
-    INTERP_FRAME
-    SHARED_CALL_BYPASS
-    C_INVOKE)
+foreach(_wb_comp REGISTER_INTERP INTERP_FRAME)
     string(TOLOWER "${_wb_comp}" _wb_lbl)
-    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-${_wb_lbl}-off-0
-         linux-native-sort-${_wb_lbl}-off-1)
+    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-${_wb_lbl}-off-1)
 endforeach()
-foreach(_wb_mode on off)
-    list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-oom-${_wb_mode}
-         linux-native-sort-growth-oom-${_wb_mode})
-endforeach()
+list(APPEND _qjs_linux_interp_whitebox_tests linux-native-sort-oom-on
+     linux-native-sort-growth-oom-on)
 list(APPEND _qjs_linux_interp_whitebox_tests linux-native-c-entry-on
      linux-native-c-entry-numeric-both-off linux-native-c-entry-oom-on linux-native-c-entry-oom-off)
 foreach(
@@ -2147,8 +2120,6 @@ foreach(
     FRAME_CALL_FORWARD_LEAF
     FRAME_CALL_FORWARD_NATIVE
     FRAME_CALL_FORWARD_OWNED
-    FRAME_CALL_FORWARD_BORROW
-    FRAME_CALL_FORWARD_BORROW_MISSING
     FRAME_CALL_PREPARE
     FRAME_CALL_PREPARE_OWNED
     FRAME_CAPTURED_READONLY
@@ -2158,15 +2129,7 @@ foreach(
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-host-${_wb_lbl}-off-0
          linux-native-call-forward-host-${_wb_lbl}-off-1)
 endforeach()
-foreach(
-    _wb_mode
-    on
-    forward-off
-    native-off
-    owned-off
-    borrow-off
-    prepare-off
-    prepared-owned-off)
+foreach(_wb_mode on forward-off native-off owned-off prepare-off prepared-owned-off)
     list(APPEND _qjs_linux_interp_whitebox_tests linux-native-call-forward-oom-${_wb_mode})
 endforeach()
 foreach(_wb_mode on forward-off native-off frame-off)

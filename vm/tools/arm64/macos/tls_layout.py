@@ -16,7 +16,6 @@ TLS_SLOTS = (
     ("num_method_ic", "uint8_t", 256, 1, 16, ".Lfast_num_method_ic"),
     ("str_method_ic", "uint8_t", 256, 1, 16, ".Lfast_str_method_ic"),
     ("fg_cache", "unsigned char", 2304, 1, 16, None),
-    ("cl_cache", "unsigned char", 12288, 1, 16, None),
     ("regexp_empty_cache", "unsigned char", 192, 1, 16, None),
     ("regexp_test_cache", "unsigned char", 64, 1, 16, None),
     ("for_in_proto_cache", "unsigned char", 48, 1, 16, None),

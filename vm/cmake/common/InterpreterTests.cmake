@@ -819,11 +819,6 @@ add_test(NAME interpreter-semantics
 add_test(NAME interpreter-character-set-leaf
          COMMAND qjs_exe --std -m
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_character_set_leaf.js")
-add_test(NAME interpreter-character-set-leaf-off
-         COMMAND qjs_exe --std -m
-                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_vm_character_set_leaf.js")
-set_tests_properties(interpreter-character-set-leaf-off
-                     PROPERTIES ENVIRONMENT "QJS_DISABLE_FRAME_CHARACTER_SET_LEAF=0")
 add_test(NAME interpreter-minimum-calls
          COMMAND qjs_exe -m "${CMAKE_CURRENT_SOURCE_DIR}/tests/common/test_min_call_state.js")
 

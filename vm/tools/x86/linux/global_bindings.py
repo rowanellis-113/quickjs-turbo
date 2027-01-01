@@ -116,7 +116,7 @@ def source_rows(source, layout):
         layout["property_ic"]
     ):
         raise ValueError("Global source factory needs the actual measured property configuration")
-    rows, invariants, slots, atom = namespace[selected.name](source, cache_dir, False, False)
+    rows, invariants, slots, atom = namespace[selected.name](source, cache_dir, False)
     return rows, dict(
         complete_source_factory_sha256=sha(path),
         selected_source_spans=[

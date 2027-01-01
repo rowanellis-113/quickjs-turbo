@@ -1,11 +1,11 @@
 # Linux source-owned JSON family
 
 ## Scope and integration
-tools/x86/linux/json_workers.py assembles the accepted common parser/writer,
-reviver/replacer traversal, source records, Unicode code-unit handling and
-direct quote algorithms in the actual generated Linux core translation unit.
-It reuses tools/common/c_extract/json_callback_c.py source preparation; default Win64
-source output remains unchanged. No COFF input, copied private struct ABI or
+tools/x86/linux/json_workers.py assembles the common single-island parser/writer
+and fast-path JSON helpers in the generated Linux core translation unit (callback
+islands and `tools/common/c_extract/json_callback_c.py` were retired in Phase 2B;
+reviver/replacer/space calls fall back to `JS_LegacyParseJSON`/`JS_LegacyJSONStringify`).
+Default Win64 source output remains unchanged. No COFF input, copied private struct ABI or
 Windows TLS/assembly/unwind carrier is used by this Linux owner.
 
 The ordinary CMake native generation edge emits quickjs-linux-json.h and

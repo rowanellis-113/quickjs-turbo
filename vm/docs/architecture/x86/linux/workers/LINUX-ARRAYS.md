@@ -67,8 +67,7 @@ calls and compiler CFI replace the Windows sret/TLS/COFF assembly boundary.
 Use fresh processes. Presence, including0, disables:
   QJS_DISABLE_ARRAY_COPY_GROW / QJS_DISABLE_DEFAULT_STRING_RADIX
   QJS_DISABLE_DENSE_ARRAY_POP / QJS_DISABLE_FRAME_ARRAY_APPEND
-  QJS_DISABLE_CACHED_SORT_CALL / QJS_DISABLE_PREPARED_SORT_CALL
-  QJS_DISABLE_PREPARED_SORT_ENTRY
+(The Tier-0 cached/prepared sort wrappers and their `QJS_DISABLE_*_SORT_*` controls were retired in Phase 2B; `Array.prototype.sort` routes through `js_array_sort` while retaining `JS_ArrayDefaultStringSortDispatch`.)
 Disabling prepared calls retains cached-only calls. Disabling the dedicated
 prepared entry retains the original sorter with scoped prepared comparison.
 Shared/register/internal/frame/bypass controls preserve their expected fallback;

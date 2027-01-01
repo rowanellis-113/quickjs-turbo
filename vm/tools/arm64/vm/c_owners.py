@@ -51,53 +51,15 @@ def _specialize_c_owners(source, output):
         "static FastGetFieldCache fg_cache[32];",
         "static _Thread_local FastGetFieldCache fg_cache[32];",
     )
-    cl_inc = _tls_fast_inc(
-        source,
-        "src/common/call/compound-leaf.inc",
-        "static CLCacheEntry cl_cache[64];",
-        "static _Thread_local CLCacheEntry cl_cache[64];",
-    )
-    cl_inc = _replace_exact(
-        cl_inc,
-        "typedef struct {\n    JSContext *ctx;\n    JSFunctionBytecode *b;",
-        "typedef struct {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
-        1,
-        "compound-leaf epoch field",
-    )
-    cl_inc = _replace_exact(
-        cl_inc,
-        "    if (unlikely(e->b != b || e->ctx != ctx || e->bc_len != len || e->bc_head != head ||\n"
-        "                 e->bc_tail != tail)) {\n"
-        "        memset(e, 0, sizeof(*e));\n"
-        "        e->ctx = ctx;\n"
-        "        e->b = b;",
-        "#ifdef QJS_PROPERTY_IC\n"
-        "    uint64_t pic_epoch = state->rt->property_ic_epoch;\n"
-        "#else\n"
-        "    uint64_t pic_epoch = 0ULL;\n"
-        "#endif\n"
-        "    if (unlikely(e->epoch != pic_epoch || e->b != b || e->ctx != ctx ||\n"
-        "                 e->bc_len != len || e->bc_head != head || e->bc_tail != tail)) {\n"
-        "        memset(e, 0, sizeof(*e));\n"
-        "        e->ctx = ctx;\n"
-        "        e->epoch = pic_epoch;\n"
-        "        e->b = b;",
-        1,
-        "compound-leaf epoch check and store",
-    )
     fast_includes = (
         "\n#ifndef QJS_AARCH64_VM_INSTRUMENT\n"
         "#define QJS_FAST_INSTANCEOF_STATE_ENTRY\n"
-        "#define QJS_EMIT_FAST_CORE_BUILTINS\n"
         + fast_ctor_inc.rstrip()
         + "\n"
         + instof_inc.rstrip()
         + "\n"
         + fg_inc.rstrip()
         + "\n"
-        + cl_inc.rstrip()
-        + "\n"
-        "#undef QJS_EMIT_FAST_CORE_BUILTINS\n"
         "#undef QJS_FAST_INSTANCEOF_STATE_ENTRY\n"
         "#endif\n"
     )

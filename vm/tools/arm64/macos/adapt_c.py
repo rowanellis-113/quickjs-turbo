@@ -745,39 +745,6 @@ def _patch_literals_header(text):
             "FastGetFieldCache may_alias struct",
         ),
         (
-            "typedef struct {\n"
-            "    JSContext *ctx;\n"
-            "    uint64_t epoch;\n"
-            "    JSFunctionBytecode *b;\n"
-            "    uint64_t bc_head;\n"
-            "    uint64_t bc_tail;\n"
-            "    int bc_len;\n"
-            "    uint8_t kind;\n"
-            "    uint8_t op_extra;\n"
-            "    uint8_t glob1_which;\n"
-            "    uint8_t glob2_which;\n"
-            "    JSAtom a0, a1, a2, a3, a4;\n"
-            "    JSShape *sh0, *sh0_alt, *sh1, *sh2, *sh_g1, *sh_g1_alt, *sh_g2, *sh_g2_alt;\n"
-            "    uint32_t slot0, slot0_alt, slot1, slot2, slot2_alt, slot3, slot3_alt, slot_g1, slot_g2;\n"
-            "} CLCacheEntry;",
-            "typedef struct __attribute__((__may_alias__)) {\n"
-            "    JSContext *ctx;\n"
-            "    uint64_t epoch;\n"
-            "    JSFunctionBytecode *b;\n"
-            "    uint64_t bc_head;\n"
-            "    uint64_t bc_tail;\n"
-            "    int bc_len;\n"
-            "    uint8_t kind;\n"
-            "    uint8_t op_extra;\n"
-            "    uint8_t glob1_which;\n"
-            "    uint8_t glob2_which;\n"
-            "    JSAtom a0, a1, a2, a3, a4;\n"
-            "    JSShape *sh0, *sh0_alt, *sh1, *sh2, *sh_g1, *sh_g1_alt, *sh_g2, *sh_g2_alt;\n"
-            "    uint32_t slot0, slot0_alt, slot1, slot2, slot2_alt, slot3, slot3_alt, slot_g1, slot_g2;\n"
-            "} CLCacheEntry;",
-            "CLCacheEntry may_alias struct",
-        ),
-        (
             "               noinline)) int JS_FastConstructCall(JSFrameRegisterState *state)\n"
             "{\n"
             "    return js_fast_construct_try_impl(state);\n"
@@ -816,24 +783,6 @@ def _patch_literals_header(text):
             "FastGetFieldCache *e = &fg_cache[slot];",
             "    FastGetFieldCache *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];",
             "fg_cache use",
-        ),
-        (
-            "static _Thread_local CLCacheEntry cl_cache[64];",
-            "QJS_MACOS_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_MACOS_TLS_SIZE_CL_CACHE,\n"
-            '                          QJS_MACOS_TLS_ALIGN_CL_CACHE, "macOS ARM64 cl_cache layout");',
-            "cl_cache decl",
-        ),
-        (
-            "JS_FastCompoundLeaf(JSFrameRegisterState *state, JSFunctionBytecode *b, JSValue *argv, int argc,\n"
-            "                    uint32_t call_flags, JSValue *out_res)",
-            "JS_FastCompoundLeaf(JSFrameRegisterState *state, JSFunctionBytecode *b, JSValue *argv, int argc,\n"
-            "                    uint32_t call_flags, JSValue *out_res, void *tls_base)",
-            "JS_FastCompoundLeaf sig",
-        ),
-        (
-            "CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];",
-            "    CLCacheEntry *e = &QJS_MACOS_TLS_PTR(tls_base, QJS_MACOS_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];",
-            "cl_cache use",
         ),
     ):
         text = replace_exact(text, old_s, new_s, label + " in quickjs-linux-literals.h")

@@ -247,22 +247,6 @@ def _patch_android_literals_header(text: str) -> str:
             "FastGetFieldCache *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_FG_CACHE, FastGetFieldCache)[slot];",
             "android fg_cache use",
         ),
-        (
-            "typedef struct {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
-            "typedef struct __attribute__((__may_alias__)) {\n    JSContext *ctx;\n    uint64_t epoch;\n    JSFunctionBytecode *b;",
-            "android CLCacheEntry may_alias",
-        ),
-        (
-            "static _Thread_local CLCacheEntry cl_cache[64];",
-            "QJS_ANDROID_TLS_ASSERT_SLOT(CLCacheEntry, 64, QJS_ANDROID_TLS_SIZE_CL_CACHE,\n"
-            '                            QJS_ANDROID_TLS_ALIGN_CL_CACHE, "Android ARM64 cl_cache layout");',
-            "android cl_cache decl",
-        ),
-        (
-            "CLCacheEntry *e = &cl_cache[((uintptr_t)b >> 4) & 63u];",
-            "CLCacheEntry *e = &QJS_ANDROID_TLS_GLOBAL_PTR(QJS_ANDROID_TLS_OFF_CL_CACHE, CLCacheEntry)[((uintptr_t)b >> 4) & 63u];",
-            "android cl_cache use",
-        ),
     ):
         text = _replace_exact(text, old_s, new_s, label)
     return text
