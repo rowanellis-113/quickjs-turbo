@@ -1706,11 +1706,10 @@ static inline bool tjit_re_proto_search_intact_fast(JSContext *ctx, TJitRegExpEx
            JS_VALUE_GET_OBJ(p_ss->u.value)->u.cfunc.realm == ctx;
 }
 
-/* Zero-Alloc Scalar RegExp.prototype.test & Boolean-Context exec() Fusion Fast Path.
+/* Zero-Alloc Scalar RegExp.prototype.test Fast Path.
  * Returns: 0 = handled (*pret = JS_TRUE/JS_FALSE), 1 = exception, -1 = fallback */
 static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValueConst rx_val,
-                                                          JSValueConst str_val,
-                                                          int from_bool_fusion, JSValue *pret)
+                                                          JSValueConst str_val, JSValue *pret)
 {
     JSRuntime *rt = ctx->rt;
     TJitRuntime *jrt = rt->tjit_rt;
@@ -1739,11 +1738,9 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
         jrt->re_exec_shape_cache = sc;
     }
 
-    if (!from_bool_fusion) {
-        /* For rx.test(s), ES 22.2.6.15 calls Get(rx, "exec"); verify prototype exec intact */
-        if (unlikely(!tjit_re_proto_exec_intact_fast(ctx, sc, proto)))
-            return -1;
-    }
+    /* For rx.test(s), ES 22.2.6.15 calls Get(rx, "exec"); verify prototype exec intact */
+    if (unlikely(!tjit_re_proto_exec_intact_fast(ctx, sc, proto)))
+        return -1;
 
     JSShape *osh = rx->shape;
     bool li_writable;
@@ -1819,7 +1816,7 @@ static __attribute__((hot)) int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValu
     }
 
     const bool is_zbt = (slot->sess_state[shift] == 1u);
-    int hit_kind = (from_bool_fusion == 1) ? 2 : 0;
+    const int hit_kind = 0;
     if (unlikely(last_idx > str_len)) {
         rx->prop[0].u.value = js_int32(0);
         if (!JS_IsUndefined(rope_s))
@@ -2024,139 +2021,6 @@ static __attribute__((hot)) JSValue tjit_fast_regexp_search(JSContext *ctx, JSVa
     lre_rjit_note_zbt_test_search_hit(shift, 1);
     *p_ok = 1;
     return js_int32((rc == 1) ? m_start : -1);
-}
-
-/* Boolean-Context `if (s.match(rx))` / `if (!s.match(rx))` Zero-Alloc Fusion (Non-Global & Global /g). */
-static __attribute__((hot)) JSValue tjit_fast_regexp_match_bool_zbt(JSContext *ctx,
-                                                                    JSValueConst str_val,
-                                                                    JSValueConst rx_val,
-                                                                    int check_sm_prop, int *p_ok)
-{
-    *p_ok = 0;
-    JSRuntime *rt = ctx->rt;
-    TJitRuntime *jrt = rt->tjit_rt;
-    if (unlikely(!jrt || !jrt->enabled || !tjit_test_search_fast_enabled() ||
-                 rt->interrupt_handler != NULL))
-        return JS_UNDEFINED;
-
-    int stag = JS_VALUE_GET_TAG(str_val);
-    if (unlikely((stag != JS_TAG_STRING && stag != JS_TAG_STRING_ROPE) ||
-                 JS_VALUE_GET_TAG(rx_val) != JS_TAG_OBJECT ||
-                 !JS_IsObject(ctx->class_proto[JS_CLASS_REGEXP])))
-        return JS_UNDEFINED;
-
-    JSObject *rx = JS_VALUE_GET_OBJ(rx_val);
-    JSObject *proto = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_REGEXP]);
-    if (unlikely(rx->class_id != JS_CLASS_REGEXP || rx->is_exotic || rx->shape->proto != proto ||
-                 !rx->u.regexp.bytecode || proto->is_exotic))
-        return JS_UNDEFINED;
-
-    TJitRegExpExecShapeCache *sc = (TJitRegExpExecShapeCache *)jrt->re_exec_shape_cache;
-    if (unlikely(!sc)) {
-        sc = (TJitRegExpExecShapeCache *)calloc(1u, sizeof(TJitRegExpExecShapeCache));
-        if (unlikely(!sc))
-            return JS_UNDEFINED;
-        jrt->re_exec_shape_cache = sc;
-    }
-
-    uint64_t epoch = rt->property_ic_epoch;
-    JSShape *psh = proto->shape;
-    TJitRegExpMatchGlobalProtoCache *c = &sc->mng_proto;
-    if (unlikely(!(epoch != 0 && proto->is_prototype && !psh->deleted_prop_count && c->ctx == ctx &&
-                   c->epoch == epoch && c->proto == proto && c->proto_shape == psh &&
-                   c->proto_prop_count == (uint32_t)psh->prop_count &&
-                   JS_VALUE_GET_TAG(proto->prop[c->exec_slot].u.value) == JS_TAG_OBJECT &&
-                   JS_VALUE_GET_OBJ(proto->prop[c->exec_slot].u.value) == c->exec_obj &&
-                   (!check_sm_prop ||
-                    (JS_VALUE_GET_TAG(proto->prop[c->sm_slot].u.value) == JS_TAG_OBJECT &&
-                     JS_VALUE_GET_OBJ(proto->prop[c->sm_slot].u.value) == c->sm_obj))))) {
-        if (!tjit_regexp_match_nonglobal_guard_cold(ctx, sc, proto, check_sm_prop))
-            return JS_UNDEFINED;
-    }
-
-    JSString *bc_str = rx->u.regexp.bytecode;
-    const uint8_t *re_bc = str8(bc_str);
-    int re_flags = lre_get_flags(re_bc);
-    if (!(re_flags & LRE_FLAG_GLOBAL)) {
-        JSValue bres = JS_UNDEFINED;
-        int trc = tjit_fast_regexp_test_zbt(ctx, rx_val, str_val, 1, &bres);
-        if (trc < 0)
-            return JS_UNDEFINED;
-        *p_ok = 1;
-        return (trc == 0) ? bres : JS_EXCEPTION;
-    }
-
-    /* Global /g match in boolean context: verify writable lastIndex, reset lastIndex = 0,
-     * and test first match at cindex = 0 without scanning remaining matches or allocating JSArray! */
-    JSShape *osh = rx->shape;
-    bool li_writable;
-    if (likely(osh == ctx->regexp_shape || (osh == sc->clean_rx_w_shape && (osh->is_hashed & 1u) &&
-                                            sc->clean_rx_epoch == rt->property_ic_epoch))) {
-        li_writable = true;
-    } else {
-        if (unlikely(osh->prop_count != 1 || osh->deleted_prop_count != 0))
-            return JS_UNDEFINED;
-        JSShapeProperty *own0 = get_shape_prop(osh);
-        if (unlikely(own0->atom != JS_ATOM_lastIndex ||
-                     (own0->flags & JS_PROP_TMASK) != JS_PROP_NORMAL))
-            return JS_UNDEFINED;
-        li_writable = (own0->flags & JS_PROP_WRITABLE) != 0;
-    }
-    if (unlikely(!li_writable))
-        return JS_UNDEFINED;
-
-    JSValue rope_s = JS_UNDEFINED;
-    JSString *str;
-    if (likely(stag == JS_TAG_STRING)) {
-        str = JS_VALUE_GET_STRING(str_val);
-    } else {
-        rope_s = JS_ToString(ctx, str_val);
-        if (unlikely(JS_IsException(rope_s))) {
-            *p_ok = 1;
-            return JS_EXCEPTION;
-        }
-        str = JS_VALUE_GET_STRING(rope_s);
-    }
-
-    int shift = str->is_wide_char;
-    const uint8_t *str_buf = str8(str);
-    int str_len = str->len;
-
-    uint32_t set_base = 0u;
-    TJitRegExpExecBcSlot *slot = tjit_lookup_re_exec_bc_slot_fast(
-        sc, ctx, bc_str, re_bc, lre_rjit_bc_free_gen(), shift, 0, &set_base);
-    if (unlikely((uintptr_t)slot <= 1u)) {
-        if (slot == (TJitRegExpExecBcSlot *)(uintptr_t)1u) {
-            if (!JS_IsUndefined(rope_s))
-                JS_FreeValue(ctx, rope_s);
-            return JS_UNDEFINED;
-        }
-        slot = tjit_get_re_exec_bc_slot_cold(ctx, sc, set_base, bc_str, re_bc, shift, str_buf,
-                                             str_len, 0);
-        if (unlikely(!slot)) {
-            if (!JS_IsUndefined(rope_s))
-                JS_FreeValue(ctx, rope_s);
-            return JS_UNDEFINED;
-        }
-    }
-
-    JSValue old_li = rx->prop[0].u.value;
-    rx->prop[0].u.value = js_int32(0);
-    if (unlikely(JS_VALUE_HAS_REF_COUNT(old_li)))
-        JS_FreeValue(ctx, old_li);
-
-    int m_start = 0, m_end = 0;
-    int rc = lre_rjit_exec_zero_bt_scalar(&slot->sess[shift], str_buf, str_len, 0, &m_start, &m_end,
-                                          ctx);
-    if (!JS_IsUndefined(rope_s))
-        JS_FreeValue(ctx, rope_s);
-    if (unlikely(rc < 0)) {
-        *p_ok = 1;
-        return tjit_split_throw_lre_err(ctx, rc);
-    }
-    lre_rjit_note_zbt_test_search_hit(shift, 2);
-    *p_ok = 1;
-    return (rc == 1) ? JS_TRUE : JS_FALSE;
 }
 
 /* U64-lean R2 & R3: Compact generic 8-bit RJIT bridge for plain-literal replace & 0-cap split */
@@ -3036,13 +2900,11 @@ static inline JSValue tjit_fast_regexp_match_nonglobal(JSContext *ctx, JSValueCo
 }
 
 static inline int tjit_fast_regexp_test_zbt(JSContext *ctx, JSValueConst rx_val,
-                                            JSValueConst str_val, int from_bool_fusion,
-                                            JSValue *pret)
+                                            JSValueConst str_val, JSValue *pret)
 {
     (void)ctx;
     (void)rx_val;
     (void)str_val;
-    (void)from_bool_fusion;
     (void)pret;
     return -1;
 }
@@ -3054,18 +2916,6 @@ static inline JSValue tjit_fast_regexp_search(JSContext *ctx, JSValueConst str_v
     (void)str_val;
     (void)rx_val;
     (void)check_ss_prop;
-    *p_ok = 0;
-    return JS_UNDEFINED;
-}
-
-static inline JSValue tjit_fast_regexp_match_bool_zbt(JSContext *ctx, JSValueConst str_val,
-                                                      JSValueConst rx_val, int check_sm_prop,
-                                                      int *p_ok)
-{
-    (void)ctx;
-    (void)str_val;
-    (void)rx_val;
-    (void)check_sm_prop;
     *p_ok = 0;
     return JS_UNDEFINED;
 }

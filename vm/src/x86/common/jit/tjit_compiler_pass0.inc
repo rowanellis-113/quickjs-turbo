@@ -869,9 +869,7 @@ static void tc_pass0_analyze_and_plan_blocks(TJitCompileCtx *cu)
                 }
             }
             if (sid >= 0 && sid < 12 && bc[g0] == OP_get_field2) {
-                if (tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g0 + 1)) ||
-                    tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g0 + 1), 0) ||
-                    tc_try_prepare_arr_pop_push_stub(ctx, jrt, get_u32(bc + g0 + 1), 1))
+                if (tc_try_prepare_cca_stub(ctx, jrt, get_u32(bc + g0 + 1)))
                     sid = -1;
             }
 

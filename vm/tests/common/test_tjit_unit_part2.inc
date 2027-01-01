@@ -1243,20 +1243,22 @@ static int test_u40_v1_v4_tblink_str_arena_recycle_and_fast_fclosure(void)
 #endif
 #endif
         const char *bjit = getenv("QJS_BASELINE_JIT");
-        if (!has_asan && bjit && bjit[0] == '1') {
+        int jit_on = (!bjit || (bjit[0] != '0' && bjit[0] != 'n' && bjit[0] != 'N' &&
+                                bjit[0] != 'f' && bjit[0] != 'F'));
+        if (!has_asan && jit_on) {
             FILE *fp = fopen(map_path, "r");
             CHECK(fp != NULL, "u40 perf map created");
-            int saw_obj = 0, saw_fc = 0;
+            int saw_epi = 0, saw_fc = 0;
             char line[512];
             while (fgets(line, sizeof(line), fp)) {
-                if (strstr(line, "recycle_rc1_obj_stub"))
-                    saw_obj = 1;
+                if (strstr(line, "folded_shared_epilogue_stub"))
+                    saw_epi = 1;
                 if (strstr(line, "fclosure_fast_stub"))
                     saw_fc = 1;
             }
             fclose(fp);
             unlink(map_path);
-            CHECK(saw_obj, "u40 recycle_rc1_obj_stub linked & published");
+            CHECK(saw_epi, "u40 folded_shared_epilogue_stub linked & published");
             CHECK(saw_fc, "u40 fclosure_fast_stub linked & published");
         }
     }
@@ -1564,7 +1566,7 @@ static int test_u43_y1_y4_nested_recycle_minor_gc_leaf_sf_4way_call_ic(void)
 static int test_u44_z1_z4_recycle_gc_call_prop_parity(void)
 {
     /* 1. Z1a + Z1b + Z1c + Z1d:
-     *    - bit-10 fast non-recursive recycle_rc1_obj_stub commit + sh_rc == min_rc custom-proto slow commit
+     *    - bit-10 fast non-recursive leaf object recycle commit + sh_rc == min_rc custom-proto slow commit
      *    - 2-level nested RC==1 child object/array/closure recycling with shared shape & pool boundaries
      *    - Pure-ASM LAZY_VREFS JSStackFrame materialization in fclosure_fast_stub + live mutation + stack trace
      *    - Empty-array zero-frame HOF early exits (forEach, map, filter, every, some, find, findIndex) + custom species */
@@ -1713,7 +1715,7 @@ static int test_u45_aa1_aa4_arena_medblk_recycle_and_pools(void)
 {
     /* 1. AA1a + AA1b + AA1c:
      *    - Multi-arena 4 KiB slab drain/refill without thrashing (>6 empty 4 KiB slabs per class)
-     *    - 1 KiB..32 KiB med_blk_pool medium/large strings + StringBuffer realloc shrink/grow + ASM recycle_rc1_str_stub
+     *    - 1 KiB..32 KiB med_blk_pool medium/large strings + StringBuffer realloc shrink/grow + RC==1 string recycle
      *    - Minor-GC shape-run walker across consecutive young AST/query objects with primitive, string, and cyclic edges */
     if (u29_eval_pair_check_impl(
             "(function() {\n"
@@ -1910,7 +1912,7 @@ static int test_u46_ab1_ab4_universal_pools_leaf_gc_and_direct_call_lanes(void)
 
     /* 2. AB2a + AB2b:
      *    - Inline tjit_try_fast_free_leaf_obj 0..4-prop plain objects & 3..8-elem arrays
-     *    - Dual-ISA recycle_rc1_obj_stub 2-slot primitive tag-OR skip with mixed strings & nested RC=1 objects */
+     *    - Leaf object recycle 2-slot primitive tag-OR skip with mixed strings & nested RC=1 objects */
     if (u29_eval_pair_check_impl(
             "(function() {\n"
             "  const cbs6 = [\n"
@@ -2095,7 +2097,7 @@ static int test_u47_ac1_ac4_gc_recycle_sym_cmp_br(void)
         return 1;
 
     /* 2. AC2:
-     *    - recycle_rc1_obj_stub & tjit_try_fast_free_leaf_obj(_slow) on <= 31-elem arrays,
+     *    - tjit_try_fast_free_leaf_obj(_slow) on <= 31-elem arrays,
      *      3/4-prop RegExp exec result arrays, 0-capture & 1-capture (RC(vr0)>1 and RC(vr0)==1
      *      attached + detached) & multi-capture closures */
     if (u29_eval_pair_check_impl(
@@ -2221,7 +2223,7 @@ static int test_u47_ac1_ac4_gc_recycle_sym_cmp_br(void)
 static int test_u48_ad1_ad4_recycle_gc_objlit_strkey_dcs(void)
 {
     /* 1. AD1:
-     *    - recycle_rc1_obj_stub on <= 28-prop plain objects (bkt 4), 0..4 unrolled primitive arrays,
+     *    - tjit_try_fast_free_leaf_obj on <= 28-prop plain objects (bkt 4), 0..4 unrolled primitive arrays,
      *      and inline zero-call steady-arena RC==1 NORMAL & SLICE strings
      *    - tjit_try_fast_free_leaf_obj_slow on <= 1024-element JS_CLASS_DATE / leaf-object arrays
      *      and completed JS_CLASS_GENERATOR direct bypass + 2-slot tag-OR skip */
@@ -2528,7 +2530,7 @@ static int test_u49_ae1_ae4_recycle_gc_hof_dcs(void)
 static int test_u50_af1_af4_gc_recycle_re_exec_fclosure(void)
 {
     /* 1. AF1 + AF2: 2-way alternating AST shape walk-cache in minor-GC, 1..6-prop objlit_alloc_stub,
-     *    fused 32-bit array header recycle_rc1_obj_stub & 2-wide progressive leaf array free (mitt pattern) */
+     *    leaf array free & 2-wide progressive leaf array recycle (mitt pattern) */
     if (u29_eval_pair_check_impl(
             "(function() {\n"
             "  function buildAlternatingAst(seed) {\n"

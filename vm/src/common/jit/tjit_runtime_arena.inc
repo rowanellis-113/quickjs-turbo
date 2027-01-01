@@ -27,7 +27,11 @@ static inline int tjit_ptr_in_arena_res(const TJitRuntime *jrt, const uint8_t *p
 static uint8_t *tjit_arena_publish_buf_ex(TJitRuntime *jrt, const TJitBuf *b, int is_temp_t1)
 {
     size_t len = b->len;
+#ifdef __x86_64__
+    size_t aligned_len = (len + 63u) & ~(size_t)63u;
+#else
     size_t aligned_len = (len + 15u) & ~(size_t)15u;
+#endif
     TJitChunk *ch = is_temp_t1 ? jrt->tier1_chunks : jrt->chunks;
     if (!ch || ch->used + aligned_len > ch->size) {
         TJitChunk *reused = NULL;
@@ -186,15 +190,9 @@ static TJitRuntime *tjit_ensure_runtime_ex(JSRuntime *rt, bool ignore_default)
     }
     jrt->owner_rt = rt;
     memset(jrt->prop_bkt_by_size_idx, 0xFF, sizeof(jrt->prop_bkt_by_size_idx));
-    for (uint32_t mb = 0; mb < 6u; mb++)
-        jrt->med_fsize_by_bkt[mb] =
-            (uint16_t)(((1024u << mb) - (uint32_t)sizeof(JSMallocBlockHeader)) +
-                       (uint32_t)MALLOC_OVERHEAD);
     for (uint32_t si = 0; si < JS_ARENA_BLOCK_SIZE_COUNT && si < 32u; si++) {
         uint32_t bsz = (uint32_t)arena_block_sizes[si];
         uint32_t ubytes = bsz - (uint32_t)sizeof(JSMallocBlockHeader);
-        jrt->arena_bsize_by_idx[si] = (uint16_t)bsz;
-        jrt->arena_fsize_by_idx[si] = (uint16_t)(ubytes + (uint32_t)MALLOC_OVERHEAD);
         uint32_t pslots = ubytes / (uint32_t)sizeof(JSProperty);
         uint32_t vslots = ubytes / (uint32_t)sizeof(JSValue);
         jrt->prop_slots_by_size_idx[si] = (pslots > 255u) ? 255u : (uint8_t)pslots;
@@ -1170,9 +1168,6 @@ static void tjit_flush_pools(JSRuntime *rt)
     }
     if (jrt->istr_cache)
         tjit_zero_and_discard(jrt->istr_cache, TJIT_ISTR_CACHE_SIZE * sizeof(TJitIStrPropEntry));
-    jrt->ap_fast_sh = NULL;
-    jrt->ap_pop_fn = NULL;
-    jrt->ap_push_fn = NULL;
     if (jrt->sk_cache) {
         TJitStrKeyEntry *sk = (TJitStrKeyEntry *)jrt->sk_cache;
         int free_table = (rt->current_stack_frame == NULL);
@@ -2983,7 +2978,7 @@ static inline int tjit_try_fast_free_leaf_obj(JSRuntime *rt, JSObject *p)
             uint32_t fpcnt = (uint32_t)fsh->prop_count;
             JSProperty *fprop = p->prop;
             if (likely(
-                    !p->is_exotic && (p->turbo_obj_flags & ~32u) == 0 && fpcnt <= 4u &&
+                    !p->is_exotic && (p->turbo_obj_flags & ~32u) == 0 && fpcnt <= 8u &&
                     (fpcnt == 0u || (fprop != NULL &&
                                      jrt->norm_sh_cache[TJIT_NORM_SH_SLOT(fsh)] == (void *)fsh)))) {
                 int32_t fsh_min =
