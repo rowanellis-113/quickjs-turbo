@@ -172,6 +172,7 @@ static __attribute__((noinline)) int qjs_wasm_cold_exception(QJSWasmFrame *wf);
 static __attribute__((noinline)) int qjs_wasm_cold_done(QJSWasmFrame *wf, JSValue ret_val);
 static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf);
 #if QJS_WASM_JIT_ACTIVE
+static bool qjs_wjit_fast_gate(JSRuntime *rt);
 static bool qjs_wjit_sync_entry_gate(JSRuntime *rt);
 static __attribute__((noinline, cold)) int qjs_wjit_top_entry(QJSWasmFrame *wf, JSValue *out_ret);
 static __attribute__((noinline, cold)) int qjs_wjit_dispatch_cold(QJSWasmFrame *wf,

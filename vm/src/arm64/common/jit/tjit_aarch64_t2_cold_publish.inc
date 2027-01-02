@@ -2081,6 +2081,10 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_add_ri(c, 1, A64_X12, A64_SP, cst_off);
                 a64_cmp_rr(c, 1, A64_TJIT_ST, A64_X12);
                 a64_b_cond_lbl(c, A64_CC_NE, tco_call_fb);
+                a64_add_ri(c, 1, A64_X12, A64_SP, stk_off);
+                a64_ldr64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
+                a64_cmp_rr(c, 1, A64_X13, A64_X12);
+                a64_b_cond_lbl(c, A64_CC_NE, tco_call_fb);
                 a64_mov_sp(c, A64_X12, A64_SP);
                 a64_mvn_rr(c, 1, A64_X12, A64_X12);
                 a64_ldr64(c, A64_X13, A64_TJIT_ST, 200);

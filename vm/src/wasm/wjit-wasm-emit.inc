@@ -3325,11 +3325,15 @@ int32_t QJS_WasmJitBindHost(int32_t compile_cb_idx)
         qjs_wjit_host_compile_cb = compile_cb_idx;
         if (qjs_wjit_env_mode >= 0)
             qjs_wjit_sync_proc_gate();
+        else if (def != 1)
+            qjs_wjit_proc_can_tier = 1u;
         return (mode == 0) ? 0 : (mode == 2) ? 1 : 2;
     }
     qjs_wjit_host_compile_cb = 0;
     if (qjs_wjit_env_mode >= 0)
         qjs_wjit_sync_proc_gate();
+    else if (def == 1)
+        qjs_wjit_proc_can_tier = 0u;
     if (mode == 0)
         return 0;
 #ifdef QJS_WASM_PORTABLE_WJIT

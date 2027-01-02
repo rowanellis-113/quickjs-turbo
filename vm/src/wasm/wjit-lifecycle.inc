@@ -374,7 +374,7 @@ static inline void qjs_wjit_sync_proc_gate(void)
     qjs_wjit_proc_can_tier = (qjs_wjit_mode() != 0 && qjs_wjit_allow_standalone_l1(NULL)) ? 1u : 0u;
 }
 
-static inline bool qjs_wjit_fast_gate(JSRuntime *rt)
+static bool qjs_wjit_fast_gate(JSRuntime *rt)
 {
     if (unlikely(rt->jit_policy != 0u))
         return rt->jit_policy == 1u;

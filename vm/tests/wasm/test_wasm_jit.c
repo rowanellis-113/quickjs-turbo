@@ -789,5 +789,83 @@ int main(void)
         def_rst.flags = QJS_TURBO_OPT_JIT_DEFAULT;
         assert(QJS_SetTurboDefaults(&def_rst) == 0);
     }
+
+    /* 6. Verify a hot function warmed under standalone AUTO / per-runtime JIT_OFF is NOT
+     *    permanently declined and promotes to WJIT when dynamically switched to JIT_ON, then
+     *    reflects jit_enabled == 0 cleanly when switched back to JIT_OFF. */
+    {
+        TrackAlloc dyn_ta = {0};
+        JSRuntime *dyn_rt = JS_NewRuntime2(&track_mf, &dyn_ta);
+        assert(dyn_rt != NULL);
+        if (active_layer != 0u) {
+            QJSTurboOptions off_o;
+            QJS_TurboOptionsInit(&off_o);
+            off_o.flags = QJS_TURBO_OPT_JIT_OFF;
+            assert(JS_SetRuntimeTurboOptions(dyn_rt, &off_o) == 0);
+        }
+        QJSTurboInfo di = {0};
+        assert(QJS_GetTurboInfo(dyn_rt, &di) == 0);
+        assert(di.jit_enabled == 0u);
+
+        JSContext *dyn_ctx = JS_NewContext(dyn_rt);
+        assert(dyn_ctx != NULL);
+        const char *def_fn = "function dynHot(n) {\n"
+                             "  let s = 0;\n"
+                             "  for (let i = 0; i < n; i++) s = (s + (i * 5)) | 0;\n"
+                             "  return s;\n"
+                             "}\n"
+                             "globalThis.__dynRun = function(iters) {\n"
+                             "  let a = 0;\n"
+                             "  for (let k = 0; k < iters; k++) a = (a + dynHot(30)) | 0;\n"
+                             "  return a;\n"
+                             "};\n"
+                             "__dynRun(40);\n";
+        uint32_t s0[QJS_WJIT_STAT_COUNT] = {0}, s1[QJS_WJIT_STAT_COUNT] = {0},
+                 s2[QJS_WJIT_STAT_COUNT] = {0};
+        (void)QJS_WasmJitGetStats(s0);
+        JSValue r_warm =
+            JS_Eval(dyn_ctx, def_fn, strlen(def_fn), "<wjit-dyn-warm>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(r_warm));
+        int32_t iv = 0;
+        assert(JS_ToInt32(dyn_ctx, &iv, r_warm) == 0 && iv == 87000);
+        JS_FreeValue(dyn_ctx, r_warm);
+        (void)QJS_WasmJitGetStats(s1);
+        assert(s1[QJS_WJIT_STAT_L1_COMPILED] == s0[QJS_WJIT_STAT_L1_COMPILED]);
+
+        QJSTurboOptions on_o;
+        QJS_TurboOptionsInit(&on_o);
+        on_o.flags = QJS_TURBO_OPT_JIT_ON;
+        assert(JS_SetRuntimeTurboOptions(dyn_rt, &on_o) == 0);
+        assert(QJS_GetTurboInfo(dyn_rt, &di) == 0);
+        assert(di.jit_enabled == 1u);
+
+        const char *call40 = "__dynRun(40);";
+        JSValue r_on =
+            JS_Eval(dyn_ctx, call40, strlen(call40), "<wjit-dyn-on>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(r_on));
+        assert(JS_ToInt32(dyn_ctx, &iv, r_on) == 0 && iv == 87000);
+        JS_FreeValue(dyn_ctx, r_on);
+        (void)QJS_WasmJitGetStats(s2);
+        assert(s2[QJS_WJIT_STAT_L1_COMPILED] > s1[QJS_WJIT_STAT_L1_COMPILED]);
+        if (active_layer == 2u)
+            assert(s2[QJS_WJIT_STAT_L2_COMPILED] > s1[QJS_WJIT_STAT_L2_COMPILED]);
+
+        QJSTurboOptions off2;
+        QJS_TurboOptionsInit(&off2);
+        off2.flags = QJS_TURBO_OPT_JIT_OFF;
+        assert(JS_SetRuntimeTurboOptions(dyn_rt, &off2) == 0);
+        assert(QJS_GetTurboInfo(dyn_rt, &di) == 0);
+        assert(di.jit_enabled == 0u);
+        const char *call10 = "__dynRun(10);";
+        JSValue r_off2 =
+            JS_Eval(dyn_ctx, call10, strlen(call10), "<wjit-dyn-off>", JS_EVAL_TYPE_GLOBAL);
+        assert(!JS_IsException(r_off2));
+        assert(JS_ToInt32(dyn_ctx, &iv, r_off2) == 0 && iv == 21750);
+        JS_FreeValue(dyn_ctx, r_off2);
+
+        JS_FreeContext(dyn_ctx);
+        JS_FreeRuntime(dyn_rt);
+        assert(dyn_ta.live_allocs == 0 && dyn_ta.live_bytes == 0);
+    }
     return 0;
 }

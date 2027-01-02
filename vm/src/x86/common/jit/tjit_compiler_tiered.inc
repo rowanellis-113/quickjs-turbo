@@ -1155,6 +1155,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_lea(c, X_RAX, X_RSP, cst_off);
             x_cmp64_rr(c, X_RBX, X_RAX);
             x_jcc(c, X_CC_NE, tco_call_fb);
+            x_cmp64_mr(c, X_RBX, (int32_t)offsetof(TJitState, stack_buf), X_RSP);
+            x_jcc(c, X_CC_NE, tco_call_fb);
             x_mov_rr(c, X_RAX, X_RSP);
             x_alu64_ri(c, 6, X_RAX, -1);
             x_cmp64_rm(c, X_RAX, X_RBX, 208);
