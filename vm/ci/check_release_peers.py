@@ -269,6 +269,10 @@ const ctx = vm.createContext({
   const rwDistHtml = document.getElementById("rw-dist-panel").innerHTML;
   const rwDrawerBodyHtml = document.getElementById("rw-drawer-body").innerHTML;
   const rwTableBodyHtml = document.getElementById("rw-table-body").innerHTML;
+  const heroMetricTabsHtml = document.getElementById("hero-metric-tabs").innerHTML;
+  const heroTitleText = document.getElementById("hero-title").textContent;
+  const heroBadgeText = document.getElementById("hero-badge").textContent;
+  const heroBarsHtml = document.getElementById("hero-bars").innerHTML;
 
   const packages = document.getElementById("suite-packages").innerHTML;
   for (const [id, target] of Object.entries(siteData.releaseSuite)) {
@@ -406,6 +410,10 @@ const ctx = vm.createContext({
     rwDistHtml,
     rwDrawerBodyHtml,
     rwTableBodyHtml,
+    heroMetricTabsHtml,
+    heroTitleText,
+    heroBadgeText,
+    heroBarsHtml,
     wasmPanelHtml,
     androidPanelHtml,
     heroDocker,
@@ -431,6 +439,31 @@ const ctx = vm.createContext({
     rendered = json.loads(proc.stdout)
 
     # 0. Release badge, SDK release link, and audit-summary link.
+    for key in (
+        "headerVersion",
+        "versionInspectorHtml",
+        "wasmSpotlightHtml",
+        "rwKpisHtml",
+        "rwCategoriesHtml",
+        "rwDistHtml",
+        "rwDrawerBodyHtml",
+        "rwTableBodyHtml",
+        "heroMetricTabsHtml",
+        "heroTitleText",
+        "heroBadgeText",
+        "heroBarsHtml",
+        "wasmPanelHtml",
+        "androidPanelHtml",
+    ):
+        val = rendered[key]
+        check(
+            not re.search(r"\b(?:undefined|NaN|Infinity)\b|\[object Object\]", val),
+            f"Rendered {key} contains invalid token: {val[:240]!r}",
+        )
+    check(
+        "Higher is better" in rendered["heroBadgeText"] and "V8-v7" in rendered["heroTitleText"],
+        f"Rendered archive V8-v7 hero header mismatch: title={rendered['heroTitleText']!r}, badge={rendered['heroBadgeText']!r}",
+    )
     check(
         rendered["headerVersion"] == release_tag,
         f"Rendered headerVersion mismatch: got {rendered['headerVersion']!r}, expected {release_tag!r}",

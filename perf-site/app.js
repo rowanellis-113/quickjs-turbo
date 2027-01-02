@@ -40,8 +40,11 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)`,
 #include "quickjs-turbo.h"
 
 int main(void) {
-    /* Optional: disable JIT per process or per runtime without rebuilding */
-    /* QJS_SetTurboDefaults(QJS_TURBO_OPT_JIT_OFF); */
+    /* Optional: disable JIT process-wide before JS_NewRuntime():
+     * QJSTurboOptions opts;
+     * QJS_TurboOptionsInit(&opts);
+     * opts.flags = QJS_TURBO_OPT_JIT_OFF;
+     * QJS_SetTurboDefaults(&opts); */
     JSRuntime *rt = JS_NewRuntime();
     if (!rt) return 1;
     JS_SetMemoryLimit(rt, 16 * 1024 * 1024);
@@ -267,15 +270,24 @@ function syncUrlState() {
 }
 
 function readInitialUrlState() {
-  if (typeof window === "undefined" || !window.location?.search) return;
+  if (typeof window === "undefined" || !window.location) return;
   try {
-    const params = new URLSearchParams(window.location.search);
-    const t = params.get("target");
-    if (t && DATA.releaseSuite[t]) activeSuiteKey = t;
-    const s = params.get("suite");
-    if (s && ["v8", "micro", "jet", "calls"].includes(s)) activeCaseMetric = s;
-    const p = params.get("peer");
-    if (p && ENGINE_NAMES[p]) activeCasePeer = p;
+    if (window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get("target");
+      if (t && DATA.releaseSuite[t]) activeSuiteKey = t;
+      const s = params.get("suite");
+      if (s && ["v8", "micro", "jet", "calls"].includes(s)) activeCaseMetric = s;
+      const p = params.get("peer");
+      if (p && ENGINE_NAMES[p]) activeCasePeer = p;
+    }
+    const hash = window.location.hash;
+    if (hash === "#archive" || hash === "#historical-archive") {
+      const drawer = document.getElementById("historical-archive");
+      if (drawer) drawer.open = true;
+    } else if (hash === "#wasm") {
+      document.getElementById("wasi")?.scrollIntoView();
+    }
   } catch {
     // Ignore invalid query strings
   }
@@ -1324,7 +1336,7 @@ function renderArchiveInterpreter() {
   tabs.innerHTML = DATA.heroMetrics
     .map(
       (m) =>
-        `<button type="button" role="tab" aria-selected="${m.id === selectedHeroMetric}" class="seg-btn sm ${m.id === selectedHeroMetric ? "active" : ""}" data-hero-metric="${m.id}">${escapeHtml(m.label)}</button>`,
+        `<button type="button" role="tab" aria-selected="${m.id === selectedHeroMetric}" class="seg-btn sm ${m.id === selectedHeroMetric ? "active" : ""}" data-hero-metric="${m.id}">${escapeHtml(m.tab || m.title || m.id)}</button>`,
     )
     .join("");
   tabs.querySelectorAll("[data-hero-metric]").forEach((btn) => {
@@ -1335,9 +1347,11 @@ function renderArchiveInterpreter() {
   });
 
   const metric = DATA.heroMetrics.find((m) => m.id === selectedHeroMetric) || DATA.heroMetrics[0];
-  document.getElementById("hero-title").textContent = metric.label;
-  document.getElementById("hero-cohort").textContent = `${DATA.benchmarkCohort} · Linux x86-64 · Ryzen 3 3300X`;
-  document.getElementById("hero-badge").textContent = metric.direction === "higher" ? "Higher is better ↑" : "Lower is better ↓";
+  document.getElementById("hero-title").textContent = metric.title || metric.tab || metric.id;
+  document.getElementById("hero-cohort").textContent =
+    metric.subtitle || `${DATA.benchmarkCohort} · Linux x86-64 · Ryzen 3 3300X`;
+  document.getElementById("hero-badge").textContent =
+    metric.badge || (metric.higherIsBetter ? "Higher is better ↑" : "Lower is better ↓");
   document.getElementById("hero-footnote").textContent = metric.footnote || "Median of four runs per engine.";
   const maxV = Math.max(...metric.engines.map((e) => e.value));
   document.getElementById("hero-bars").innerHTML = metric.engines
@@ -1345,7 +1359,7 @@ function renderArchiveInterpreter() {
       (e) => `<div class="bar-item">
         <span>${escapeHtml(e.label)}</span>
         <span class="bar-track"><span class="bar-fill${e.id === "turbo" ? " is-turbo" : ""}" style="display:block;width:${((e.value / maxV) * 100).toFixed(1)}%"></span></span>
-        <span class="num">${modeNumber(e.value, metric.decimals ?? 1)} ${escapeHtml(metric.unit || "")}</span>
+        <span class="num">${escapeHtml(e.display || `${modeNumber(e.value, metric.decimals ?? 1)}${metric.unit || ""}`)}</span>
       </div>`,
     )
     .join("");
@@ -1578,7 +1592,10 @@ function renderRealWorld() {
     <div style="margin-top:8px">${hlHtml}</div>`;
 
   const suiteBadges = up.suites
-    .map((s) => `<span class="badge badge-green" style="margin:0 6px 6px 0">${escapeHtml(s.name)} · ${s.assertions} PASS</span>`)
+    .map(
+      (s) =>
+        `<span class="badge badge-green" style="margin:0 6px 6px 0">${escapeHtml(s.name)} · ${s.passed.toLocaleString("en-US")}/${s.total.toLocaleString("en-US")} PASS</span>`,
+    )
     .join("");
   const pkgRows = RW_DATA.packages
     .map(

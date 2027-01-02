@@ -96,7 +96,11 @@ target_link_libraries(my_app PRIVATE quickjs-turbo::qjs)
 #include "quickjs-turbo.h"
 
 int main(void) {
-    /* Optional: QJS_SetTurboDefaults(QJS_TURBO_OPT_JIT_OFF); */
+    /* Optional: disable JIT process-wide before JS_NewRuntime():
+     * QJSTurboOptions opts;
+     * QJS_TurboOptionsInit(&opts);
+     * opts.flags = QJS_TURBO_OPT_JIT_OFF;
+     * QJS_SetTurboDefaults(&opts); */
     JSRuntime *rt = JS_NewRuntime();
     if (!rt)
         return 1;

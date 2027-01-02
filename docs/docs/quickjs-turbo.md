@@ -105,13 +105,13 @@ Each row compares the same Turbo binary with its default settings and with JIT d
 
 On Linux x86-64, peak process RSS rose from 182.6 to 208.5 MiB with JIT enabled. On Apple M1 it rose from 164.8 to 210.9 MiB. RSS includes the entire process. Use the allocator and runtime memory limit to track an individual runtime.
 
-In a separate [32-block test](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript), the five-case C → JS result was 87.36 ns/call with JIT enabled, 113.75 ns with it disabled and 124.97 ns on NG. The statistic is the median of per-block geometric means. It excludes the JavaScript loop.
+In a separate [32-block test](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript), the five-case C → JS result was 87.36 ns/call with JIT enabled, 113.75 ns with it disabled and 124.97 ns on NG. The statistic is the median of per-block geometric means. It excludes the JavaScript loop.
 
 ### Host differences
 
 The Android binaries used static Bionic on Linux hosts. Standalone Wasmtime ran Tier-0 in both modes. Node.js WASI bound the Layer 2 compiler. This reduced Micro 56 from 60.30 to 46.42 ns/op, while the package suite took 79.05 ms versus 72.67 ms with JIT off.
 
-[Linux, Android, Windows and WASI](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) · [Apple M1](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/macos-arm64.md) · [Intel Mac](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/macos-x86_64.md) · [Interactive results](https://rowanellis-113.github.io/quickjs-turbo/#comparison)
+[Linux, Android, Windows and WASI](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) · [Apple M1](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/macos-arm64.md) · [Intel Mac](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/macos-x86_64.md) · [Interactive results](https://rowanellis-113.github.io/quickjs-turbo/#benchmarks)
 
 <a id="performance-of-turbo4"></a>
 
@@ -138,7 +138,7 @@ JetStream-17 body time fell 0.23–1.07% relative to turbo.3 across seven native
 
 Percentages compare JetStream body time against turbo.3 on the same host. Native builds ran 17 workloads and WASI ran 11. Micro 56 excludes `sort_bench`. Android used static Bionic binaries on Linux (Graviton2). Both WASI hosts ran the same module. Linear memory and host RSS are separate metrics.
 
-[Eight-platform turbo.4 report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+[Eight-platform turbo.4 report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [Interactive archive](https://rowanellis-113.github.io/quickjs-turbo/#archive)
 
 ### Calls from C into JavaScript
 
@@ -170,7 +170,7 @@ Read each pair as Node.js 24 WASI / Wasmtime 48. We timed the original modules. 
 
 To select `PORTABLE`, set `-DQJS_WASM_TAILCALL=OFF` in CMake or define `-DQJS_WASM_TAILCALL=0` when compiling the generated C source.
 
-[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) · [Interactive WASI charts](https://rowanellis-113.github.io/quickjs-turbo/#wasi)
 
 ### 100 npm packages
 
