@@ -13,17 +13,23 @@
 
 [Quick Start](#quick-start) · [Benchmarks](https://rowanellis-113.github.io/quickjs-turbo/) · [SDKs](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [WebAssembly](#webassembly-wasm32_turbo) · [Docs](docs/docs/quickjs-turbo.md)
 
-<br />
+</div>
 
+## Why QuickJS-Turbo
+
+Stock QuickJS is small and easy to embed, but slow on hot code. V8 is fast, but brings a large build and high baseline memory. QuickJS-Turbo sits between them:
+
+- **QuickJS-NG `0.18.0` C ABI at 3–4× the speed:** Link `libqjs` against existing `quickjs.h` hosts on Linux, macOS, Windows, Android, and WASI.
+- **Host-controlled memory and cold start:** Cap heap per runtime with `JS_SetMemoryLimit`, plug in custom allocators (`JS_NewRuntime2`), and load QBC v2 bytecode on demand.
+- **One binary for JIT and no-JIT hosts:** Run `TJIT + RJIT` by default, or switch to the Tier-0 register interpreter via `--no-jit` / `QJS_TURBO_OPT_JIT_OFF` where executable pages are disallowed (still 1.7–2.5× faster than NG).
+
+<div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="vm/docs/architecture/common/assets/bench-overview-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="vm/docs/architecture/common/assets/bench-overview-light.svg" />
   <img alt="QuickJS-Turbo v0.18.0-turbo.6 benchmark overview" src="vm/docs/architecture/common/assets/bench-overview-dark.svg" width="880" />
 </picture>
-
 </div>
-
-QuickJS-Turbo preserves the QuickJS-NG `0.18.0` C ABI (`quickjs.h`). Hosts set memory limits, plug in custom allocators, and load QBC v2 bytecode on demand. Pass `qjs --no-jit` or `QJS_TURBO_OPT_JIT_OFF` to run the Tier-0 register interpreter without rebuilding.
 
 ## Benchmarks
 
