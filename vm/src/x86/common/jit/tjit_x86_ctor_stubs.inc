@@ -769,6 +769,7 @@ x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, argv), X_R9);
 x_mov32_mr(c, X_RSP, OFF_CST + offsetof(TJitState, argc), X_RSI);
 x_lea(c, X_RAX, X_RSP, OFF_STACK);
 x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, sp), X_RAX);
+x_mov_mi32(c, X_RSP, OFF_CST + offsetof(TJitState, pc), 0);
 x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, stack_buf), X_RAX);
 x_mov_rm(c, X_RAX, X_R10, offsetof(JSObject, u.func.var_refs));
 x_mov_mr(c, X_RSP, OFF_CST + offsetof(TJitState, var_refs), X_RAX);

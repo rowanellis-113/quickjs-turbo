@@ -482,6 +482,12 @@ int main(int argc, char **argv)
                                    "globalThis.__lazyTailSum = function tailSum(n, acc) {\n"
                                    "  'use strict';\n"
                                    "  return n <= 0 ? acc : tailSum(n - 1, (acc + n) | 0);\n"
+                                   "};\n"
+                                   "globalThis.__lazyClosureProbe = function(x) {\n"
+                                   "  const f = () => x + 1;\n"
+                                   "  const n = Object.keys({ a: x, b: x + 1 }).length;\n"
+                                   "  const st = new Error('p').stack;\n"
+                                   "  return f() + n + (st && st.length > 0 ? 1 : 0);\n"
                                    "};\n";
             JSValue compiled = JS_Eval(ctx, lazy_src, strlen(lazy_src), "lazy_methods.js",
                                        JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -519,13 +525,13 @@ int main(int argc, char **argv)
 
             const char *hot_call =
                 "let acc = 0;\n"
-                "for (let k = 0; k < 25; k++) acc += __lazyCalcRun(10) + __qbcLazyGlobalFn(k) + __lazyTailSum(30, 0);\n"
+                "for (let k = 0; k < 25; k++) acc += __lazyCalcRun(10) + __qbcLazyGlobalFn(k) + __lazyTailSum(30, 0) + __lazyClosureProbe(k);\n"
                 "acc;\n";
             JSValue hres =
                 JS_Eval(ctx, hot_call, strlen(hot_call), "lazy_hot.js", JS_EVAL_TYPE_GLOBAL);
             STAB_CHECK(!JS_IsException(hres));
             int32_t hv = 0;
-            STAB_CHECK(JS_ToInt32(ctx, &hv, hres) == 0 && hv == 14975);
+            STAB_CHECK(JS_ToInt32(ctx, &hv, hres) == 0 && hv == 15375);
             JS_FreeValue(ctx, hres);
 
             /* Also exercise top-level C JS_Call -> tjit_try_exec -> self_tco_lbl under Valgrind. */
