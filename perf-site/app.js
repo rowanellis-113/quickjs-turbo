@@ -713,7 +713,7 @@ function renderReleaseTables() {
   }
   document.getElementById("current-wasi").innerHTML = numericTable(
     "Host · mode",
-    ["V8-v7 ↑", "Micro 56 ns/op ↓", "JetStream-11 ms ↓", "Packages ms ↓"],
+    ["V8-v7 ↑", "Micro 56 ↓", "JS-11 ms ↓", "npm100 ↓"],
     wasiRows,
   );
 
