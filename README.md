@@ -30,7 +30,7 @@ On Linux x86-64, enabling JIT in the same `turbo.6` binary raised the median V8-
 
 We ran [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c) on a Ryzen 3 3300X under WSL2, pinned to CPU 2, and [`f74ea02a`](https://github.com/rowanellis-113/quickjs-turbo/commit/f74ea02a0301e764e0e3998b09ede3cf0a86de79) on an Apple M1 iMac (`MACOS_ARM64`, [5-engine report](vm/docs/benchmarks/turbo.6/macos-arm64.md)) and an Intel Core i5-7360U MacBook Pro (`MACOS_X86_64`, [5-engine report](vm/docs/benchmarks/turbo.6/macos-x86_64.md)). The table shows medians of four alternating runs. On standalone Wasmtime 48 without an L2 host bridge, default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 interpreter; see the [turbo.6 report](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) for the Node.js 24 WASI Layer-2 comparison.
 
-[Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/) · [turbo.6 report](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) · [C → JS calls](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript) · [Reproduce](#reproduce-benchmarks)
+[Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/) · [turbo.6 report](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) · [7-platform full suite](vm/docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) · [C → JS calls](vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript) · [Reproduce](#reproduce-benchmarks)
 
 <details>
 <summary>Archive · turbo.4 interpreter and Node.js 24 --jitless</summary>

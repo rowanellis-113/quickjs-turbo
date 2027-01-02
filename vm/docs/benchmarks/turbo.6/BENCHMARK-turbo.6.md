@@ -97,6 +97,23 @@ We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `Jet
 
 On macOS x86-64, TJIT swept **17/17** JetStream-17 workloads against both stock NG `0.18.0` (**2.73×**) and Bellard (**2.50×**) at **16.89 MiB** median JetStream peak RSS (`9.23 MiB` with JIT off). Across 32 C → JS blocks, TJIT cut `mount_component` from **670.2 ns** (JIT off) and **1,115.1 ns** (NG) to **345.9 ns**, reaching **116.03 ns** on the five C → JS cases (**88.92 ns** all-6 geomean, **284.82 ns** reactive 1–3 geomean).
 
+### Seven-platform non-macOS full-suite cohort (`61fc72b1`)
+
+Alongside the two macOS cohorts above, we measured `61fc72b1` across **7 additional hardware targets (8 runtime configurations)**, **4 engines** (`default`, `--no-jit`, stock QuickJS-NG `0.18.0`, and Bellard QuickJS `2026-06-04`), and **5 suites** (V8-v7, Micro56, JetStream-17/11, C → JS, and Real-World npm100) on AMD Ryzen 3 3300X (CPU 2) and AWS Graviton2 `Neoverse-N1` (CPU 1):
+
+| Target | V8-v7 ↑ (`def` / `--no-jit` / NG / Bel) | Micro56 ns/op ↓ | JetStream ms ↓ | C → JS ns/call ↓ | npm100 ms ↓ |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **Linux x86-64** | **3,839.8** / 2,291.3 / 1,160.6 / 1,324.2 | **19.24** | **79.94** | **66.61** | **21.09** |
+| **Linux ARM64 (Graviton2)** | **2,288.0** / 1,292.7 / 712.4 / 838.2 | **27.31** | **154.27** | **113.11** | **38.03** |
+| **Android x86-64** | **3,764.5** / 2,336.0 / 1,180.5 / 1,370.7 | **19.94** | **81.95** | **63.76** | **21.39** |
+| **Android ARM64 (Graviton2)** | **2,252.8** / 1,280.0 / 751.3 / 858.3 | **25.80** | **158.58** | **117.12** | **38.99** |
+| **Windows x64 MSVC** | **3,558.2** / 2,179.7 / 883.4 / 1,222.9 | **23.44** | **81.51** | **99.81** | **21.94** |
+| **Windows x64 MinGW** | **3,841.8** / 2,294.4 / 1,071.2 / 1,204.5 | **20.17** | **73.26** | **75.40** | **19.62** |
+| **WASM · Wasmtime 48 (`AUTO`)** | **1,052.0** / 1,055.0 / 752.0 / 798.0 | **68.18** | **162.65** *(JS11)* | **158.00** | **55.42** |
+| **WASM · Node 24 (`L2`)** | **1,319.0** / 1,272.0 / 943.0 / 979.0 | **46.42** | **144.23** *(JS11)* | — | **79.05** |
+
+See the full [seven-platform report](MULTIPLATFORM-turbo.6.md) and [machine-readable summary](multiplatform-summary.json) for all four-engine tables, V8-v7 subtests, JetStream-17 case medians, C → JS breakdowns, and npm100 win rates.
+
 ## Earlier cohorts and archives
 
 - [v0.18.0-turbo.5 execution-mode report](../turbo.5/BENCHMARK-turbo.5.md) (including December 29 PR #64 builds across Linux, macOS ARM64, macOS x86-64, and WASI)
