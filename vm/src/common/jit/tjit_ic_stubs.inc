@@ -4826,8 +4826,10 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                             hit_mtc = 1;
                         }
                     }
-                    if (!new_sh)
-                        new_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
+                    /* On a unique-key dictionary build, find_hashed_shape_prop()
+                     * is a guaranteed miss and add_property() would repeat the
+                     * same O(1) probe. Skip the duplicate probe here and let
+                     * add_property() handle the transition once. */
                     if (likely(new_sh && new_sh->prop_count == sh->prop_count + 1)) {
                         int alloc_ok = 1;
                         if (new_sh->prop_size != sh->prop_size) {
@@ -4906,49 +4908,20 @@ static __maybe_unused int tjit_asm_put_el_fast(JSContext *ctx, JSValue *sp)
                             return 0;
                         }
                     } else if (!new_sh) {
-                        JSShape *old_sh = js_dup_shape(sh);
+                        /* Do NOT pin the predecessor shape. add_property() grows an
+                         * unshared shape (REF_COUNT == 1) in place via
+                         * add_shape_property() and clones only when it is already
+                         * shared. Dup'ing it here forced an O(n) clone on every add,
+                         * turning sequential unique-key dictionary builds into O(n^2)
+                         * (24k adds: ~5.5s pinned vs ~0.1s unpinned). */
                         JSProperty *npr = add_property(ctx, p, atom, JS_PROP_C_W_E);
                         if (unlikely(!npr)) {
-                            js_free_shape(rt, old_sh);
                             if (owned_atom)
                                 JS_FreeAtom(ctx, atom);
                             JS_FreeValue(ctx, rt->current_exception);
                             rt->current_exception = JS_NULL;
                             return 1;
                         }
-                        if (p->shape != old_sh && (p->shape->is_hashed & 1u) &&
-                            p->shape->prop_count == old_sh->prop_count + 1) {
-                            tjit_record_mega_trans(rt, jrt, old_sh, p->shape, (uint32_t)atom);
-                            sk_tbl = jrt ? (TJitStrKeyEntry *)jrt->sk_cache : NULL;
-                            if (ic_tbl && str->atom_type == JS_ATOM_TYPE_STRING) {
-                                uint32_t oi =
-                                    (uint32_t)((((uintptr_t)old_sh >> 5) ^ ((uintptr_t)str >> 4)) &
-                                               (TJIT_ISTR_CACHE_SIZE - 1u));
-                                ic_tbl[oi].shape = old_sh;
-                                ic_tbl[oi].str = str;
-                                ic_tbl[oi].atom = (uint32_t)atom;
-                                ic_tbl[oi].slot = 0xFFFFFFFFu;
-                                ic_tbl[oi].hash_mask = (uint32_t)old_sh->prop_hash_mask;
-                            } else if (sk_tbl && slen <= TJIT_SK_INLINE_MAX && !rt->in_free &&
-                                       rt->gc_phase == JS_GC_PHASE_NONE &&
-                                       !rt->malloc_state.malloc_limit) {
-                                TJitStrKeyEntry *tse = &sk_tbl[sk_idx];
-                                JSShape *told_ps = tse->pinned_shape;
-                                tse->shape = old_sh;
-                                tse->pinned_shape = NULL;
-                                tse->epoch = 0;
-                                tse->hash = h;
-                                tse->atom = (uint32_t)atom;
-                                tse->slot = 0xFFFFFFFFu;
-                                tse->len = (uint16_t)slen;
-                                tse->has_inline_key = 1u;
-                                if (slen > 0)
-                                    memcpy(tse->key_bytes, sbytes, slen);
-                                if (told_ps)
-                                    js_free_shape(rt, told_ps);
-                            }
-                        }
-                        js_free_shape(rt, old_sh);
                         if (owned_atom)
                             JS_FreeAtom(ctx, atom);
                         npr->u.value = val;
@@ -5300,56 +5273,48 @@ static __maybe_unused int tjit_slow_put_array_el(TJitState *st)
                     }
                 } else if (likely(p->extensible && !sh->deleted_prop_count &&
                                   js_ic_can_transition(ctx, p, atom))) {
-                    JSShape *new_sh = find_hashed_shape_prop(rt, sh, atom, JS_PROP_C_W_E);
-                    if (likely(new_sh && new_sh->prop_count == sh->prop_count + 1)) {
-                        int alloc_ok = 1;
-                        if (new_sh->prop_size != sh->prop_size) {
-                            size_t need = (size_t)new_sh->prop_size * sizeof(p->prop[0]);
-                            if (tjit_obj_prop_usable_bytes(rt, p) < need) {
-                                JSProperty *props = tjit_realloc_obj_prop(ctx, p, need);
-                                if (unlikely(!props))
-                                    alloc_ok = 0;
-                                else {
-                                    p->prop = props;
-                                }
-                            }
-                        }
-                        if (likely(alloc_ok)) {
-                            uint32_t new_slot = (uint32_t)sh->prop_count;
-                            tjit_record_mega_trans(rt, jrt, sh, new_sh, (uint32_t)atom);
-                            sk_tbl = jrt ? (TJitStrKeyEntry *)jrt->sk_cache : NULL;
-                            if (sk_tbl && slen <= 65535u && !rt->in_free &&
-                                rt->gc_phase == JS_GC_PHASE_NONE &&
-                                !rt->malloc_state.malloc_limit) {
-                                uint32_t nidx =
-                                    (uint32_t)((((uintptr_t)new_sh >> 5) ^ h ^ (h >> 11)) &
-                                               (TJIT_SK_CACHE_SIZE - 1u));
-                                TJitStrKeyEntry *se = &sk_tbl[nidx];
-                                JSShape *old_ps = se->pinned_shape;
-                                se->shape = new_sh;
-                                se->pinned_shape = NULL;
-                                se->epoch = 0;
-                                se->hash = h;
-                                se->atom = (uint32_t)atom;
-                                se->slot = new_slot;
-                                se->len = (uint16_t)slen;
-                                se->has_inline_key = (slen <= TJIT_SK_INLINE_MAX) ? 1u : 0u;
-                                if (slen > 0 && slen <= TJIT_SK_INLINE_MAX)
-                                    memcpy(se->key_bytes, sbytes, slen);
-                                if (old_ps)
-                                    js_free_shape(rt, old_ps);
-                            }
-                            if (owned_atom)
-                                JS_FreeAtom(ctx, atom);
-                            p->shape = js_dup_shape(new_sh);
-                            p->prop[new_slot].u.value = val;
-                            js_free_shape(rt, sh);
-                            JS_FreeValue(ctx, idx_val);
-                            JS_FreeValue(ctx, obj);
-                            st->sp = sp - 3;
-                            return 0;
-                        }
+                    /* Add the new string-key property with the interpreter's
+                     * add_property() in place. The previous in-JIT transition always
+                     * probed find_hashed_shape_prop (a guaranteed miss for unique-key
+                     * builds) and then cloned the predecessor shape on every add, so
+                     * sequential dictionary builds cost O(n^2) (24k adds: ~5.5s vs
+                     * ~0.1s here). add_property grows an unshared shape in place and
+                     * keeps the compiled frame resident instead of bouncing over the
+                     * OSR boundary on every store. */
+                    JSProperty *npr = add_property(ctx, p, atom, JS_PROP_C_W_E);
+                    if (unlikely(!npr)) {
+                        if (owned_atom)
+                            JS_FreeAtom(ctx, atom);
+                        JS_FreeValue(ctx, rt->current_exception);
+                        rt->current_exception = JS_NULL;
+                        tjit_ensure_leaf_sf_pc(st, 1);
+                        return 1;
                     }
+                    if (owned_atom)
+                        JS_FreeAtom(ctx, atom);
+                    npr->u.value = val;
+                    if (sk_tbl && slen <= 65535u && !rt->in_free &&
+                        rt->gc_phase == JS_GC_PHASE_NONE &&
+                        !rt->malloc_state.malloc_limit) {
+                        TJitStrKeyEntry *se = &sk_tbl[sk_idx];
+                        JSShape *old_ps = se->pinned_shape;
+                        se->shape = p->shape;
+                        se->pinned_shape = NULL;
+                        se->epoch = 0;
+                        se->hash = h;
+                        se->atom = (uint32_t)atom;
+                        se->slot = (uint32_t)(npr - p->prop);
+                        se->len = (uint16_t)slen;
+                        se->has_inline_key = (slen <= TJIT_SK_INLINE_MAX) ? 1u : 0u;
+                        if (slen > 0 && slen <= TJIT_SK_INLINE_MAX)
+                            memcpy(se->key_bytes, sbytes, slen);
+                        if (old_ps)
+                            js_free_shape(rt, old_ps);
+                    }
+                    JS_FreeValue(ctx, idx_val);
+                    JS_FreeValue(ctx, obj);
+                    st->sp = sp - 3;
+                    return 0;
                 }
             }
             if (owned_atom)

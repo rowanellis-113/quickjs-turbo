@@ -1895,25 +1895,13 @@ static void qjs_evict_context_fast_shapes(JSRuntime *rt, JSContext *ctx)
 static inline void qjs_retain_dyn_trans_shape(JSContext *ctx, JSShape *sh)
 {
 #ifndef FORCE_GC_AT_MALLOC
-    JSRuntime *rt = ctx->rt;
-    if (unlikely(!rt->fast_pool_ok || rt->in_free || rt->malloc_state.malloc_limit))
-        return;
-    if (likely((sh->is_hashed & 1) && JS_REF_COUNT(sh) == 1 && sh->prop_count <= 32 &&
-               !sh->deleted_prop_count &&
-               (sh->proto == NULL ||
-                (JS_IsObject(ctx->class_proto[JS_CLASS_OBJECT]) &&
-                 sh->proto == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT]))))) {
-        QJSFastValuePools *fp = rt->fast_pools;
-        if (unlikely(!fp)) {
-            fp = rt->fast_pools = js_mallocz_rt(rt, sizeof(QJSFastValuePools));
-            if (unlikely(!fp))
-                return;
-        }
-        uint32_t slot = fp->dyn_trans_cursor++ & 255u;
-        JSShape *old = fp->dyn_trans_shapes[slot];
-        fp->dyn_trans_shapes[slot] = js_dup_shape(sh);
-        js_free_shape_null(rt, old);
-    }
+    /* The dyn-transition shape cache has no readers on native (non-WASM)
+     * targets: retaining a dup'd shape here only pins the shape, forcing the
+     * next add_property() to clone it (REF_COUNT != 1) — an O(n^2) tax on
+     * sequential string-key dictionary builds. Until a native consumer
+     * exists, retain nothing. */
+    (void)ctx;
+    (void)sh;
 #else
     (void)ctx;
     (void)sh;
