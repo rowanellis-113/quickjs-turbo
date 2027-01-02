@@ -9,11 +9,14 @@ We measured [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/
 | Linux x86-64 | TJIT + RJIT | 3,784.5 | 3,762–3,816 | 208.5 |
 | Linux x86-64 | JIT off | 2,318.5 | 2,306–2,334 | 182.6 |
 | Linux x86-64 | NG 0.18.0 | 1,146.5 | 1,144–1,156 | 154.5 |
+| macOS x86-64 | TJIT + RJIT | 3,260.1 | 3,182.0–3,275.7 | 205.1 |
+| macOS x86-64 | JIT off | 2,075.9 | 2,052.4–2,080.9 | 179.3 |
+| macOS x86-64 | NG 0.18.0 | 1,017.8 | 997.3–1,032.3 | 170.7 |
 | WASI · Wasmtime 48 | AUTO (Tier-0) | 1,027.0 | 1,018–1,046 | 114.4 |
 | WASI · Wasmtime 48 | JIT off | 1,041.0 | 1,032–1,044 | 114.3 |
 | WASI · Wasmtime 48 | NG 0.18.0 | 747.0 | 744–748 | 112.8 |
 
-On Linux, the default scored **1.63×** the interpreter result (**3.30×** stock NG `0.18.0`) and used **26.0 MiB** more peak RSS than JIT off. It led in all four blocks. On standalone Wasmtime 48 (where default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 split-loop interpreter because no Layer-2 host bridge is bound), default and JIT-off tracked within **1.34%** (**0.99×**, **1.37×** stock NG `0.18.0`) with identical median peak RSS (**+0.03 MiB**; default won block 4 and JIT off won blocks 1–3). We calculate ratios and differences from the unrounded medians for each target.
+On Linux, the default scored **1.63×** the interpreter result (**3.30×** stock NG `0.18.0`) and used **26.0 MiB** more peak RSS than JIT off. It led in all four blocks. On macOS x86-64 (`f74ea02a`, Intel Core i5-7360U, Apple Clang 15.0), the default scored **1.57×** the interpreter result (**3.20×** stock NG `0.18.0`, **2.71×** Bellard) and used **25.8 MiB** more peak RSS than JIT off (**205.1** vs **179.3 MiB**), leading in all four blocks. On standalone Wasmtime 48 (where default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 split-loop interpreter because no Layer-2 host bridge is bound), default and JIT-off tracked within **1.34%** (**0.99×**, **1.37×** stock NG `0.18.0`) with identical median peak RSS (**+0.03 MiB**; default won block 4 and JIT off won blocks 1–3). We calculate ratios and differences from the unrounded medians for each target.
 
 | Block | Linux default / off | WASI default / off | WASI peak MiB (default / off / NG) |
 | --- | ---: | ---: | ---: |
@@ -25,11 +28,12 @@ On Linux, the default scored **1.63×** the interpreter result (**3.30×** stock
 The first Turbo WASI launch peaked at 180.1 MiB while Wasmtime populated its module cache; subsequent launches settled at 114.2–114.4 MiB. We left the Wasmtime cache in place across launches. These peaks include host memory. Measuring guest heap usage requires separate instrumentation.
 
 - **Linux x86-64.** GCC 13.3, Release, `LINUX_X86_64`. The default enables TJIT for JavaScript and RJIT for regular expressions. The control sets `QJS_BASELINE_JIT=0` (equivalent to `qjs --no-jit` or `QJS_TURBO_OPT_JIT_OFF`).
+- **macOS x86-64.** Apple Clang 15.0, Release, `MACOS_X86_64` on `MacBookPro14,1` (Intel Core i5-7360U, Darwin 22.6.0, `darwin-thread-affinity-tag-1`), measured on commit [`f74ea02a`](https://github.com/rowanellis-113/quickjs-turbo/commit/f74ea02a0301e764e0e3998b09ede3cf0a86de79) (same C/ASM engine as `61fc72b1`). Default TJIT and `QJS_BASELINE_JIT=0` TVM share one executable; same-session controls add `PORTABLE`, Bellard `2026-06-04`, and stock NG `0.18.0`.
 - **WASI.** WASI SDK 34, `WASM32_TURBO`, Wasmtime 48.0.11. Under default `QJS_WASM_JIT=AUTO`, standalone Wasmtime stays on the Tier-0 split-loop interpreter with zero L1 compilation overhead until a host binds a Layer-2 compiler callback (`QJS_WasmJitBindHost`). Explicit `QJS_WASM_JIT=1` forces the Layer-1 register interpreter. The control sets `QJS_WASM_JIT=0` inside the guest. The host engine keeps its default settings. RSS covers the entire Wasmtime process, including host compilation and the guest.
 - **Sampling.** Ryzen 3 3300X, WSL2, CPU 2, ASLR enabled, idle host. Four serial blocks alternate default → off → NG and the reverse. Each sample starts a fresh process. We take the median score and the median of the process peaks separately. GNU time reports peak RSS in KiB. Divide by 1,024 for MiB.
 - **Limits.** We kept all samples, including the first launch of each Wasm module with the normal Wasmtime cache settings. The ranges show all four scores. Compare modes within each target and session. These measurements cannot establish a per-context footprint or performance on other operating systems.
 
-[Linux samples and hashes](linux.json) · [WASI samples and hashes](wasm.json)
+[Linux samples and hashes](linux.json) · [WASI samples and hashes](wasm.json) · [macOS x86-64 5-engine report](macos-x86_64.md) · [macOS samples and hashes](macos-x86_64.json)
 
 ### Node.js 24 WASI Layer-2 host bridge comparison
 
@@ -64,6 +68,20 @@ The [call harness](../../../tools/common/bench/nsh_root_jscall_microbench.c) ran
 The largest change was in `mount_component`. The default took 368.45 ns/call against 812.30 ns with JIT off. QuickJS-NG led on captured add (19.30 ns vs 25.75 ns for Turbo).
 
 The initial six blocks recorded five-case medians of 87.97 ns (default), 114.51 ns (off), and 124.28 ns (NG). We kept that screen separate from the [32-block repeat](calls-repeat.json).
+
+### macOS x86-64 5-engine cohort and C → JS calls
+
+We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `JetStream-17` 2 bench blocks + 17×5 compatibility checks, and `nsh_jscall` 32 alternating blocks) on `MacBookPro14,1` (Intel Core i5-7360U, Darwin 22.6.0, Apple Clang 15.0, `f74ea02a`) via [`vm/tools/x86/macos/bench_macos.py`](../../../tools/x86/macos/bench_macos.py). See [macos-x86_64.md](macos-x86_64.md) and [macos-x86_64.json](macos-x86_64.json) for per-workload medians, launch-order ranges, and binary SHA-256 digests.
+
+| Engine (`MACOS_X86_64` · `f74ea02a`) | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 peak MiB ↓ | Five C → JS ns ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| QuickJS-Turbo TJIT (default) | 3,260.1 | 26.83 | 94.61 | 205.1 | 116.03 |
+| QuickJS-Turbo TVM (`QJS_BASELINE_JIT=0`) | 2,075.9 | 42.36 | 148.97 | 179.3 | 137.91 |
+| QuickJS-Turbo PORTABLE | 1,413.2 | 63.41 | 183.77 | 159.0 | 127.79 |
+| Bellard QuickJS 2026-06-04 | 1,201.5 | 72.89 | 236.48 | 159.3 | — |
+| QuickJS-NG 0.18.0 | 1,017.8 | 78.10 | 258.04 | 170.7 | 160.96 |
+
+On macOS x86-64, TJIT swept **17/17** JetStream-17 workloads against both stock NG `0.18.0` (**2.73×**) and Bellard (**2.50×**) at **16.89 MiB** median JetStream peak RSS (`9.23 MiB` with JIT off). Across 32 C → JS blocks, TJIT cut `mount_component` from **670.2 ns** (JIT off) and **1,115.1 ns** (NG) to **345.9 ns**, reaching **116.03 ns** on the five C → JS cases (**88.92 ns** all-6 geomean, **284.82 ns** reactive 1–3 geomean).
 
 ## Earlier cohorts and archives
 

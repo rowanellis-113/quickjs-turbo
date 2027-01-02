@@ -116,7 +116,7 @@ See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.m
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [turbo.4 macOS x86-64 interpreter measurements](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md), the [turbo.6 macOS x86-64 5-engine benchmark](docs/benchmarks/turbo.6/macos-x86_64.md), and the [turbo.4 interpreter archive](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 

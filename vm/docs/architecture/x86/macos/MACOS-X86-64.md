@@ -1,6 +1,6 @@
 # macOS x86-64 Native Mach-O ASM VM (`MACOS_X86_64`)
 
-Current release: [`v0.18.0-turbo.6`](../../../releases/v0.18.0-turbo.6.md). Historical interpreter baseline: **v0.18.0-turbo.4 on Intel Mac** · `803b431c` · [suite results](../../../benchmarks/turbo.4/macos-x86_64-pr56.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md) compared with turbo.3.
+Current release: [`v0.18.0-turbo.6`](../../../releases/v0.18.0-turbo.6.md) · `f74ea02a` · [5-engine TJIT/TVM/PORTABLE/Bellard/NG suite & 32-block C→JS report](../../../benchmarks/turbo.6/macos-x86_64.md) ([JSON receipt](../../../benchmarks/turbo.6/macos-x86_64.json)). Historical interpreter baseline: **v0.18.0-turbo.4 on Intel Mac** · `803b431c` · [suite results](../../../benchmarks/turbo.4/macos-x86_64-pr56.md) and [C→JS timings](../../../benchmarks/turbo.4/nsh-jscall-macos-x86_64-pr56.md) compared with turbo.3.
 
 Earlier Intel measurements cover [turbo.3](../../../benchmarks/turbo.3/macos-x86_64.md), [turbo.3 C→JS](../../../benchmarks/turbo.3/nsh-jscall-macos-x86_64.md) and [turbo.2](../../../benchmarks/turbo.2/macos-x86_64.md).
 
@@ -18,6 +18,14 @@ bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-
 - **Apple Clang `indirectbr` codegen mitigation** (`vm/cmake/x86/macos/Interpreter.cmake`, `vm/CMakeLists.txt`): when `quickjs-linux-foundation.c` defines both `JS_LegacyCallInternal` and `JS_CVMResumeInternal` in the same TU, Apple Clang 15's pre-RA early tail duplication expands the shared `indirectbr` block across ~300 opcode blocks, causing `RAGreedy` to emit stack-to-stack copies across every opcode boundary (`21,742` vs `1,352` [`16.1×`] stack-addressing instructions in `_JS_LegacyCallInternal`; `10,310` vs `1,501` [`6.87×`] in `_JS_CVMResumeInternal`). Combined compiler-flag probing enables `-mllvm -tail-dup-indirect-size=4` and `-mllvm -tail-dup-placement-threshold=8` on `qjs_macos_core`, while `Release`/`MinSizeRel` builds enable `-fomit-frame-pointer` on `qjs-core`/`qjs` (preserving frame pointers in `Debug` and `RelWithDebInfo`).
 
 ## Verification & Benchmarks
+
+### `v0.18.0-turbo.6` 5-Engine Cohort & `nsh_jscall` (2027-01-02, `release/v0.18.0-turbo.6@f74ea02a`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
+
+- Same-session 5-engine cohort + 32-block `nsh_jscall` via [`vm/tools/x86/macos/bench_macos.py`](../../../../tools/x86/macos/bench_macos.py) ([turbo.6/macos-x86_64.md](../../../benchmarks/turbo.6/macos-x86_64.md) · [macos-x86_64.json](../../../benchmarks/turbo.6/macos-x86_64.json), `MacBookPro14,1`, Core i5-7360U, Darwin `THREAD_AFFINITY_POLICY` tag 1, alternating forward/reverse blocks):
+  - **V8-v7** (4 blocks): TJIT **`3,260.1`** (`3,182.0–3,275.7`, peak RSS **`205.1 MiB`**; **`1.57×`** same-binary TVM `2,075.9` [`179.3 MiB`], **`2.31×`** `PORTABLE` `1,413.2` [`159.0 MiB`], **`2.71×`** Bellard `1,201.5` [`159.3 MiB`], **`3.20×`** stock NG `0.18.0` `1,017.8` [`170.7 MiB`]).
+  - **JetStream-17** (85/85 exact compat checks + 2 bench blocks): TJIT **`94.61 ms`** (`cold 113.19 ms`, median peak RSS **`16.89 MiB`**; **`1.57×`** TVM `148.97 ms` [`9.23 MiB`], **`1.94×`** `PORTABLE` `183.77 ms` [`8.27 MiB`], **`2.50×`** Bellard `236.48 ms` [`17/17` sweep], **`2.73×`** NG `0.18.0` `258.04 ms` [`17/17` sweep]).
+  - **`micro56`** (6 blocks): TJIT **`26.83 ns/op`** (`sort_bench 0.700`, range `26.80–26.93`; **`1.58×`** TVM `42.36`, **`2.36×`** `PORTABLE` `63.41`, **`2.72×`** Bellard `72.89`, **`2.91×`** NG `0.18.0` `78.10`).
+  - **C→JS Root Call (`nsh_jscall`, 32 alternating blocks, median ns/call)**: five C→JS cases **`116.03 ns`** (TJIT) vs **`137.91 ns`** (TVM), **`127.79 ns`** (`PORTABLE`), **`160.96 ns`** (NG `0.18.0`); all-6 geomean **`88.92 ns`** (`105.54` TVM / `106.82` `PORTABLE` / `134.06` NG) and reactive 1–3 geomean **`284.82 ns`** (`364.47` TVM / `341.42` `PORTABLE` / `512.30` NG; `mount_component` **`345.9 ns`** vs `670.2 ns` TVM and `1,115.1 ns` NG).
 
 ### `v0.18.0-turbo.3` Cohort & `nsh_jscall` (2026-12-16, `release/v0.18.0-turbo.3@0a7deeb4`, Apple Clang 15.0, Darwin 22.6.0, Core i5-7360U)
 
