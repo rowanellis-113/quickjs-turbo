@@ -23,8 +23,15 @@ QJS_INTERP_ENV_COLD int qjs_internal_interp_internal_disabled(void)
 }
 QJS_INTERP_ENV_COLD int qjs_internal_interp_register_disabled(void)
 {
-    return js_interp_env_is_set("QJS_DISABLE_REGISTER_INTERP",
-                                "QJS_DISABLE_REGISTER_" QJS_INTERP_PREVIOUS_MARKER);
+    /* Register-ABI frame mode showed a pathological ~60x slowdown on
+     * sequential string-key dictionary builds (obj["k"+i]=i loops, 24k adds:
+     * ~5s with the ABI vs ~50ms without) on both Linux aarch64 and Android
+     * arm64. Measured on aarch64; numbers in the commit message.
+     * Disabled by default; opt back in with QJS_ENABLE_REGISTER_INTERP=1. */
+    if (js_interp_env_is_set("QJS_ENABLE_REGISTER_INTERP",
+                             "QJS_ENABLE_REGISTER_" QJS_INTERP_PREVIOUS_MARKER))
+        return 0;
+    return 1;
 }
 #if defined(QJS_INTERP_FRAME_REGISTER_ABI)
 #if !defined(_MSC_VER) && defined(_WIN32) && defined(__GNUC__)
@@ -32,7 +39,11 @@ __attribute__((section(".text$zzqjsenv")))
 #endif
 QJS_INTERP_ENV_COLD int qjs_internal_interp_register_current_disabled(void)
 {
-    return getenv("QJS_DISABLE_REGISTER_INTERP") != NULL;
+    /* Keep in sync with qjs_internal_interp_register_disabled(): register ABI
+     * off unless explicitly enabled via QJS_ENABLE_REGISTER_INTERP. The
+     * per-runtime FRAME_REGISTER_STATE byte still wins because callers cache
+     * its result; this current-frame probe only mirrors the same default. */
+    return getenv("QJS_ENABLE_REGISTER_INTERP") == NULL;
 }
 #endif
 QJS_INTERP_ENV_COLD int qjs_internal_interp_trace_enabled(void)
