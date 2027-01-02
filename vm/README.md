@@ -128,7 +128,7 @@ bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos
 bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
 ```
 
-See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [turbo.4 macOS ARM64 interpreter measurements](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), the [turbo.6 macOS ARM64 5-engine benchmark](docs/benchmarks/turbo.6/macos-arm64.md), and the [turbo.4 interpreter archive](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
 
 ### Linux ARM64 (`LINUX_AARCH64`)
 

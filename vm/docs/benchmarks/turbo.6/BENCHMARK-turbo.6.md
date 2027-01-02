@@ -69,6 +69,20 @@ The largest change was in `mount_component`. The default took 368.45 ns/call aga
 
 The initial six blocks recorded five-case medians of 87.97 ns (default), 114.51 ns (off), and 124.28 ns (NG). We kept that screen separate from the [32-block repeat](calls-repeat.json).
 
+### macOS ARM64 5-engine cohort and C → JS calls
+
+We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `JetStream-17` 2 bench blocks + 17×5 compatibility checks, and `nsh_jscall` 5 alternating blocks) on `iMac21,2` (Apple M1, Darwin 25.5.0, Apple Clang 14.0, `f74ea02a`) via [`vm/tools/arm64/macos/bench_macos.py`](../../../tools/arm64/macos/bench_macos.py). See [macos-arm64.md](macos-arm64.md) and [macos-arm64.json](macos-arm64.json) for per-workload medians, launch-order ranges, and binary SHA-256 digests.
+
+| Engine (`MACOS_ARM64` · `f74ea02a`) | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 peak MiB ↓ | Five C → JS ns ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| QuickJS-Turbo TJIT (default) | 5,251.7 | 13.45 | 59.44 | 210.9 | 66.30 |
+| QuickJS-Turbo TVM (`QJS_BASELINE_JIT=0`) | 2,860.9 | 22.86 | 91.64 | 164.8 | 82.16 |
+| QuickJS-Turbo PORTABLE | 2,183.2 | 34.14 | 104.80 | 161.1 | 68.99 |
+| Bellard QuickJS 2026-06-04 | 1,773.6 | 39.74 | 143.96 | 152.0 | — |
+| QuickJS-NG 0.18.0 | 1,562.4 | 41.41 | 155.97 | 160.8 | 88.12 |
+
+On macOS ARM64, TJIT swept **17/17** JetStream-17 workloads against both stock NG `0.18.0` (**2.62×**) and Bellard (**2.42×**) at **19.73 MiB** median JetStream peak RSS (`10.57 MiB` with JIT off, `188.09 MiB` on `typescript-octane`), reached **3.36×** NG (**1.84×** TVM) on V8-v7, and cut `mount_component` from **366.6 ns** (JIT off) and **606.1 ns** (NG) to **178.1 ns**, reaching **66.30 ns** on the five C → JS cases (**47.16 ns** all-6 geomean, **145.39 ns** reactive 1–3 geomean). Head-to-head 3-block alternating A/B checks against the PR #64 build (`43e39488`) confirmed TJIT V8-v7 parity (**+0.42%**) with **-180 KB** smaller Mach-O `__TEXT`, alongside the intentional Phase 2A/2B tradeoffs on `array_push`/`array_pop` (`#77`) and `--no-jit` call-leaf microbenchmarks (`#78`).
+
 ### macOS x86-64 5-engine cohort and C → JS calls
 
 We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `JetStream-17` 2 bench blocks + 17×5 compatibility checks, and `nsh_jscall` 32 alternating blocks) on `MacBookPro14,1` (Intel Core i5-7360U, Darwin 22.6.0, Apple Clang 15.0, `f74ea02a`) via [`vm/tools/x86/macos/bench_macos.py`](../../../tools/x86/macos/bench_macos.py). See [macos-x86_64.md](macos-x86_64.md) and [macos-x86_64.json](macos-x86_64.json) for per-workload medians, launch-order ranges, and binary SHA-256 digests.

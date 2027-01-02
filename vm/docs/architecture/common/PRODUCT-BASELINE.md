@@ -7,10 +7,11 @@
 | V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Linux x86-64 | 3,784.5 | 2,318.5 | 1,146.5 | 1.63× | 3.30× |
+| macOS ARM64 | 5,251.7 | 2,860.9 | 1,562.4 | 1.84× | 3.36× |
 | macOS x86-64 | 3,260.1 | 2,075.9 | 1,017.8 | 1.57× | 3.20× |
 | WASI · Wasmtime 48 | 1,027.0 | 1,041.0 | 747.0 | 0.99× | 1.37× |
 
-The Linux CLI used 208.5 MiB peak RSS by default and 182.6 MiB with native JIT disabled. On macOS x86-64 (`f74ea02a`, Intel Core i5-7360U, [5-engine report](../../benchmarks/turbo.6/macos-x86_64.md)), the CLI used 205.1 and 179.3 MiB peak RSS while reaching `26.83 ns/op` on `micro56`, `94.61 ms` on `JetStream-17`, and `116.03` vs `137.91` / `160.96 ns/call` on 32 five-case C → JS blocks. Standalone Wasmtime 48 (default `QJS_WASM_JIT=AUTO` Tier-0 without an L2 host bridge) used 114.4 and 114.3 MiB respectively, including host memory. Read the [turbo.6 report](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md) for the Node.js 24 WASI Layer-2 comparison and [C → JS case results](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript).
+The Linux CLI used 208.5 MiB peak RSS by default and 182.6 MiB with native JIT disabled. On macOS ARM64 (`f74ea02a`, Apple M1, [5-engine report](../../benchmarks/turbo.6/macos-arm64.md)), the CLI used 210.9 and 164.8 MiB peak RSS while reaching `13.45 ns/op` on `micro56`, `59.44 ms` on `JetStream-17`, and `66.30` vs `82.16` / `88.12 ns/call` on 5 five-case C → JS blocks. On macOS x86-64 (`f74ea02a`, Intel Core i5-7360U, [5-engine report](../../benchmarks/turbo.6/macos-x86_64.md)), the CLI used 205.1 and 179.3 MiB peak RSS while reaching `26.83 ns/op` on `micro56`, `94.61 ms` on `JetStream-17`, and `116.03` vs `137.91` / `160.96 ns/call` on 32 five-case C → JS blocks. Standalone Wasmtime 48 (default `QJS_WASM_JIT=AUTO` Tier-0 without an L2 host bridge) used 114.4 and 114.3 MiB respectively, including host memory. Read the [turbo.6 report](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md) for the Node.js 24 WASI Layer-2 comparison and [C → JS case results](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript).
 
 ## Interpreter archive · v0.18.0-turbo.4
 
