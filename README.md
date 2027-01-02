@@ -17,11 +17,11 @@
 
 ## Why QuickJS-Turbo
 
-Stock QuickJS is small and easy to embed, but slow on hot code. V8 is fast, but brings a large build and high baseline memory. QuickJS-Turbo sits between them:
+Stock QuickJS is slow on hot code; V8 is too heavy for small hosts. QuickJS-Turbo keeps the QuickJS-NG `0.18.0` C ABI (`quickjs.h`) and runs 3–4× faster on native targets.
 
-- **QuickJS-NG `0.18.0` C ABI at 3–4× the speed:** Link `libqjs` against existing `quickjs.h` hosts on Linux, macOS, Windows, Android, and WASI.
-- **Host-controlled memory and cold start:** Cap heap per runtime with `JS_SetMemoryLimit`, plug in custom allocators (`JS_NewRuntime2`), and load QBC v2 bytecode on demand.
-- **One binary for JIT and no-JIT hosts:** Run `TJIT + RJIT` by default, or switch to the Tier-0 register interpreter via `--no-jit` / `QJS_TURBO_OPT_JIT_OFF` where executable pages are disallowed (still 1.7–2.5× faster than NG).
+- Link `libqjs` on Linux, macOS, Windows, Android, or WASI without changing `quickjs.h` call sites.
+- Cap memory with `JS_SetMemoryLimit`, pass custom allocators (`JS_NewRuntime2`), and load QBC v2 functions on demand.
+- Fall back to the Tier-0 interpreter with `--no-jit` or `QJS_TURBO_OPT_JIT_OFF` where executable pages are blocked (still 1.7–2.5× faster than NG).
 
 <div align="center">
 <picture>
@@ -162,10 +162,10 @@ On Linux, add `-u "$(id -u):$(id -g)"` when writing files to `/work`. The image 
 </picture>
 </div>
 
-- **Memory limits:** Set a per-runtime cap with `JS_SetMemoryLimit`. Custom allocators (`JS_NewRuntime2`) can opt in to fast pools with `QJS_TURBO_OPT_FAST_POOLS_ON`; a nonzero limit caps pool growth. Call `JS_PurgePropertyIC` to release idle pools between requests.
-- **Cold start (QBC v2):** Functions load from bytecode on first call. In a [turbo.3 test](vm/docs/releases/v0.18.0-turbo.3.md) touching 5% of a 1,000-module bundle, boot heap dropped from 3.76 to 1.45 MiB and load time from 2.88 to 0.57 ms compared with legacy bytecode.
-- **W^X hosts:** Native JIT pages switch between writable and executable access (Linux x86-64 supports CET-IBT). If your host forbids executable allocations, [disable JIT before runtime creation](docs/docs/quickjs-turbo.md#upgrading-from-turbo4--turbo5) or build with `-DQJS_BASELINE_JIT=OFF`.
-- **Chrome DevTools:** Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, and open `chrome://inspect`. WASI and browser hosts forward CDP frames over a host bridge. ([Native guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI bridge](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration) · [Screenshot](vm/docs/architecture/common/assets/cdp-inspector.webp))
+- Cap heap per runtime with `JS_SetMemoryLimit`. Custom allocators (`JS_NewRuntime2`) can enable fast pools with `QJS_TURBO_OPT_FAST_POOLS_ON`; a nonzero limit stops pool growth. Call `JS_PurgePropertyIC` to release idle pools between requests.
+- QBC v2 loads functions on first call. In a [turbo.3 test](vm/docs/releases/v0.18.0-turbo.3.md) touching 5% of a 1,000-module bundle, boot heap fell from 3.76 to 1.45 MiB and load time from 2.88 to 0.57 ms vs legacy bytecode.
+- Native JIT pages switch between writable and executable access (Linux x86-64 supports CET-IBT). Hosts that forbid executable allocations can [disable JIT before runtime creation](docs/docs/quickjs-turbo.md#upgrading-from-turbo4--turbo5) or build with `-DQJS_BASELINE_JIT=OFF`.
+- Build with `-DQJS_DEBUGGER=ON`, run `qjs --inspect-brk app.js`, and open `chrome://inspect`. WASI and browser hosts forward CDP frames over a host bridge ([native guide](vm/docs/architecture/common/CDP-DEBUGGING.md) · [WASI bridge](vm/docs/architecture/wasm/WASM32-TURBO.md#chrome-devtools-protocol-cdp--quickjs-wasi-integration) · [screenshot](vm/docs/architecture/common/assets/cdp-inspector.webp)).
 
 [Execution tiers and ABI](vm/docs/architecture/common/ABI-AND-BASELINE-JIT.md) · [Memory management](vm/docs/architecture/common/HYBRID-GC.md) · [WASI and browser builds](vm/docs/architecture/wasm/WASM32-TURBO.md)
 
