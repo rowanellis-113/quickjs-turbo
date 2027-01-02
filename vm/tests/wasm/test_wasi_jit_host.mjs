@@ -101,7 +101,8 @@ try {
       const ml2 = /\bl2_comp=(\d+)\b/.exec(stdoutText);
       const ml2e = /\bl2_ent=(\d+)\b/.exec(stdoutText);
       const mla = /\blive_allocs=(\d+)\b/.exec(stdoutText);
-      assert.ok(ml1 && ml2 && ml2e && mla, `Missing WJIT counters in output: ${stdoutText}`);
+      const mbe = /\bbackend=([^\s]+)\b/.exec(stdoutText);
+      assert.ok(ml1 && ml2 && ml2e && mla && mbe, `Missing WJIT counters in output: ${stdoutText}`);
       const liveAllocs = Number(mla[1]);
       assert.equal(liveAllocs, 0, `Expected 0 leaked allocations, got ${liveAllocs}`);
       return {
@@ -111,6 +112,7 @@ try {
         l1Comp: Number(ml1[1]),
         l2Comp: Number(ml2[1]),
         l2Ent: Number(ml2e[1]),
+        backend: mbe[1],
       };
     } finally {
       try {
@@ -128,6 +130,25 @@ try {
     : {};
   const r0 = runTestInstance({ env: { ...qbcEnv, QJS_WASM_JIT: "0" }, bindHost: false });
   assert.equal(r0.active, 0);
+
+  const rAuto = runTestInstance({ env: { ...qbcEnv }, bindHost: false });
+  if (rAuto.backend === "WASM32_TURBO") {
+    assert.equal(rAuto.active, 0);
+    assert.equal(
+      rAuto.l1Comp,
+      0,
+      `Expected 0 standalone AUTO L1 compilations, got ${rAuto.l1Comp}`,
+    );
+  } else {
+    assert.equal(rAuto.active, 1);
+    assert.ok(rAuto.l1Comp > 0, `Expected PORTABLE AUTO L1 compilations > 0, got ${rAuto.l1Comp}`);
+  }
+  assert.equal(rAuto.l2Comp, 0, `Expected 0 standalone AUTO L2 compilations, got ${rAuto.l2Comp}`);
+  assert.equal(
+    rAuto.digest,
+    r0.digest,
+    `Standalone AUTO digest mismatch vs Tier-0: ${rAuto.digest} != ${r0.digest}`,
+  );
 
   const r1 = runTestInstance({ env: { ...qbcEnv, QJS_WASM_JIT: "1" }, bindHost: false });
   assert.equal(r1.active, 1);

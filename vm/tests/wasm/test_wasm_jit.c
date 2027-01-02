@@ -598,13 +598,16 @@ int main(void)
         fnv *= UINT64_C(1099511628211);
     }
 
+    QJSTurboInfo tinfo = {0};
+    assert(QJS_GetTurboInfo(NULL, &tinfo) == 0);
     printf("WASM_JIT_TEST_PASS layer=%u l1_comp=%u l2_comp=%u l1_ent=%u l2_ent=%u osr=%u deopt=%u "
-           "live_allocs=%zu live_bytes=%zu digest_len=%zu digest_fnv64=%016llx\n",
+           "live_allocs=%zu live_bytes=%zu digest_len=%zu digest_fnv64=%016llx backend=%s\n",
            active_layer, stats_after[QJS_WJIT_STAT_L1_COMPILED],
            stats_after[QJS_WJIT_STAT_L2_COMPILED], stats_after[QJS_WJIT_STAT_L1_ENTRIES],
            stats_after[QJS_WJIT_STAT_L2_ENTRIES], stats_after[QJS_WJIT_STAT_OSR_ENTRIES],
            stats_after[QJS_WJIT_STAT_DEOPTS], jit_ta.live_allocs, jit_ta.live_bytes,
-           strlen(res_active), (unsigned long long)fnv);
+           strlen(res_active), (unsigned long long)fnv,
+           tinfo.backend_name ? tinfo.backend_name : "unknown");
     free(res_active);
 
     /* 3. Verify oversized straight-line (> 16 KiB emitted .wasm) functions stay in Layer 1
@@ -746,6 +749,7 @@ int main(void)
         QJS_TurboOptionsInit(&def_off);
         def_off.flags = QJS_TURBO_OPT_JIT_OFF;
         assert(QJS_SetTurboDefaults(&def_off) == 0);
+        assert(QJS_WasmJitGetStats(NULL) == 0u);
 
         TrackAlloc rt_ta = {0};
         JSRuntime *rt_on = JS_NewRuntime2(&track_mf, &rt_ta);

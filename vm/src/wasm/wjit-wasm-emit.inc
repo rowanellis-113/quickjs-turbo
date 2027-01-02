@@ -3316,12 +3316,27 @@ QJS_WJIT_EXPORT("QJS_WasmJitBindHost")
 int32_t QJS_WasmJitBindHost(int32_t compile_cb_idx)
 {
     int mode = (qjs_wjit_env_mode < 0) ? 1 : (int)qjs_wjit_env_mode;
+    int def = qjs_turbo_default_jit_disabled();
+    if (def == 1)
+        mode = 0;
+    else if (def == 0)
+        mode = qjs_wjit_env_layer1 ? 2 : 1;
     if (compile_cb_idx > 0) {
         qjs_wjit_host_compile_cb = compile_cb_idx;
+        if (qjs_wjit_env_mode >= 0)
+            qjs_wjit_sync_proc_gate();
         return (mode == 0) ? 0 : (mode == 2) ? 1 : 2;
     }
     qjs_wjit_host_compile_cb = 0;
-    return (mode == 0) ? 0 : 1;
+    if (qjs_wjit_env_mode >= 0)
+        qjs_wjit_sync_proc_gate();
+    if (mode == 0)
+        return 0;
+#ifdef QJS_WASM_PORTABLE_WJIT
+    return 1;
+#else
+    return (mode == 2 || qjs_wjit_env_explicit_on || def == 0) ? 1 : 0;
+#endif
 }
 
 QJS_WJIT_EXPORT("QJS_WasmJitGetAbiTable")
@@ -3334,6 +3349,11 @@ QJS_WJIT_EXPORT("QJS_WasmJitGetStats")
 uint32_t QJS_WasmJitGetStats(uint32_t *out_stats8)
 {
     int mode = (qjs_wjit_env_mode < 0) ? 1 : (int)qjs_wjit_env_mode;
+    int def = qjs_turbo_default_jit_disabled();
+    if (def == 1)
+        mode = 0;
+    else if (def == 0)
+        mode = qjs_wjit_env_layer1 ? 2 : 1;
     uint32_t active;
     if (mode == 0) {
         active = 0u;
@@ -3344,7 +3364,7 @@ uint32_t QJS_WasmJitGetStats(uint32_t *out_stats8)
         active = 1u;
 #else
         active = 0u;
-        if (mode == 2 || qjs_wjit_env_explicit_on || qjs_turbo_default_jit_disabled() == 0)
+        if (mode == 2 || qjs_wjit_env_explicit_on || def == 0)
             active = 1u;
 #endif
     }

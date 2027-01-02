@@ -172,6 +172,7 @@ static __attribute__((noinline)) int qjs_wasm_cold_exception(QJSWasmFrame *wf);
 static __attribute__((noinline)) int qjs_wasm_cold_done(QJSWasmFrame *wf, JSValue ret_val);
 static __attribute__((noinline)) JSValue qjs_wasm_hot_loop(QJSWasmFrame *wf);
 #if QJS_WASM_JIT_ACTIVE
+static bool qjs_wjit_sync_entry_gate(JSRuntime *rt);
 static __attribute__((noinline, cold)) int qjs_wjit_top_entry(QJSWasmFrame *wf, JSValue *out_ret);
 static __attribute__((noinline, cold)) int qjs_wjit_dispatch_cold(QJSWasmFrame *wf,
                                                                   uint32_t entry_pc_off);
@@ -186,7 +187,8 @@ static inline JSValue qjs_wasm_run_loop(QJSWasmFrame *wf)
         atexit(qjs_wasm_prof_dump);
 #endif
 #if QJS_WASM_JIT_ACTIVE
-    if (unlikely(wf->b->wjit_state != 1u /* QJS_WJIT_DECLINED */)) {
+    if (unlikely(qjs_wjit_sync_entry_gate(wf->rt) &&
+                 wf->b->wjit_state != 1u /* QJS_WJIT_DECLINED */)) {
         JSValue top_ret = JS_UNDEFINED;
         if (qjs_wjit_top_entry(wf, &top_ret))
             return top_ret;
