@@ -5,7 +5,7 @@ sidebar_label: QuickJS-Turbo
 
 # QuickJS-Turbo (`v0.18.0-turbo.6`)
 
-QuickJS-Turbo keeps the public C ABI of QuickJS-NG `0.18.0`. Supported builds compile hot code by default, `qjsc` writes QBC v2 for both scripts and ES modules, and `v0.18.0-turbo.6` adds explicit runtime JIT opt-out via `qjs --no-jit` and `QJS_TURBO_OPT_JIT_OFF` / `QJS_TURBO_OPT_JIT_ON`.
+QuickJS-Turbo keeps the QuickJS-NG `0.18.0` C ABI. In `turbo.6` you can run the same executable with or without JIT. The host controls memory limits, allocation and when to load bytecode.
 
 [Release SDKs (`v0.18.0-turbo.6`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.6.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
@@ -30,15 +30,29 @@ The SDK keeps the upstream `quickjs.h` interface. Include `quickjs-turbo.h` for 
 
 ### Upgrading from `turbo.4` / `turbo.5`
 
-Choose an execution mode before creating the runtime. The SDK can run scripts with the interpreter alone via C API, CLI flag, environment variable, or build flag.
+Run `qjs --no-jit app.js` for an interpreter-only process. You can also select the policy in C. For a host that forbids executable allocations, set the process default before the first `JS_NewRuntime()`.
 
-| Target | Default | Interpreter only |
+```c
+#include "quickjs-turbo.h"
+
+int disable_jit_for_new_runtimes(void) {
+    QJSTurboOptions options;
+    QJS_TurboOptionsInit(&options);
+    options.flags = QJS_TURBO_OPT_JIT_OFF;
+    return QJS_SetTurboDefaults(&options);
+}
+```
+
+Check for a negative return value before creating a runtime. To change a single runtime, pass a `QJSTurboOptions` to `JS_SetRuntimeTurboOptions`. Leave `own_bytecode_tail` at `QJS_TURBO_DEFAULT` and omit process-wide fast pool flags. Use one JIT flag per call. `QJS_TURBO_OPT_JIT_DEFAULT` restores the default policy.
+
+| Build | Default behavior | Interpreter control |
 | --- | --- | --- |
-| Native 64-bit Linux, Windows, macOS and Android TVM | `QJS_BASELINE_JIT=AUTO` enables TJIT and RJIT | Pass `QJS_TURBO_OPT_JIT_OFF` (`QJS_SetTurboDefaults` / `JS_SetRuntimeTurboOptions`), run `qjs --no-jit`, build with `-DQJS_BASELINE_JIT=OFF`, or set `QJS_BASELINE_JIT=0` |
-| Wasm32, including `PORTABLE` | `QJS_WASM_JIT=AUTO` enables adaptive WJIT | Pass `QJS_TURBO_OPT_JIT_OFF`, run `qjs --no-jit`, or set `QJS_WASM_JIT=0` in the guest environment |
-| Native `PORTABLE`, iOS devices and simulators | Interpreter | No change needed |
+| Native 64-bit TVM | TJIT compiles hot JavaScript and RJIT compiles regular expressions | `QJS_BASELINE_JIT=0` or build with `-DQJS_BASELINE_JIT=OFF` |
+| `WASM32_TURBO` | Tier-0 until a host binds a Layer 2 compiler | `QJS_WASM_JIT=0` in the guest |
+| Wasm32 `PORTABLE` with WJIT | Layer 1 register interpreter | `QJS_WASM_JIT=0` in the guest |
+| Native `PORTABLE` and iOS | Interpreter | No change needed |
 
-Native JIT pages alternate between writable and executable access. A host that forbids executable allocations should disable the native JIT. On Wasm32, disabling WJIT affects QuickJS-Turbo inside the guest. Under default `QJS_WASM_JIT=AUTO`, standalone `WASM32_TURBO` stays on the Tier-0 split-loop interpreter until a host binds a Layer-2 compiler callback (`QJS_WasmJitBindHost`); explicit `QJS_WASM_JIT=1` or Wasm32 `PORTABLE` activates the Layer-1 register interpreter. The WebAssembly host controls its own compiler.
+Native JIT pages alternate between writable and executable access. On Wasm32, the guest setting leaves the host compiler unchanged. Set `QJS_WASM_JIT=1` for Layer 1 on a standalone WJIT build.
 
 The Android SDK now includes native TVM for `x86_64` and `arm64-v8a`. The `x86` and `armeabi-v7a` libraries use the C interpreter.
 
@@ -72,18 +86,32 @@ With a custom allocator (`JS_NewRuntime2`), opt into fast pools with `QJS_TURBO_
 
 ## Performance of turbo.6
 
-We ran [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c) with the default settings and with the JIT disabled in the same binary. Each score is the median of four alternating V8-v7 runs.
+Each row compares the same Turbo binary with its default settings and with JIT disabled. The numbers are median V8-v7 scores from four blocks on native targets and three on WASI. Compare modes within a row.
 
-| V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
+| V8-v7 ↑ | Default | JIT off | NG 0.18.0 | Default / off | Default / NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 3,784.5 | 2,318.5 | 1,146.5 | 1.63× | 3.30× |
+| Linux x86-64 | 3,839.8 | 2,291.3 | 1,160.6 | 1.68× | 3.31× |
+| Linux ARM64 | 2,288.0 | 1,292.7 | 712.4 | 1.77× | 3.21× |
 | macOS ARM64 | 5,251.7 | 2,860.9 | 1,562.4 | 1.84× | 3.36× |
 | macOS x86-64 | 3,260.1 | 2,075.9 | 1,017.8 | 1.57× | 3.20× |
-| WASI · Wasmtime 48 | 1,027.0 | 1,041.0 | 747.0 | 0.99× | 1.37× |
+| Windows x64 MSVC | 3,558.2 | 2,179.7 | 883.4 | 1.63× | 4.03× |
+| Windows x64 MinGW | 3,841.8 | 2,294.4 | 1,071.2 | 1.67× | 3.59× |
+| Android x86-64 | 3,764.5 | 2,336.0 | 1,180.5 | 1.61× | 3.19× |
+| Android ARM64 | 2,252.8 | 1,280.0 | 751.3 | 1.76× | 3.00× |
+| WASI · Wasmtime 48 | 1,052.0 | 1,055.0 | 752.0 | 0.997× | 1.40× |
+| WASI · Node.js 24 | 1,319.0 | 1,272.0 | 943.0 | 1.04× | 1.40× |
 
-On Linux, peak process RSS was 208.5 MiB with TJIT and RJIT enabled, 182.6 MiB with them disabled and 154.5 MiB for NG. The five C → JS cases took 87.36, 113.75 and 124.97 ns/call respectively across 32 blocks. The JavaScript loop is excluded. On macOS ARM64 ([`f74ea02a`](https://github.com/rowanellis-113/quickjs-turbo/commit/f74ea02a0301e764e0e3998b09ede3cf0a86de79), Apple M1, [5-engine report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/macos-arm64.md)), peak RSS was 210.9, 164.8 and 160.8 MiB, `micro56` reached 13.45 ns/op, `JetStream-17` reached 59.44 ms (17/17 faster than NG and Bellard), and the five C → JS cases took 66.30, 82.16 and 88.12 ns/call across 5 blocks. On macOS x86-64 ([`f74ea02a`](https://github.com/rowanellis-113/quickjs-turbo/commit/f74ea02a0301e764e0e3998b09ede3cf0a86de79), Intel Core i5-7360U, [5-engine report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/macos-x86_64.md)), peak RSS was 205.1, 179.3 and 170.7 MiB, `micro56` reached 26.83 ns/op, `JetStream-17` reached 94.61 ms (17/17 faster than NG and Bellard), and the five C → JS cases took 116.03, 137.91 and 160.96 ns/call across 32 blocks.
+### Memory and calls
 
-On standalone Wasmtime 48 without a host bridge, default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 split-loop interpreter (matching `--no-jit` within noise). The WASI results include host memory; the [report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) also adds a Node.js 24 WASI Layer-2 (`wasi-jit-host.mjs`) comparison alongside individual cases, score ranges, build flags and hashes, and the [seven-platform full-suite report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) covers Linux x86-64/ARM64, Android x86-64/ARM64, Windows MSVC/MinGW, and WASI across V8-v7, Micro56, JetStream-17/11, C → JS, and npm100 (`default`, `--no-jit`, NG `0.18.0`, and Bellard `2026-06-04`). Earlier [turbo.5 measurements](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) also archive the PR #64 Mac runs.
+On Linux x86-64, peak process RSS rose from 182.6 to 208.5 MiB with JIT enabled. On Apple M1 it rose from 164.8 to 210.9 MiB. RSS includes the entire process. Use the allocator and runtime memory limit to track an individual runtime.
+
+In a separate [32-block test](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript), the five-case C → JS result was 87.36 ns/call with JIT enabled, 113.75 ns with it disabled and 124.97 ns on NG. The statistic is the median of per-block geometric means. It excludes the JavaScript loop.
+
+### Host differences
+
+The Android binaries used static Bionic on Linux hosts. Standalone Wasmtime ran Tier-0 in both modes. Node.js WASI bound the Layer 2 compiler. This reduced Micro 56 from 60.30 to 46.42 ns/op, while the package suite took 79.05 ms versus 72.67 ms with JIT off.
+
+[Linux, Android, Windows and WASI](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) · [Apple M1](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/macos-arm64.md) · [Intel Mac](https://github.com/rowanellis-113/quickjs-turbo/blob/v0.18.0-turbo.6/vm/docs/benchmarks/turbo.6/macos-x86_64.md) · [Interactive results](https://rowanellis-113.github.io/quickjs-turbo/#comparison)
 
 <a id="performance-of-turbo4"></a>
 

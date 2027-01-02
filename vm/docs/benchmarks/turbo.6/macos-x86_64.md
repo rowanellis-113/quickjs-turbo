@@ -130,6 +130,8 @@ Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.
 
 ## C-to-JS reactive root `JS_Call` (`nsh_jscall`, ns ↓)
 
+The five-call row excludes `js_loop_closure_leaf`, which stays in JavaScript. It reports the median of 32 block geometric means. The six-case result includes the loop.
+
 | Workload | Turbo TJIT | Turbo TVM | Turbo PORTABLE | QuickJS-NG |
 | --- | ---: | ---: | ---: | ---: |
 | 0a. leaf_floor (non-closure) | 23.5 | 25.7 | 28.9 | 27.9 |
@@ -138,6 +140,7 @@ Host: `MacBookPro14,1 · Intel Core i5-7360U · Darwin 22.6.0 · Apple Clang 15.
 | 1. reactive_thunk (2x C+concat) | 221.7 | 221.0 | 210.8 | 319.2 |
 | 2. prop_getter_thunk (get+C) | 301.4 | 326.9 | 305.2 | 377.8 |
 | 3. mount_component (5x fclosure) | 345.9 | 670.2 | 618.5 | 1115.1 |
+| **Five C → JS cases (ns)** | 116.03 | 137.91 | 127.79 | 160.96 |
 | **All-6 geomean (ns)** | 88.92 | 105.54 | 106.82 | 134.06 |
 | **Reactive 1–3 geomean (ns)** | 284.82 | 364.47 | 341.42 | 512.30 |
 | Peak RSS (MiB) | 3.9 | 1.7 | 1.4 | 1.2 |

@@ -10,6 +10,8 @@ import shutil
 import statistics
 import subprocess
 
+from generate_release_suite import build_suite, build_workloads, jit_history
+
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
@@ -200,6 +202,7 @@ const appSrc = fs.readFileSync(appJsPath, "utf8");
 const siteData = JSON.parse(fs.readFileSync(siteDataPath, "utf8"));
 const realworldData = JSON.parse(fs.readFileSync(realworldDataPath, "utf8"));
 
+const workloads = JSON.parse(fs.readFileSync(require("path").join(require("path").dirname(realworldDataPath), "release-workloads.json"), "utf8"));
 const elements = new Map();
 function makeEl(id) {
   const el = {
@@ -243,7 +246,8 @@ const ctx = vm.createContext({
   fetch: async (url) => ({
     ok: true,
     status: 200,
-    json: async () => (String(url).includes("realworld-npm100") ? realworldData : siteData),
+    json: async () => String(url).includes("release-workloads") ? workloads :
+      (String(url).includes("realworld-npm100") ? realworldData : siteData),
   }),
   setTimeout,
   clearTimeout,
@@ -266,6 +270,30 @@ const ctx = vm.createContext({
   const rwDrawerBodyHtml = document.getElementById("rw-drawer-body").innerHTML;
   const rwTableBodyHtml = document.getElementById("rw-table-body").innerHTML;
 
+  const packages = document.getElementById("suite-packages").innerHTML;
+  for (const [id, target] of Object.entries(siteData.releaseSuite)) {
+    ctx.suiteId = id;
+    vm.runInContext("renderSuite(suiteId)", ctx);
+    const html = document.getElementById("suite-results").innerHTML;
+    if (/NaN|undefined|Infinity/.test(html) || html.includes("Peak RSS ·") !== (target.engines.turbo.peakMiB != null)) {
+      throw new Error(id + ": invalid suite values");
+    }
+    if (target.wins && (!packages.includes(target.label) || !packages.includes(target.wins))) {
+      throw new Error(id + ": missing package results");
+    }
+    for (const engine of Object.values(target.engines)) {
+      for (const metric of ["score", "peakMiB", "micro", "jet", "npm"]) {
+        const value = engine[metric];
+        if (value == null) continue;
+        const digits = ["score", "peakMiB"].includes(metric) ? 1 : 2;
+        const display = digits === 1
+          ? value.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1})
+          : value.toFixed(2);
+        if (!html.includes(">" + display + "<")) throw new Error(id + ": missing " + display);
+      }
+    }
+  }
+
   for (const id of ["linux", "wasm"]) {
     ctx.modeTarget = id;
     vm.runInContext("renderReleaseComparison(modeTarget)", ctx);
@@ -282,6 +310,32 @@ const ctx = vm.createContext({
     }
   }
 
+  const memory = document.getElementById("current-memory").innerHTML;
+  const wasi = document.getElementById("current-wasi").innerHTML;
+  for (const [id, cases] of Object.entries(workloads.targets)) {
+    ctx.suiteId = id;
+    for (const metric of ["v8", "micro", "jet", "calls"]) {
+      if (!Object.keys(cases[metric]).length) continue;
+      ctx.suiteMetric = metric;
+      vm.runInContext('renderTargetCases(suiteId, suiteMetric, "ng")', ctx);
+      const html = document.getElementById("case-results").innerHTML;
+      const count = (html.match(/<tr>/g) || []).length - 1;
+      if (count !== Object.keys(cases[metric]).length || /NaN|undefined|Infinity/.test(html)) {
+        throw new Error(id + ": invalid " + metric + " cases");
+      }
+    }
+    if (cases.packages.length) {
+      vm.runInContext('renderPackageCases(suiteId, "", "")', ctx);
+      const html = document.getElementById("package-cases").innerHTML;
+      if ((html.match(/<tr>/g) || []).length !== 101 || /NaN|undefined|Infinity/.test(html)) {
+        throw new Error(id + ": incomplete package data");
+      }
+    }
+    const engine = siteData.releaseSuite[id].engines.turbo;
+    if (engine.peakMiB == null ? !wasi.includes(engine.micro.toFixed(2)) : !memory.includes(engine.peakMiB.toFixed(1))) {
+      throw new Error(id + ": stale WASI or memory panel");
+    }
+  }
   const panels = {};
   for (const [id, data] of Object.entries(siteData.platforms)) {
     ctx.selectedId = id;
@@ -453,7 +507,7 @@ const ctx = vm.createContext({
     for label, token in (
         ("version", history_ctx["version"]),
         ("v8Score", history_ctx["v8_display"]),
-        ("vsNode", history_ctx["vs_node_display"]),
+        ("JIT off", history_ctx["off_display"]),
         ("summaryRange", history_ctx["summary_range"]),
     ):
         check(
@@ -518,9 +572,27 @@ def verify_release_modes(root, site, tag):
         root / "vm/docs/architecture/common/PRODUCT-BASELINE.md",
         root / "vm/docs/releases" / f"{tag}.md",
     ]
+    suite = build_suite(folder, tag)
+    check(
+        site.get("releaseSuite") == suite,
+        "Run vm/ci/generate_release_suite.py to refresh the suite",
+    )
+    check(len(suite) == 10, "Expected ten release configurations")
+    texts = {path: path.read_text(encoding="utf-8") for path in [*documents, report]}
+    for target, panel in suite.items():
+        engines = panel["engines"]
+        default, off, stock = [engines[k]["score"] for k in ("turbo", "nojit", "ng")]
+        precision = 3 if abs(default / off - 1) < 0.01 else 2
+        row = (
+            f"| {panel['label']} | {default:,.1f} | {off:,.1f} | {stock:,.1f} | "
+            f"{default / off:.{precision}f}× | {default / stock:.2f}× |"
+        )
+        for path, text in texts.items():
+            check(row in text, f"{path.name}: stale {target} release table")
+        check((folder / panel["report"]).is_file(), f"{target}: missing report")
     order = ["default", "off", "ng"]
     raw = {}
-    for target, title in (("linux", "Linux x86-64"), ("wasm", "WASI · Wasmtime 48")):
+    for target in ("linux", "wasm"):
         receipt = read(folder / f"{target}.json")
         raw[target] = receipt
         check(receipt["commit"] == modes["commit"], f"{target}: wrong release revision")
@@ -528,7 +600,6 @@ def verify_release_modes(root, site, tag):
             [row["mode"] for row in receipt["v8"]] == (order + order[::-1]) * 2,
             f"{target}: expected four alternating V8-v7 blocks",
         )
-        scores = []
         for mode in order:
             samples = [row for row in receipt["v8"] if row["mode"] == mode]
             values = [row["score"] for row in samples]
@@ -547,15 +618,6 @@ def verify_release_modes(root, site, tag):
                 [block[order.index(mode)] for block in modes["blocks"][target]] == values,
                 f"{target}/{mode}: V8-v7 block scores differ",
             )
-            scores.append(score)
-        default, off, stock = scores
-        precision = 3 if abs(default / off - 1) < 0.01 else 2
-        row = (
-            f"| {title} | {default:,.1f} | {off:,.1f} | {stock:,.1f} | "
-            f"{default / off:.{precision}f}× | {default / stock:.2f}× |"
-        )
-        for path in documents:
-            check(row in path.read_text(encoding="utf-8"), f"{path.name}: stale {target} table")
     check(raw["linux"]["workload"] == raw["wasm"]["workload"], "V8-v7 inputs differ")
     repeat = read(folder / "calls-repeat.json")
     check(repeat["sha256"] == raw["linux"]["sha256"], "Call benchmark binaries changed")
@@ -602,9 +664,18 @@ def main():
     check(cohort_tag == receipt["tag"], "Benchmark cohort and receipt tags differ")
     check(linux["baselineLabel"].split()[0] == receipt["tag"], "Linux cohort and receipt differ")
     results = summarize(receipt)
-    history = site["versionHistory"]
+    history = [row for row in site["versionHistory"] if "offScore" not in row]
+    folder = (root / site["releaseComparison"]["report"]).parent
+    suite = site["releaseSuite"]
+    recent = jit_history(folder, suite, tag)
+    check(site["versionHistory"] == history + recent, "History: latest summary mismatch")
     check(
-        history[-1]["version"] == receipt["tag"], "History must end with the measured Linux release"
+        read(root / "perf-site/data/release-workloads.json") == build_workloads(folder, suite),
+        "Release workload data is stale. Run generate_release_suite.py",
+    )
+    check(
+        history[-1]["version"] == receipt["tag"],
+        "Interpreter history must end with the archived Linux release",
     )
     history_by_version = {entry["version"]: entry for entry in history}
     for role in ("previous", "turbo"):
@@ -1193,10 +1264,10 @@ def main():
         wasm_ctx=wasm_render_ctx,
         android_ctx=android_render_ctx,
         history_ctx={
-            "version": history[-1]["version"],
-            "v8_display": f"{results['turbo']['v8v7']:,.1f}",
-            "vs_node_display": f"{100 * results['turbo']['v8v7'] / results['node']['v8v7']:.1f}%",
-            "summary_range": expected_summary_range,
+            "version": recent[-1]["version"],
+            "v8_display": f"{recent[-1]['v8Score']:,.1f}",
+            "off_display": f"{recent[-1]['offScore']:,.1f}",
+            "summary_range": recent[-1]["summary"],
         },
     )
     print(

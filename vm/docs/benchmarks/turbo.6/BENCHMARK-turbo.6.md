@@ -1,6 +1,25 @@
 # QuickJS-Turbo v0.18.0-turbo.6 benchmark report
 
-We measured [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c) on January 2, 2027. Each pair uses the same executable or WebAssembly module. We changed one runtime flag between launches. Stock QuickJS-NG `0.18.0` comes from the pinned source tree with Turbo disabled.
+We tested `turbo.6` on January 2, 2027. The [cross-platform suite](MULTIPLATFORM-turbo.6.md) covers Linux, Android, Windows and WASI at [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c). The [Apple M1](macos-arm64.md) and [Intel Mac](macos-x86_64.md) runs used `f74ea02a`. All comparisons use stock QuickJS-NG `0.18.0` as the NG control.
+
+## Cross-platform results
+
+| V8-v7 ↑ | Default | JIT off | NG 0.18.0 | Default / off | Default / NG |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 3,839.8 | 2,291.3 | 1,160.6 | 1.68× | 3.31× |
+| Linux ARM64 | 2,288.0 | 1,292.7 | 712.4 | 1.77× | 3.21× |
+| macOS ARM64 | 5,251.7 | 2,860.9 | 1,562.4 | 1.84× | 3.36× |
+| macOS x86-64 | 3,260.1 | 2,075.9 | 1,017.8 | 1.57× | 3.20× |
+| Windows x64 MSVC | 3,558.2 | 2,179.7 | 883.4 | 1.63× | 4.03× |
+| Windows x64 MinGW | 3,841.8 | 2,294.4 | 1,071.2 | 1.67× | 3.59× |
+| Android x86-64 | 3,764.5 | 2,336.0 | 1,180.5 | 1.61× | 3.19× |
+| Android ARM64 | 2,252.8 | 1,280.0 | 751.3 | 1.76× | 3.00× |
+| WASI · Wasmtime 48 | 1,052.0 | 1,055.0 | 752.0 | 0.997× | 1.40× |
+| WASI · Node.js 24 | 1,319.0 | 1,272.0 | 943.0 | 1.04× | 1.40× |
+
+Each row compares two modes of one Turbo executable or module. Native scores use four blocks and WASI scores use three. The Android binaries ran on Linux hosts. Wasmtime used Tier-0 in both modes. Node.js WASI used the Layer 2 host bridge by default.
+
+The following execution-mode test ran separately on Linux and Wasmtime. For example, on Linux the three-engine run scored 3,784.5 by default, while the four-engine suite above scored 3,839.8. Compare scores within one test. The Mac rows below come from the same Mac runs as the table above.
 
 ## V8-v7 and peak memory
 
@@ -9,6 +28,9 @@ We measured [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/
 | Linux x86-64 | TJIT + RJIT | 3,784.5 | 3,762–3,816 | 208.5 |
 | Linux x86-64 | JIT off | 2,318.5 | 2,306–2,334 | 182.6 |
 | Linux x86-64 | NG 0.18.0 | 1,146.5 | 1,144–1,156 | 154.5 |
+| macOS ARM64 | TJIT + RJIT | 5,251.7 | 5,163.9–5,411.6 | 210.9 |
+| macOS ARM64 | JIT off | 2,860.9 | 2,859.4–2,876.5 | 164.8 |
+| macOS ARM64 | NG 0.18.0 | 1,562.4 | 1,491.2–1,578.2 | 160.8 |
 | macOS x86-64 | TJIT + RJIT | 3,260.1 | 3,182.0–3,275.7 | 205.1 |
 | macOS x86-64 | JIT off | 2,075.9 | 2,052.4–2,080.9 | 179.3 |
 | macOS x86-64 | NG 0.18.0 | 1,017.8 | 997.3–1,032.3 | 170.7 |
@@ -16,7 +38,7 @@ We measured [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/
 | WASI · Wasmtime 48 | JIT off | 1,041.0 | 1,032–1,044 | 114.3 |
 | WASI · Wasmtime 48 | NG 0.18.0 | 747.0 | 744–748 | 112.8 |
 
-On Linux, the default scored **1.63×** the interpreter result (**3.30×** stock NG `0.18.0`) and used **26.0 MiB** more peak RSS than JIT off. It led in all four blocks. On macOS x86-64 (`f74ea02a`, Intel Core i5-7360U, Apple Clang 15.0), the default scored **1.57×** the interpreter result (**3.20×** stock NG `0.18.0`, **2.71×** Bellard) and used **25.8 MiB** more peak RSS than JIT off (**205.1** vs **179.3 MiB**), leading in all four blocks. On standalone Wasmtime 48 (where default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 split-loop interpreter because no Layer-2 host bridge is bound), default and JIT-off tracked within **1.34%** (**0.99×**, **1.37×** stock NG `0.18.0`) with identical median peak RSS (**+0.03 MiB**; default won block 4 and JIT off won blocks 1–3). We calculate ratios and differences from the unrounded medians for each target.
+In this test, enabling JIT raised Linux V8-v7 by 63% and peak RSS by 25.9 MiB. On the Macs, peak RSS rose by 46.1 MiB on the M1 and 25.8 MiB on Intel. Wasmtime used Tier-0 in both modes. Its default score was 1.34% lower, with only 0.03 MiB between the median process peaks. We calculated differences before rounding.
 
 | Block | Linux default / off | WASI default / off | WASI peak MiB (default / off / NG) |
 | --- | ---: | ---: | ---: |
@@ -28,9 +50,10 @@ On Linux, the default scored **1.63×** the interpreter result (**3.30×** stock
 The first Turbo WASI launch peaked at 180.1 MiB while Wasmtime populated its module cache; subsequent launches settled at 114.2–114.4 MiB. We left the Wasmtime cache in place across launches. These peaks include host memory. Measuring guest heap usage requires separate instrumentation.
 
 - **Linux x86-64.** GCC 13.3, Release, `LINUX_X86_64`. The default enables TJIT for JavaScript and RJIT for regular expressions. The control sets `QJS_BASELINE_JIT=0` (equivalent to `qjs --no-jit` or `QJS_TURBO_OPT_JIT_OFF`).
+- **macOS ARM64.** Apple M1, Apple Clang 14.0, `f74ea02a`. The scheduler chose the core. Both modes used the same executable.
 - **macOS x86-64.** Apple Clang 15.0, Release, `MACOS_X86_64` on `MacBookPro14,1` (Intel Core i5-7360U, Darwin 22.6.0, `darwin-thread-affinity-tag-1`), measured on commit [`f74ea02a`](https://github.com/rowanellis-113/quickjs-turbo/commit/f74ea02a0301e764e0e3998b09ede3cf0a86de79) (same C/ASM engine as `61fc72b1`). Default TJIT and `QJS_BASELINE_JIT=0` TVM share one executable; same-session controls add `PORTABLE`, Bellard `2026-06-04`, and stock NG `0.18.0`.
 - **WASI.** WASI SDK 34, `WASM32_TURBO`, Wasmtime 48.0.11. Under default `QJS_WASM_JIT=AUTO`, standalone Wasmtime stays on the Tier-0 split-loop interpreter with zero L1 compilation overhead until a host binds a Layer-2 compiler callback (`QJS_WasmJitBindHost`). Explicit `QJS_WASM_JIT=1` forces the Layer-1 register interpreter. The control sets `QJS_WASM_JIT=0` inside the guest. The host engine keeps its default settings. RSS covers the entire Wasmtime process, including host compilation and the guest.
-- **Sampling.** Ryzen 3 3300X, WSL2, CPU 2, ASLR enabled, idle host. Four serial blocks alternate default → off → NG and the reverse. Each sample starts a fresh process. We take the median score and the median of the process peaks separately. GNU time reports peak RSS in KiB. Divide by 1,024 for MiB.
+- **Linux and Wasmtime sampling.** Ryzen 3 3300X, WSL2, CPU 2, ASLR enabled, idle host. Four serial blocks alternate default → off → NG and the reverse. Each sample starts a fresh process. We take the median score and the median of the process peaks separately. GNU time reports peak RSS in KiB. Divide by 1,024 for MiB.
 - **Limits.** We kept all samples, including the first launch of each Wasm module with the normal Wasmtime cache settings. The ranges show all four scores. Compare modes within each target and session. These measurements cannot establish a per-context footprint or performance on other operating systems.
 
 [Linux samples and hashes](linux.json) · [WASI samples and hashes](wasm.json) · [macOS x86-64 5-engine report](macos-x86_64.md) · [macOS samples and hashes](macos-x86_64.json)
@@ -45,11 +68,11 @@ To show active Layer-2 dynamic `.wasm` code generation (`wasi-jit-host.mjs` / `Q
 | Node 24 WASI · JIT off (`--no-jit`) | 1,281.0 | 1,278–1,284 | 636.5 | 1,993.0 | 1.37× |
 | Node 24 WASI · NG 0.18.0 | 932.0 | 924–940 | 637.5 | 1,567.0 | 1.00× |
 
-With the host bridge bound, Layer-2 compilation lifted compute-heavy `Crypto` by **+17.8%** (`749.5` vs `636.5`) and `EarleyBoyer` by **+3.1%** (`2,055.0` vs `1,993.0`), while call- and allocation-heavy suites (`Richards` `705.5` vs `750.5`, `DeltaBlue` `740.5` vs `783.5`, `Splay` `3,366.5` vs `3,521.0`) balanced out against V8 TurboFan's already-fast Tier-0 interpreter and per-function dynamic module compilation, leaving the overall geomean at parity (**1.00×** vs `--no-jit`, **1.37×** vs NG `0.18.0`).
+In this two-block test, Layer 2 raised `Crypto` by 17.8% and `EarleyBoyer` by 3.1%. It scored lower on `Richards`, `DeltaBlue` and `Splay`. Overall scores differed by one point. The [three-block WASI suite](MULTIPLATFORM-turbo.6.md) ran separately and recorded 1,319 versus 1,272.
 
 ### Phase 2A / 2B retirement microbenchmark tradeoffs
 
-Retiring high-risk bare-ASM stencils (#77) and Tier-0 overspecializations (#78) removed **-172.0 KB** of `LINUX_X86_64` `.text` and **-12 KiB/thread** of dead ARM64 TLS while improving whole-suite `--no-jit` V8-v7 throughput and nested `Date` `JSON.stringify` (`-32.4%` in head-to-head A/B checks). Targeted microbenchmarks reflect two intentional tradeoffs: removing bare-stack return-object SRO slows synthetic small-object factory loops in TJIT (`36.1 → 61.5 ns/op`, still **2.27×** faster than `--no-jit`), and removing Tier-0 JSON/sort callback capsules routes `--no-jit` `JSON.parse(..., reviver)` and object-comparator `Array.sort(cmp)` through the generic call path (default TJIT `Array.sort(cmp)` remains unchanged and **4.4×** faster than `--no-jit`).
+Changes in #77 and #78 reduced the Linux x86-64 `.text` section by 172.0 KB and ARM64 thread-local storage by 12 KiB per thread. In separate A/B tests, serializing nested `Date` objects took 32.4% less time. The synthetic small-object factory slowed from 36.1 to 61.5 ns/op after removal of the return-object specialization. With JIT off, `JSON.parse` revivers and `Array.sort` comparators now use generic calls. The default JIT path still ran the comparator benchmark 4.4× as fast as the interpreter.
 
 ## Calls from C into JavaScript
 
@@ -69,9 +92,9 @@ The largest change was in `mount_component`. The default took 368.45 ns/call aga
 
 The initial six blocks recorded five-case medians of 87.97 ns (default), 114.51 ns (off), and 124.28 ns (NG). We kept that screen separate from the [32-block repeat](calls-repeat.json).
 
-### macOS ARM64 5-engine cohort and C → JS calls
+### macOS ARM64 results and C → JS calls
 
-We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `JetStream-17` 2 bench blocks + 17×5 compatibility checks, and `nsh_jscall` 5 alternating blocks) on `iMac21,2` (Apple M1, Darwin 25.5.0, Apple Clang 14.0, `f74ea02a`) via [`vm/tools/arm64/macos/bench_macos.py`](../../../tools/arm64/macos/bench_macos.py). See [macos-arm64.md](macos-arm64.md) and [macos-arm64.json](macos-arm64.json) for per-workload medians, launch-order ranges, and binary SHA-256 digests.
+The [Mac runner](../../../tools/arm64/macos/bench_macos.py) measured four V8-v7 blocks, six Micro 56 blocks, two JetStream-17 blocks and 5 call blocks on Apple M1. The [case results](macos-arm64.md) and [raw samples](macos-arm64.json) include all five engine configurations. Bellard did not run the call harness.
 
 | Engine (`MACOS_ARM64` · `f74ea02a`) | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 peak MiB ↓ | Five C → JS ns ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -81,11 +104,13 @@ We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `Jet
 | Bellard QuickJS 2026-06-04 | 1,773.6 | 39.74 | 143.96 | 152.0 | — |
 | QuickJS-NG 0.18.0 | 1,562.4 | 41.41 | 155.97 | 160.8 | 88.12 |
 
-On macOS ARM64, TJIT swept **17/17** JetStream-17 workloads against both stock NG `0.18.0` (**2.62×**) and Bellard (**2.42×**) at **19.73 MiB** median JetStream peak RSS (`10.57 MiB` with JIT off, `188.09 MiB` on `typescript-octane`), reached **3.36×** NG (**1.84×** TVM) on V8-v7, and cut `mount_component` from **366.6 ns** (JIT off) and **606.1 ns** (NG) to **178.1 ns**, reaching **66.30 ns** on the five C → JS cases (**47.16 ns** all-6 geomean, **145.39 ns** reactive 1–3 geomean). Head-to-head 3-block alternating A/B checks against the PR #64 build (`43e39488`) confirmed TJIT V8-v7 parity (**+0.42%**) with **-180 KB** smaller Mach-O `__TEXT`, alongside the intentional Phase 2A/2B tradeoffs on `array_push`/`array_pop` (`#77`) and `--no-jit` call-leaf microbenchmarks (`#78`).
+On Apple M1, the default ran all 17 JetStream cases faster than NG and Bellard. Median JetStream peak RSS rose from 10.57 MiB with JIT off to 19.73 MiB with JIT enabled. The `typescript-octane` case reached 188.09 MiB. The `mount_component` call took 178.1 ns by default, 366.6 ns with JIT off and 606.1 ns on NG.
 
-### macOS x86-64 5-engine cohort and C → JS calls
+A separate three-block comparison with PR #64 (`43e39488`) measured a 0.42% higher V8-v7 score and a 180 KB smaller Mach-O `__TEXT` segment. The tradeoffs affected `array_push`, `array_pop` and interpreter leaf calls.
 
-We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `JetStream-17` 2 bench blocks + 17×5 compatibility checks, and `nsh_jscall` 32 alternating blocks) on `MacBookPro14,1` (Intel Core i5-7360U, Darwin 22.6.0, Apple Clang 15.0, `f74ea02a`) via [`vm/tools/x86/macos/bench_macos.py`](../../../tools/x86/macos/bench_macos.py). See [macos-x86_64.md](macos-x86_64.md) and [macos-x86_64.json](macos-x86_64.json) for per-workload medians, launch-order ranges, and binary SHA-256 digests.
+### macOS x86-64 results and C → JS calls
+
+The [Mac runner](../../../tools/x86/macos/bench_macos.py) measured four V8-v7 blocks, six Micro 56 blocks, two JetStream-17 blocks and 32 call blocks on Intel Core i5-7360U. The [case results](macos-x86_64.md) and [raw samples](macos-x86_64.json) include all five engine configurations. Bellard did not run the call harness.
 
 | Engine (`MACOS_X86_64` · `f74ea02a`) | V8-v7 ↑ | micro56 ns/op ↓ | JetStream-17 ms ↓ | V8 peak MiB ↓ | Five C → JS ns ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -95,24 +120,11 @@ We also ran the full 5-engine cohort (`V8-v7` 4 blocks, `micro56` 6 blocks, `Jet
 | Bellard QuickJS 2026-06-04 | 1,201.5 | 72.89 | 236.48 | 159.3 | — |
 | QuickJS-NG 0.18.0 | 1,017.8 | 78.10 | 258.04 | 170.7 | 160.96 |
 
-On macOS x86-64, TJIT swept **17/17** JetStream-17 workloads against both stock NG `0.18.0` (**2.73×**) and Bellard (**2.50×**) at **16.89 MiB** median JetStream peak RSS (`9.23 MiB` with JIT off). Across 32 C → JS blocks, TJIT cut `mount_component` from **670.2 ns** (JIT off) and **1,115.1 ns** (NG) to **345.9 ns**, reaching **116.03 ns** on the five C → JS cases (**88.92 ns** all-6 geomean, **284.82 ns** reactive 1–3 geomean).
+On the Intel Mac, the default also ran all 17 JetStream cases faster than NG and Bellard. Median JetStream peak RSS rose from 9.23 to 16.89 MiB. The `mount_component` call took 345.9 ns by default, 670.2 ns with JIT off and 1,115.1 ns on NG.
 
-### Seven-platform non-macOS full-suite cohort (`61fc72b1`)
+### Linux, Android, Windows and WASI
 
-Alongside the two macOS cohorts above, we measured `61fc72b1` across **7 additional hardware targets (8 runtime configurations)**, **4 engines** (`default`, `--no-jit`, stock QuickJS-NG `0.18.0`, and Bellard QuickJS `2026-06-04`), and **5 suites** (V8-v7, Micro56, JetStream-17/11, C → JS, and Real-World npm100) on AMD Ryzen 3 3300X (CPU 2) and AWS Graviton2 `Neoverse-N1` (CPU 1):
-
-| Target | V8-v7 ↑ (`def` / `--no-jit` / NG / Bel) | Micro56 ns/op ↓ | JetStream ms ↓ | C → JS ns/call ↓ | npm100 ms ↓ |
-| --- | --- | ---: | ---: | ---: | ---: |
-| **Linux x86-64** | **3,839.8** / 2,291.3 / 1,160.6 / 1,324.2 | **19.24** | **79.94** | **66.61** | **21.09** |
-| **Linux ARM64 (Graviton2)** | **2,288.0** / 1,292.7 / 712.4 / 838.2 | **27.31** | **154.27** | **113.11** | **38.03** |
-| **Android x86-64** | **3,764.5** / 2,336.0 / 1,180.5 / 1,370.7 | **19.94** | **81.95** | **63.76** | **21.39** |
-| **Android ARM64 (Graviton2)** | **2,252.8** / 1,280.0 / 751.3 / 858.3 | **25.80** | **158.58** | **117.12** | **38.99** |
-| **Windows x64 MSVC** | **3,558.2** / 2,179.7 / 883.4 / 1,222.9 | **23.44** | **81.51** | **99.81** | **21.94** |
-| **Windows x64 MinGW** | **3,841.8** / 2,294.4 / 1,071.2 / 1,204.5 | **20.17** | **73.26** | **75.40** | **19.62** |
-| **WASM · Wasmtime 48 (`AUTO`)** | **1,052.0** / 1,055.0 / 752.0 / 798.0 | **68.18** | **162.65** *(JS11)* | **158.00** | **55.42** |
-| **WASM · Node 24 (`L2`)** | **1,319.0** / 1,272.0 / 943.0 / 979.0 | **46.42** | **144.23** *(JS11)* | — | **79.05** |
-
-See the full [seven-platform report](MULTIPLATFORM-turbo.6.md) and [machine-readable summary](multiplatform-summary.json) for all four-engine tables, V8-v7 subtests, JetStream-17 case medians, C → JS breakdowns, and npm100 win rates.
+The [cross-platform report](MULTIPLATFORM-turbo.6.md) and [JSON summary](multiplatform-summary.json) cover V8-v7, Micro 56, JetStream, calls and 100 npm packages. The six-case call result includes the JavaScript loop. On Linux that figure was 66.61 ns across eight blocks. The separate [five-call measurement](#calls-from-c-into-javascript) excludes that loop and used 32 blocks. Node.js WASI has no call result.
 
 ## Earlier cohorts and archives
 
@@ -121,7 +133,7 @@ See the full [seven-platform report](MULTIPLATFORM-turbo.6.md) and [machine-read
 
 ## Reproduce the measurements
 
-Start in a fresh build directory. Set `REPO` to the repository path, `V8_DIR` to the V8-v7 corpus from the [benchmark runner](../../../tools/common/bench/README.md), `WASI_SDK` to WASI SDK 34 and `WASMTIME` to the Wasmtime 48.0.11 executable. Run on Linux with CPU 2 available. Save the script below as `run.py` next to the build directories.
+These steps reproduce the separate Linux and Wasmtime execution-mode test. Start in a fresh build directory. Set `REPO` to the repository path, `V8_DIR` to the V8-v7 corpus from the [benchmark runner](../../../tools/common/bench/README.md), `WASI_SDK` to WASI SDK 34 and `WASMTIME` to the Wasmtime 48.0.11 executable. Run on Linux with CPU 2 available. Save the script below as `run.py` next to the build directories.
 
 ```sh
 mkdir src

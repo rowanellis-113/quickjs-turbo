@@ -13,6 +13,7 @@ on:
       - "vm/docs/architecture/x86/linux/BENCHMARK-*.md"
       - "vm/docs/architecture/x86/linux/benchmarks/*-peers.json"
       - "vm/ci/check_release_peers.py"
+      - "vm/ci/generate_release_suite.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

@@ -6,10 +6,10 @@
     <title>QuickJS-Turbo | JavaScript for embedded runtimes</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="shortcut icon" href="./favicon.svg" />
-    <meta name="theme-color" content="#090b10" />
+    <meta name="theme-color" content="#080a0f" />
     <meta
       name="description"
-      content="Embed JavaScript with the QuickJS-NG C ABI. Compare interpreter throughput, peak memory, startup costs and C-to-JavaScript latency."
+      content="QuickJS-NG 0.18.0 C ABI with tiered JIT, --no-jit interpreter mode, and benchmarks across ten native and WASI targets."
     />
     <script>
       (function () {
@@ -18,7 +18,7 @@
         document.documentElement.setAttribute("data-theme", theme);
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css?v=20270102b" />
+    <link rel="stylesheet" href="./styles.css?v=20270102d" />
   </head>
   <body>
     <header class="site-header">
@@ -29,21 +29,15 @@
           <span class="brand-ver" id="header-version">v0.18.0-turbo.6</span>
         </a>
         <nav class="nav-links" aria-label="Primary">
-          <a href="#architecture">Embedding</a>
-          <a href="#comparison">Benchmarks</a>
-          <a href="#platforms">Archive</a>
-          <a href="#realworld">Packages</a>
-          <a href="#memory">Memory</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="#wasi">WASI</a>
+          <a href="#packages">Packages</a>
+          <a href="#embedding">Embedding</a>
           <a href="#history">History</a>
           <a href="#quickstart">Quick Start</a>
         </nav>
         <div class="header-actions">
-          <button
-            type="button"
-            class="icon-btn"
-            id="theme-toggle"
-            aria-label="Toggle color theme"
-          >
+          <button type="button" class="icon-btn" id="theme-toggle" aria-label="Toggle color theme">
             ☀ Light
           </button>
           <a
@@ -59,131 +53,337 @@
     </header>
 
     <main id="top">
-      <!-- Embedded runtime overview -->
-      <section class="hero">
+      <!-- 1. Hero & 10-Target Executive Overview -->
+      <section class="hero" id="overview">
         <div class="container">
-          <div class="hero-intro">
-            <h1>High-performance JavaScript<br />for <span class="accent">embedded runtimes.</span></h1>
-            <div>
+          <div class="hero-top">
+            <div class="hero-copy">
+              <div class="eyebrow">
+                <span class="eyebrow-dot" aria-hidden="true"></span>
+                <span>QuickJS-NG 0.18.0 C ABI · 9 backends</span>
+              </div>
+              <h1>JavaScript for <span class="accent">embedded runtimes.</span></h1>
               <p class="hero-lead">
-                QuickJS-Turbo preserves the QuickJS-NG 0.18.0 C ABI. Set memory limits, load bytecode on demand and choose whether to compile hot code.
+                QuickJS-Turbo keeps the QuickJS-NG 0.18.0 C ABI. Hosts set memory limits, load
+                bytecode on demand, and toggle JIT at runtime with <code>--no-jit</code>.
               </p>
               <div class="hero-cta">
-                <a id="hero-release-link" class="btn btn-primary"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6">Download SDKs ↗</a>
-                <a class="btn btn-secondary" href="#quickstart">Embed in C</a>
+                <a
+                  id="hero-release-link"
+                  class="btn btn-primary"
+                  href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  Download SDKs ↗
+                </a>
+                <a class="btn btn-secondary" href="#benchmarks">Benchmarks ↓</a>
+                <a class="btn btn-ghost" href="#quickstart">Quick Start</a>
+              </div>
+            </div>
+
+            <!-- Promoted Instant Run / SDK Bar -->
+            <div class="hero-cmd" id="hero-cmd">
+              <div class="hero-cmd-top">
+                <div
+                  class="hero-cmd-tabs"
+                  id="hero-cmd-tabs"
+                  role="tablist"
+                  aria-label="Run, debug or download an SDK"
+                ></div>
+                <div class="hero-cmd-meta">
+                  <select
+                    id="hero-sdk-select"
+                    class="hero-sdk-select mono"
+                    aria-label="SDK target"
+                    hidden
+                  ></select>
+                  <a
+                    id="hero-cmd-action"
+                    class="mono link-accent hero-cmd-link"
+                    href="https://github.com/rowanellis-113/quickjs-turbo/pkgs/container/quickjs-turbo"
+                    target="_blank"
+                    rel="noopener"
+                    >GHCR ↗</a
+                  >
+                </div>
+              </div>
+              <div class="hero-cmd-bar">
+                <span class="hero-cmd-prompt mono" aria-hidden="true">$</span>
+                <code class="hero-cmd-text mono" id="hero-cmd-code"
+                  >docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js</code
+                >
+                <button type="button" class="copy-btn hero-cmd-copy" id="hero-cmd-copy">Copy</button>
+              </div>
+              <div class="hero-cmd-foot">
+                <span>Disable JIT without rebuilding: <code>qjs --no-jit</code> or <code>QJS_TURBO_OPT_JIT_OFF</code>.</span>
               </div>
             </div>
           </div>
 
-          <section class="comparison" id="comparison" aria-labelledby="release-heading">
-            <div class="comparison-heading">
+          <!-- 10-Target Overview -->
+          <div class="overview-card" id="overview-card">
+            <div class="overview-head">
               <div>
-                <span id="release-build" class="mono"></span>
-                <h2 id="release-heading">V8-v7 with and without JIT</h2>
+                <div class="section-kicker" id="suite-build">v0.18.0-turbo.6</div>
+                <h2>V8-v7 speedup vs QuickJS-NG 0.18.0</h2>
               </div>
-              <div class="segmented-tabs" role="group" aria-label="Execution target">
-                <button type="button" class="seg-btn" id="release-linux" aria-pressed="true">Linux x86-64</button>
-                <button type="button" class="seg-btn" id="release-wasm" aria-pressed="false">WASI · Wasmtime 48</button>
+              <div class="legend-row" aria-label="Color legend">
+                <span class="legend-item"><i class="swatch sw-jit"></i>Default (JIT / L2)</span>
+                <span class="legend-item"><i class="swatch sw-off"></i>Same binary --no-jit</span>
+                <span class="legend-item"><i class="swatch sw-ng"></i>1.0× NG 0.18.0</span>
               </div>
             </div>
-            <div id="release-results" aria-live="polite"></div>
-            <div class="comparison-footer">
-              <span>Ryzen 3 3300X · WSL2 · CPU 2 · Four runs per mode · Median of process peaks</span>
-              <a id="release-report" class="link-accent">Report, raw samples and hashes ↗</a>
+            <div id="overview-matrix" class="overview-matrix" aria-live="polite"></div>
+            <div class="overview-foot">
+              <span>Select a target to inspect its memory profile and per-workload timings below.</span>
+              <a id="overview-report-link" class="link-accent mono" target="_blank" rel="noopener">Full report ↗</a>
             </div>
-          </section>
-          <details class="compact-details metric-details">
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Interactive Benchmark Lab (Unified Target + Scatter + Workload Explorer) -->
+      <section class="section" id="benchmarks">
+        <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">turbo.6 · Per-target measurements</div>
+              <h2>Benchmarks by target</h2>
+              <p>Same-host medians across V8-v7, Micro 56, JetStream, C → JS, and peak process memory.</p>
+            </div>
+            <div class="target-select-wrap">
+              <label class="suite-picker sr-only-desktop" for="suite-target">
+                Target
+                <select id="suite-target"></select>
+              </label>
+              <a id="suite-report" class="btn btn-secondary btn-sm mono" target="_blank" rel="noopener">Report ↗</a>
+            </div>
+          </div>
+
+          <!-- Grouped Target Pills -->
+          <div class="target-pills-bar" id="target-pills" role="tablist" aria-label="Benchmark target"></div>
+
+          <!-- Live turbo.6 Panel -->
+          <div class="lab-stage" id="comparison">
+            <div class="lab-meta-bar">
+              <span id="suite-host" class="mono"></span>
+              <button type="button" class="link-btn mono" id="share-view-btn">Copy link</button>
+            </div>
+            <div id="suite-results" aria-live="polite"></div>
+          </div>
+
+          <!-- Per-Workload Cases -->
+          <div class="workload-card" id="platforms">
+            <div class="workload-head">
+              <div class="segmented-tabs" role="tablist" aria-label="Benchmark suite" id="case-tabs"></div>
+              <div class="rw-controls">
+                <label class="suite-picker">Compare with <select id="case-peer"></select></label>
+                <label class="suite-picker">
+                  Order
+                  <select id="case-sort">
+                    <option value="default">Suite order</option>
+                    <option value="ratio-desc">Highest ratio ↓</option>
+                    <option value="ratio-asc">Lowest ratio ↑</option>
+                  </select>
+                </label>
+                <label class="suite-picker sr-only">Target <select id="case-target"></select></label>
+                <a class="link-accent mono" id="case-source" target="_blank" rel="noopener">Report ↗</a>
+              </div>
+            </div>
+            <div id="case-results" aria-live="polite"></div>
+          </div>
+
+          <!-- Separate Same-Binary C->JS & Wasmtime RSS Verification -->
+          <details class="compact-details metric-details" id="mode-study">
             <summary>
-              <span>Archive · turbo.4 interpreter · Linux x86-64 and Node.js --jitless</span>
-              <span class="mono details-hint">Charts ▾</span>
+              <span>Same-binary session receipt · 32-block Linux C → JS &amp; Wasmtime host RSS</span>
+              <span class="mono details-hint">Expand ▾</span>
             </summary>
-            <div class="comparison" id="interpreter-comparison">
+            <div class="details-body">
               <div class="comparison-heading">
-                <h2>Throughput and peak memory</h2>
-                <span class="mono" id="comparison-build"></span>
-              </div>
-              <div class="comparison-body">
-                <div class="figure">
-                  <div class="axis-label">V8-v7 score ↑</div>
-                  <div class="plot" id="plot" role="group" aria-label="V8-v7 score by peak resident memory. Choose an engine to compare with Turbo."></div>
-                  <div class="axis-label x-label">Peak process RSS (MiB) →</div>
-                </div>
-                <div class="compare-panel">
-                  <label for="peer-select">Compare QuickJS-Turbo with</label>
-                  <select id="peer-select"></select>
-                  <div aria-live="polite" id="peer-summary"></div>
-                </div>
-              </div>
-              <div class="comparison-footer">
-                <span>Ryzen 3 3300X · WSL2 · CPU 2 · Median of four V8-v7 runs per engine</span>
-                <a href="#platforms" class="link-accent">Compare targets ↓</a>
-              </div>
-            </div>
-            <div class="details-body hero-chart-card">
-              <div class="segmented-tabs" id="hero-metric-tabs" role="tablist" aria-label="Linux benchmark metric"></div>
-              <div class="panel-header compact">
                 <div>
-                  <h2 class="panel-title" id="hero-title">V8-v7 score</h2>
-                  <p class="panel-subtitle" id="hero-cohort">
-                    v0.18.0-turbo.4 · Linux x86-64 · Ryzen 3 3300X · CPU 2
-                  </p>
+                  <span id="release-build" class="mono muted-mono"></span>
+                  <h3 id="release-heading" class="panel-title">Four alternating blocks per mode</h3>
                 </div>
-                <span class="badge" id="hero-badge">Higher is better</span>
+                <div class="segmented-tabs" role="group" aria-label="Execution target">
+                  <button type="button" class="seg-btn active" id="release-linux" aria-pressed="true">Linux x86-64</button>
+                  <button type="button" class="seg-btn" id="release-wasm" aria-pressed="false">WASI · Wasmtime 48</button>
+                </div>
               </div>
-              <div class="bar-list" id="hero-bars"></div>
-              <div class="bar-footnote">
-                <span id="hero-footnote">Median of four runs per engine.</span>
-                <a
-                  id="hero-report-link"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md"
-                  target="_blank"
-                  rel="noopener"
-                  class="mono link-accent"
-                  >Report and hashes ↗</a
-                >
+              <div id="release-results" aria-live="polite"></div>
+              <div class="comparison-footer">
+                <span>Ryzen 3 3300X · WSL2 · CPU 2 · Median of fresh-process peaks</span>
+                <a id="release-report" class="link-accent mono" target="_blank" rel="noopener">Report, raw samples &amp; hashes ↗</a>
               </div>
             </div>
           </details>
         </div>
       </section>
 
-      <!-- Architecture -->
-      <section class="section" id="architecture">
+      <!-- 3. WebAssembly · WASM32_TURBO Spotlight -->
+      <section class="section" id="wasi">
         <div class="container">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">turbo.6 · WASM32_TURBO</div>
+              <h2>WebAssembly on WASI</h2>
+              <p>
+                Standalone Wasmtime runs Tier-0 under <code>AUTO</code>.
+                Node.js binds the Layer 2 compiler via <code>QJS_WasmJitBindHost</code>.
+              </p>
+            </div>
+            <a
+              class="btn btn-secondary btn-sm mono"
+              href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md"
+              target="_blank"
+              rel="noopener"
+              >WASI guide ↗</a
+            >
+          </div>
+
+          <div class="wasi-grid">
+            <div class="panel-card" id="wasi-visual"></div>
+            <div class="panel-card">
+              <div class="panel-header compact">
+                <div>
+                  <h3 class="panel-title">Wasmtime 48 vs Node.js 24</h3>
+                  <p class="panel-subtitle">Same wasm32-wasi binary · AUTO vs --no-jit vs NG 0.18.0</p>
+                </div>
+              </div>
+              <div id="current-wasi" class="table-wrap"></div>
+              <p class="suite-footnote">
+                On Node.js WASI, Layer 2 cut Micro 56 time by <strong>1.30×</strong> over JIT off
+                (<strong>1.71×</strong> vs NG), but added compile time on JetStream-11 and npm100.
+                See the <a class="link-accent" href="#mode-study" id="wasi-jump-rss">separate Wasmtime test</a>
+                for host memory.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Real-World 100 npm Packages -->
+      <section class="section" id="packages">
+        <div class="container" id="realworld">
+          <div class="section-row">
+            <div class="section-head">
+              <div class="section-kicker">turbo.6 · 100 npm packages</div>
+              <h2>100 npm packages</h2>
+              <p>
+                Geometric mean time across packages matching Node.js digests.
+                Select a host row to inspect individual packages.
+              </p>
+            </div>
+            <a class="btn btn-secondary btn-sm mono" id="suite-package-report" target="_blank" rel="noopener">Package report ↗</a>
+          </div>
+
+          <div id="suite-packages" class="table-wrap host-overview-wrap"></div>
+          <p class="suite-footnote">
+            Windows CRLF line endings changed the <code>ini</code> digest on Windows and Node.js WASI (99 matches).
+            MSVC QuickJS-NG hit its stack limit on <code>ajv</code> (98 matches).
+          </p>
+
+          <div class="pkg-explorer">
+            <div class="pkg-toolbar">
+              <label class="suite-picker">Host <select id="package-target"></select></label>
+              <label class="suite-picker">
+                Compare with
+                <select id="package-peer">
+                  <option value="ng">NG 0.18.0</option>
+                  <option value="nojit">JIT off</option>
+                  <option value="bellard">Bellard</option>
+                </select>
+              </label>
+              <label class="suite-picker">Category <select id="package-category"></select></label>
+              <label class="suite-picker">
+                Sort
+                <select id="package-sort">
+                  <option value="ratio-desc">Highest ratio ↓</option>
+                  <option value="ratio-asc">Lowest ratio ↑</option>
+                  <option value="turbo-asc">Fastest default ↑</option>
+                  <option value="name">Name</option>
+                </select>
+              </label>
+              <input type="search" id="package-query" aria-label="Find a package" placeholder="Find a package" />
+            </div>
+
+            <div class="rw-grid" id="package-insights">
+              <div class="panel-card">
+                <h3 class="panel-title" id="package-dist-title">NG time / Default time</h3>
+                <div id="package-count" class="panel-subtitle" aria-live="polite"></div>
+                <div id="package-distribution"></div>
+              </div>
+              <div class="panel-card">
+                <h3 class="panel-title">By category</h3>
+                <div class="panel-subtitle">Geometric mean speedup · click to filter</div>
+                <div id="package-groups"></div>
+              </div>
+            </div>
+
+            <div id="package-cases" class="table-wrap pkg-table-wrap" tabindex="0" aria-label="Package timings in milliseconds"></div>
+            <p class="suite-footnote">
+              A dash marks a missing or mismatched output. Bellard on Node.js WASI recorded 0 ms for <code>arktype</code> and is omitted from ratios.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Embedding, Peak Memory & ABI Controls -->
+      <section class="section" id="embedding">
+        <div class="container" id="architecture">
           <div class="section-head">
             <div class="section-kicker">Embedding · QuickJS-NG 0.18.0 C ABI</div>
-            <h2>What the host controls</h2>
+            <h2>Host controls and memory</h2>
+            <p>Memory limits, custom allocators, QBC v2 lazy loading, and peak RSS with JIT on and off.</p>
           </div>
 
           <div class="feature-grid">
             <article class="feature-card">
               <span class="feature-tag">JS_SetMemoryLimit</span>
-              <h3>Set a budget for each runtime</h3>
-              <p>Contexts in one runtime share its memory budget. Use separate runtimes when workers need independent limits.</p>
+              <h3>Per-runtime budgets</h3>
+              <p>Contexts in one runtime share its budget. Create separate runtimes when workers need isolated limits.</p>
             </article>
             <article class="feature-card">
               <span class="feature-tag">JS_NewRuntime2</span>
-              <h3>Use your own allocator</h3>
-              <p>Custom allocators can opt into fast pools. A nonzero memory limit stops pool growth. Call <code>JS_PurgePropertyIC</code> between requests to release idle pools.</p>
+              <h3>Custom allocators</h3>
+              <p>Opt in to fast pools with <code>QJS_TURBO_OPT_FAST_POOLS_ON</code>. A nonzero limit stops pool growth. Call <code>JS_PurgePropertyIC</code> between requests.</p>
             </article>
             <article class="feature-card">
               <span class="feature-tag">QBC v2</span>
-              <h3>Load bytecode on demand</h3>
-              <p>Map a bundle into memory and load functions as the application calls them. Workers can share read-only data.</p>
-              <a class="link-accent" href="#memory">Cold-start measurements ↓</a>
+              <h3>On-demand bytecode</h3>
+              <p>5% active of a 1,000-module bundle (turbo.3): boot heap fell <strong>3.76 → 1.45 MiB</strong> and load time <strong>2.88 → 0.57 ms</strong>.</p>
+              <div class="mini-boot-bars">
+                <div class="boot-row"><span>Heap</span><i style="--fill: 38.6%"></i><b class="mono">−61%</b></div>
+                <div class="boot-row"><span>Load</span><i style="--fill: 19.8%"></i><b class="mono">−80%</b></div>
+              </div>
             </article>
             <article class="feature-card">
-              <span class="feature-tag">Chrome DevTools Protocol</span>
-              <h3>Debug embedded scripts</h3>
-              <p>Attach DevTools to a native inspector or forward CDP messages through a host bridge on WASI. Set breakpoints and inspect the heap.</p>
-              <a class="link-accent" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md">Debugger guide ↗</a>
+              <span class="feature-tag">W^X &amp; CDP</span>
+              <h3>No-JIT mode and debugger</h3>
+              <p>Disable JIT without rebuilding via <code>--no-jit</code> or <code>QJS_TURBO_OPT_JIT_OFF</code>. Attach Chrome DevTools natively or over a WASI bridge.</p>
+              <a class="link-accent mono" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md" target="_blank" rel="noopener">Debugger guide ↗</a>
             </article>
           </div>
 
-          <details class="compact-details" id="abi-jit" style="margin-top: 16px">
+          <!-- Peak Memory Visual + Table -->
+          <div class="panel-card memory-panel" id="memory">
+            <div class="panel-header compact">
+              <div>
+                <h3 class="panel-title">Peak process memory during V8-v7</h3>
+                <p class="panel-subtitle">Median across 4 runs (MiB ↓). Cyan = JIT off · Amber = extra memory used with JIT on.</p>
+              </div>
+              <span class="badge">Peak RSS / Working Set</span>
+            </div>
+            <div class="memory-split">
+              <div id="memory-visual" class="memory-visual"></div>
+              <div id="current-memory" class="table-wrap"></div>
+            </div>
+          </div>
+
+          <details class="compact-details" id="abi-jit" style="margin-top: 14px">
             <summary>
-              <span>ABI details and Baseline JIT (TJIT / RJIT / WJIT)</span>
+              <span>ABI contract &amp; Baseline JIT details (TJIT / RJIT / WJIT)</span>
               <span class="mono details-hint">Expand ▾</span>
             </summary>
             <div class="details-body">
@@ -192,16 +392,16 @@
                   <h4 class="details-heading">Native VM &amp; ABI</h4>
                   <ul class="inspector-list">
                     <li>The <span class="mono">quickjs.h</span> ABI matches QuickJS-NG 0.18.0. RegExp literals with 255–65,535 captures need an updated v29 reader.</li>
-                    <li>Before calls, finalizers and GC safepoints, the VM writes the register state back to the frame.</li>
+                    <li>Before calls, finalizers and GC safepoints, the VM writes register state back to the frame.</li>
                     <li>Build with <code>-DQJS_BASELINE_JIT=OFF</code> to omit native JIT code. CET-enabled Linux x86-64 builds emit <span class="mono">endbr64</span> at indirect targets.</li>
                   </ul>
                 </div>
                 <div>
                   <h4 class="details-heading">Execution modes in turbo.6</h4>
                   <ul class="inspector-list">
-                    <li>On supported native targets, TJIT compiles JavaScript and RJIT compiles regular expressions. Code pages switch from writable to executable access.</li>
+                    <li>On supported native targets, TJIT compiles hot JavaScript and RJIT compiles regular expressions. Code pages alternate strictly between writable and executable.</li>
                     <li>Pass <code>--no-jit</code>, set <code>QJS_TURBO_OPT_JIT_OFF</code> via <code>QJS_SetTurboDefaults</code> / <code>JS_SetRuntimeTurboOptions</code>, or set <code>QJS_BASELINE_JIT=0</code> when your host disallows executable allocations.</li>
-                    <li>Both Wasm32 backends support WJIT. Pass <code>--no-jit</code>, set <code>QJS_TURBO_OPT_JIT_OFF</code>, or set <code>QJS_WASM_JIT=0</code> in the guest to turn it off.</li>
+                    <li>Standalone <code>WASM32_TURBO</code> runs Tier-0 until a host binds the Layer 2 compiler. Set <code>QJS_WASM_JIT=0</code> in the guest to disable WJIT.</li>
                   </ul>
                   <a
                     id="abi-doc-link"
@@ -218,158 +418,16 @@
         </div>
       </section>
 
-      <!-- Platform Benchmarks -->
-      <section class="section" id="platforms">
-        <div class="container">
-          <div class="section-row">
-            <div class="section-head">
-              <div class="section-kicker">Archive · turbo.4 · December 19, 2026</div>
-              <h2>Interpreter performance by target</h2>
-              <p>Each host ran turbo.4 and turbo.3. Ratios above 1× favor Turbo. Positive C→JS deltas mean slower calls.</p>
-            </div>
-            <div
-              class="segmented-tabs platform-tabs"
-              id="platform-tabs"
-              role="tablist"
-              aria-label="Platform and toolchain"
-            ></div>
-          </div>
-
-          <div id="platform-panel"></div>
-        </div>
-      </section>
-
-      <!-- WebAssembly WASM32_TURBO -->
-      <section class="section" id="wasm">
-        <div class="container">
-          <div class="section-row">
-            <div class="section-head">
-              <div class="section-kicker">Archive · turbo.4 · WASM32_TURBO</div>
-              <h2>WebAssembly on WASI</h2>
-              <p>Node.js 24 and Wasmtime 48 ran one module with default flags. RSS includes the host. Linear memory counts guest pages.</p>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center">
-              <button type="button" class="btn btn-primary btn-sm" id="wasm-open-tab">WASI results</button>
-              <a
-                id="wasm-report-link"
-                class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md"
-                target="_blank"
-                rel="noopener"
-                >Report ↗</a
-              >
-            </div>
-          </div>
-          <div id="wasm-spotlight"></div>
-        </div>
-      </section>
-
-      <!-- Real-World JS · 100 npm Packages -->
-      <section class="section" id="realworld">
-        <div class="container">
-          <div class="section-row">
-            <div class="section-head">
-              <div class="section-kicker">Archive · turbo.4 · JavaScript and TypeScript</div>
-              <h2>100 npm packages</h2>
-              <p id="rw-subtitle">
-                All 100 package digests matched Node.js. The nine upstream suites are from turbo.3.
-              </p>
-            </div>
-            <div class="rw-controls">
-              <div
-                class="segmented-tabs"
-                id="rw-peer-tabs"
-                role="tablist"
-                aria-label="npm100 reference engine"
-              ></div>
-              <a
-                id="rw-report-link"
-                class="btn btn-secondary btn-sm mono"
-                href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/realworld-npm100.md"
-                target="_blank"
-                rel="noopener"
-                >Report ↗</a
-              >
-            </div>
-          </div>
-
-          <div class="kpi-strip rw-kpis" id="rw-kpis"></div>
-
-          <div class="rw-grid">
-            <div class="panel-card" id="rw-categories-panel"></div>
-            <div class="panel-card" id="rw-dist-panel"></div>
-          </div>
-
-          <details class="compact-details rw-drawer" id="rw-drawer">
-            <summary>
-              <span id="rw-drawer-title">Package timings and upstream tests</span>
-              <span class="mono details-hint" id="rw-drawer-hint">100 libraries · Expand ▾</span>
-            </summary>
-            <div class="details-body" id="rw-drawer-body"></div>
-          </details>
-        </div>
-      </section>
-
-      <!-- Startup and compilation -->
-      <section class="section" id="memory">
-        <div class="container">
-          <div class="section-row">
-            <div class="section-head">
-              <div class="section-kicker">Cold start · v0.18.0-turbo.3 · Linux x86-64</div>
-              <h2>How much of a bundle loads at startup?</h2>
-              <p>The workload used 5% of a 1,000-module bundle. QBC v2 loaded 51 of 1,001 functions. Both formats ran five times on the same core. Values are means.</p>
-            </div>
-            <a class="btn btn-secondary btn-sm" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.3.md">Measurement notes ↗</a>
-          </div>
-          <div class="feature-grid">
-            <article class="feature-card">
-              <h3>Boot heap</h3>
-              <div class="boot-row">Legacy <span style="--fill: 100%"></span>3.76 MiB</div>
-              <div class="boot-row">QBC v2 <span style="--fill: 38.6%"></span>1.45 MiB</div>
-            </article>
-            <article class="feature-card">
-              <h3>Load time</h3>
-              <div class="boot-row">Legacy <span style="--fill: 100%"></span>2.88 ms</div>
-              <div class="boot-row">QBC v2 <span style="--fill: 19.8%"></span>0.57 ms</div>
-            </article>
-          </div>
-
-          <details class="compact-details metric-details">
-            <summary>
-              <span>Archive · Heap after compilation · v0.17.0-turbo.9</span>
-              <span class="mono details-hint">Bundles ▾</span>
-            </summary>
-            <div class="details-body">
-              <div class="section-row">
-                <div class="section-head">
-                  <div class="section-kicker">Archive · v0.17.0-turbo.9</div>
-                  <h2>Heap after compilation</h2>
-                  <p id="cm-subtitle">
-                    Retained heap after compiling each bundle and running <code>std.gc()</code>.
-                  </p>
-                </div>
-                <a
-                  id="cm-receipt-link"
-                  class="btn btn-secondary btn-sm mono"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json"
-                  target="_blank"
-                  rel="noopener"
-                  >Raw JSON ↗</a
-                >
-              </div>
-              <div id="compiler-memory-grid" class="cm-grid"></div>
-            </div>
-          </details>
-        </div>
-      </section>
-
-      <!-- Historical Version Trajectory -->
+      <!-- 6. Release History -->
       <section class="section" id="history">
         <div class="container">
           <div class="section-head">
-            <div class="section-kicker">Linux x86-64 · Interpreter archive</div>
-            <h2>V8-v7 by build</h2>
-            <p>Turbo.3 and turbo.4 share a test session. The turbo.6 runtime comparison uses a separate scale and session.</p>
+            <div class="section-kicker">Linux x86-64 · Release history</div>
+            <h2>V8-v7 by release</h2>
+            <p>
+              The default switched from interpreter to JIT at <code>turbo.5</code>.
+              Select a release point to inspect its subtest ratios and session NG control.
+            </p>
           </div>
 
           <div class="history-grid">
@@ -383,53 +441,175 @@
               </div>
               <div id="history-chart"></div>
             </div>
-
             <div class="panel-card" id="version-inspector"></div>
           </div>
         </div>
       </section>
 
-      <!-- Quick Start -->
+      <!-- 7. Quick Start -->
       <section class="section" id="quickstart">
         <div class="container">
           <div class="section-row">
             <div class="section-head">
-              <div class="section-kicker">Build and integration</div>
+              <div class="section-kicker">Build &amp; integration</div>
               <h2>Quick start</h2>
-              <p>Link <code>quickjs-turbo::qjs</code>. Include <code>quickjs.h</code> for the C API and <code>quickjs-turbo.h</code> for extensions.</p>
+              <p>Link <code>quickjs-turbo::qjs</code>. Include <code>quickjs.h</code> for the upstream C API and <code>quickjs-turbo.h</code> for runtime controls.</p>
             </div>
             <div class="segmented-tabs" id="qs-tabs" role="tablist" aria-label="Quick start snippet"></div>
           </div>
 
-          <div class="hero-cmd" id="hero-cmd">
-            <div class="hero-cmd-top">
-              <div class="hero-cmd-tabs" id="hero-cmd-tabs" role="tablist" aria-label="Run, debug or download an SDK"></div>
-              <div class="hero-cmd-meta">
-                <select id="hero-sdk-select" class="hero-sdk-select mono" aria-label="SDK target" hidden></select>
-                <a
-                  id="hero-cmd-action"
-                  class="mono link-accent hero-cmd-link"
-                  href="https://github.com/rowanellis-113/quickjs-turbo/pkgs/container/quickjs-turbo"
-                  target="_blank"
-                  rel="noopener"
-                  >GHCR ↗</a
-                >
-              </div>
-            </div>
-            <div class="hero-cmd-bar">
-              <span class="hero-cmd-prompt mono" aria-hidden="true">$</span>
-              <code class="hero-cmd-text mono" id="hero-cmd-code">docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js</code>
-              <button type="button" class="copy-btn hero-cmd-copy" id="hero-cmd-copy">Copy</button>
-            </div>
-          </div>
-
           <div class="code-card">
             <div class="code-toolbar">
-              <span id="qs-filename">CMakeLists.txt</span>
+              <span id="qs-filename" class="mono">CMakeLists.txt</span>
               <button type="button" class="copy-btn" id="qs-copy">Copy</button>
             </div>
             <pre><code id="qs-code"></code></pre>
           </div>
+        </div>
+      </section>
+
+      <!-- 8. Single Unified Historical Archive -->
+      <section class="section section-archive" id="archive">
+        <div class="container">
+          <details class="compact-details archive-drawer" id="historical-archive">
+            <summary>
+              <span>Archived benchmarks · turbo.4 interpreter, WASI footprint, npm100 and turbo.9 compiler heap</span>
+              <span class="mono details-hint">Expand ▾</span>
+            </summary>
+            <div class="details-body">
+              <div class="archive-tabs-bar">
+                <div class="segmented-tabs" id="archive-tabs" role="tablist" aria-label="Historical archive view">
+                  <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-archive-tab="interpreter">turbo.4 Interpreter</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-archive-tab="platforms">turbo.4 Platforms &amp; WASI</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-archive-tab="npm100">turbo.4 100 npm</button>
+                  <button type="button" class="seg-btn" role="tab" aria-selected="false" data-archive-tab="compiler">turbo.9 Compiler Heap</button>
+                </div>
+              </div>
+
+              <!-- Archive Pane 1: turbo.4 Interpreter & Node --jitless -->
+              <div class="archive-pane" data-archive-pane="interpreter">
+                <div class="comparison-heading">
+                  <div>
+                    <h3 class="panel-title">Throughput &amp; peak memory (turbo.4 interpreter)</h3>
+                    <span class="mono muted-mono" id="comparison-build"></span>
+                  </div>
+                  <a
+                    id="hero-report-link"
+                    href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md"
+                    target="_blank"
+                    rel="noopener"
+                    class="mono link-accent"
+                    >Report &amp; hashes ↗</a
+                  >
+                </div>
+                <div class="comparison-body">
+                  <div class="figure">
+                    <div class="axis-label">V8-v7 score ↑</div>
+                    <div class="plot" id="plot" role="group" aria-label="turbo.4 V8-v7 score by peak RSS"></div>
+                    <div class="axis-label x-label">Peak process RSS (MiB) →</div>
+                  </div>
+                  <div class="compare-panel">
+                    <label for="peer-select">Compare QuickJS-Turbo (turbo.4) with</label>
+                    <select id="peer-select"></select>
+                    <div aria-live="polite" id="peer-summary"></div>
+                  </div>
+                </div>
+                <div class="hero-chart-card">
+                  <div class="segmented-tabs" id="hero-metric-tabs" role="tablist" aria-label="turbo.4 Linux metric"></div>
+                  <div class="panel-header compact">
+                    <div>
+                      <h4 class="panel-title" id="hero-title">V8-v7 score</h4>
+                      <p class="panel-subtitle" id="hero-cohort">v0.18.0-turbo.4 · Linux x86-64</p>
+                    </div>
+                    <span class="badge" id="hero-badge">Higher is better</span>
+                  </div>
+                  <div class="bar-list" id="hero-bars"></div>
+                  <div class="bar-footnote"><span id="hero-footnote">Median of four runs per engine.</span></div>
+                </div>
+              </div>
+
+              <!-- Archive Pane 2: turbo.4 Platforms & WASI Footprint -->
+              <div class="archive-pane" data-archive-pane="platforms" hidden>
+                <div class="section-row">
+                  <div>
+                    <h3 class="panel-title">turbo.4 Interpreter targets &amp; WASI footprint</h3>
+                    <p class="panel-subtitle">Eight archived targets including binary size (-Oz+gz) and 64 KiB linear memory pages.</p>
+                  </div>
+                  <div class="segmented-tabs platform-tabs" id="platform-tabs" role="tablist" aria-label="Archived platform"></div>
+                </div>
+                <div id="platform-panel"></div>
+                <div style="margin-top: 18px">
+                  <div class="section-row">
+                    <div>
+                      <h4 class="panel-title">WASI Binary Size &amp; Linear Memory Spotlight (turbo.4)</h4>
+                      <p class="panel-subtitle">wasi-sdk-34 Clang 23.1.0 -O3 · Node v24 &amp; Wasmtime 48</p>
+                    </div>
+                    <a
+                      id="wasm-report-link"
+                      class="btn btn-secondary btn-sm mono"
+                      href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md"
+                      target="_blank"
+                      rel="noopener"
+                      >WASI report ↗</a
+                    >
+                  </div>
+                  <div id="wasm-spotlight"></div>
+                </div>
+              </div>
+
+              <!-- Archive Pane 3: turbo.4 100 npm Packages -->
+              <div class="archive-pane" data-archive-pane="npm100" hidden>
+                <div class="section-row">
+                  <div>
+                    <h3 class="panel-title">turbo.4 100 npm packages &amp; upstream suites</h3>
+                    <p class="panel-subtitle" id="rw-subtitle">All 100 package digests matched Node.js.</p>
+                  </div>
+                  <div class="rw-controls">
+                    <div class="segmented-tabs" id="rw-peer-tabs" role="tablist" aria-label="Archived package peer"></div>
+                    <a
+                      id="rw-report-link"
+                      class="btn btn-secondary btn-sm mono"
+                      href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/realworld-npm100.md"
+                      target="_blank"
+                      rel="noopener"
+                      >Report ↗</a
+                    >
+                  </div>
+                </div>
+                <div class="kpi-strip rw-kpis" id="rw-kpis"></div>
+                <div class="rw-grid">
+                  <div class="panel-card" id="rw-categories-panel"></div>
+                  <div class="panel-card" id="rw-dist-panel"></div>
+                </div>
+                <details class="compact-details rw-drawer" id="rw-drawer">
+                  <summary>
+                    <span id="rw-drawer-title">Package timings &amp; upstream tests</span>
+                    <span class="mono details-hint" id="rw-drawer-hint">100 libraries · Expand ▾</span>
+                  </summary>
+                  <div class="details-body" id="rw-drawer-body"></div>
+                </details>
+              </div>
+
+              <!-- Archive Pane 4: turbo.9 Compiler Heap -->
+              <div class="archive-pane" data-archive-pane="compiler" hidden>
+                <div class="section-row">
+                  <div>
+                    <h3 class="panel-title">Retained heap after compilation (v0.17.0-turbo.9)</h3>
+                    <p class="panel-subtitle" id="cm-subtitle">Retained heap after compiling each bundle and running <code>std.gc()</code>.</p>
+                  </div>
+                  <a
+                    id="cm-receipt-link"
+                    class="btn btn-secondary btn-sm mono"
+                    href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.9/compiler-memory-bundles.json"
+                    target="_blank"
+                    rel="noopener"
+                    >Raw JSON ↗</a
+                  >
+                </div>
+                <div id="compiler-memory-grid" class="cm-grid"></div>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
     </main>
@@ -441,13 +621,36 @@
         </div>
         <div class="footer-links">
           <a href="https://github.com/rowanellis-113/quickjs-turbo" target="_blank" rel="noopener">Repository</a>
-          <a id="footer-release-link" href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6" target="_blank" rel="noopener">Release v0.18.0-turbo.6</a>
-          <a id="footer-audit-link" href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md" target="_blank" rel="noopener">turbo.4 audit</a>
-          <a href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml" target="_blank" rel="noopener">Test262 CI</a>
+          <a
+            id="footer-release-link"
+            href="https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6"
+            target="_blank"
+            rel="noopener"
+            >Release v0.18.0-turbo.6</a
+          >
+          <a
+            href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md"
+            target="_blank"
+            rel="noopener"
+            >turbo.6 report</a
+          >
+          <a
+            id="footer-audit-link"
+            href="https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md"
+            target="_blank"
+            rel="noopener"
+            >turbo.4 audit archive</a
+          >
+          <a
+            href="https://github.com/rowanellis-113/quickjs-turbo/actions/workflows/test262.yml"
+            target="_blank"
+            rel="noopener"
+            >Test262 CI</a
+          >
         </div>
       </div>
     </footer>
 
-    <script type="module" src="./app.js?v=20270102b"></script>
+    <script type="module" src="./app.js?v=20270102d"></script>
   </body>
 </html>

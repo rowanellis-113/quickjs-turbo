@@ -1016,6 +1016,72 @@
         "Splay": 4214.0,
         "NavierStokes": 3399.0
       }
+    },
+    {
+      "version": "v0.18.0-turbo.5",
+      "shortLabel": "0.18-t.5",
+      "date": "2026-12-31",
+      "measurement": "Linux x86-64 · TJIT + RJIT (519b40b5)",
+      "baselineVersion": "0.18.0",
+      "v8Score": 3231.5,
+      "baselineV8Score": 1007.5,
+      "ratioVsNg": 3.2074441687344915,
+      "offScore": 2067.5,
+      "peakRssKiB": 213680.0,
+      "summary": "JIT off scored 2,067.5 in the same session. Default scored 1.56× as high.",
+      "subtests": {
+        "Richards": 2431.0,
+        "DeltaBlue": 2028.5,
+        "Crypto": 2864.0,
+        "RayTrace": 3618.5,
+        "EarleyBoyer": 2972.0,
+        "RegExp": 3409.5,
+        "Splay": 5094.5,
+        "NavierStokes": 4505.0
+      },
+      "baselineSubtests": {
+        "Richards": 621.5,
+        "DeltaBlue": 716.5,
+        "Crypto": 794.5,
+        "RayTrace": 1191.5,
+        "EarleyBoyer": 1599.5,
+        "RegExp": 335.0,
+        "Splay": 2447.5,
+        "NavierStokes": 1786.5
+      }
+    },
+    {
+      "version": "v0.18.0-turbo.6",
+      "shortLabel": "0.18-t.6",
+      "date": "2027-01-02",
+      "measurement": "Linux x86-64 · TJIT + RJIT (61fc72b1)",
+      "baselineVersion": "0.18.0",
+      "v8Score": 3839.8,
+      "baselineV8Score": 1160.6,
+      "ratioVsNg": 3.3084611407892472,
+      "offScore": 2291.3,
+      "peakRssKiB": 213504.0,
+      "summary": "JIT off scored 2,291.3 in the same session. Default scored 1.68× as high.",
+      "subtests": {
+        "Richards": 2690.0,
+        "DeltaBlue": 2401.0,
+        "Crypto": 3631.0,
+        "RayTrace": 4404.0,
+        "EarleyBoyer": 3438.5,
+        "RegExp": 4635.5,
+        "Splay": 5842.5,
+        "NavierStokes": 4980.0
+      },
+      "baselineSubtests": {
+        "Richards": 745.0,
+        "DeltaBlue": 793.0,
+        "Crypto": 907.0,
+        "RayTrace": 1350.0,
+        "EarleyBoyer": 1889.0,
+        "RegExp": 377.0,
+        "Splay": 3098.5,
+        "NavierStokes": 2050.5
+      }
     }
   ],
   "platforms": {
@@ -3469,5 +3535,411 @@
       }
     ],
     "upstreamVersion": "0.17.0"
+  },
+  "releaseSuite": {
+    "linux-x86_64": {
+      "label": "Linux x86-64",
+      "host": "AMD Ryzen 3 3300X · WSL2 Ubuntu · CPU 2",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "95/100",
+      "engines": {
+        "turbo": {
+          "score": 3839.8,
+          "peakMiB": 208.5,
+          "micro": 19.24,
+          "jet": 79.94,
+          "packages": 100,
+          "npm": 21.09
+        },
+        "nojit": {
+          "score": 2291.3,
+          "peakMiB": 182.6,
+          "micro": 33.95,
+          "jet": 134.86,
+          "packages": 100,
+          "npm": 33.36
+        },
+        "ng": {
+          "score": 1160.6,
+          "peakMiB": 154.5,
+          "micro": 61.5,
+          "jet": 223.4,
+          "packages": 100,
+          "npm": 45.22
+        },
+        "bellard": {
+          "score": 1324.2,
+          "peakMiB": 146.1,
+          "micro": 59.67,
+          "jet": 200.57,
+          "packages": 99,
+          "npm": 40.69
+        }
+      }
+    },
+    "linux-arm64": {
+      "label": "Linux ARM64",
+      "host": "AWS Graviton2 (Neoverse-N1) · Ubuntu · CPU 1",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "90/100",
+      "engines": {
+        "turbo": {
+          "score": 2288.0,
+          "peakMiB": 209.3,
+          "micro": 27.31,
+          "jet": 154.27,
+          "packages": 100,
+          "npm": 38.03
+        },
+        "nojit": {
+          "score": 1292.7,
+          "peakMiB": 182.1,
+          "micro": 53.58,
+          "jet": 216.97,
+          "packages": 100,
+          "npm": 52.97
+        },
+        "ng": {
+          "score": 712.4,
+          "peakMiB": 155.1,
+          "micro": 103.91,
+          "jet": 345.78,
+          "packages": 100,
+          "npm": 65.7
+        },
+        "bellard": {
+          "score": 838.2,
+          "peakMiB": 147.4,
+          "micro": 96.5,
+          "jet": 300.05,
+          "packages": 99,
+          "npm": 57.17
+        }
+      }
+    },
+    "android-x86_64": {
+      "label": "Android x86-64",
+      "host": "AMD Ryzen 3 3300X · WSL2 · static Bionic · CPU 2",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "94/100",
+      "engines": {
+        "turbo": {
+          "score": 3764.5,
+          "peakMiB": 199.1,
+          "micro": 19.94,
+          "jet": 81.95,
+          "packages": 100,
+          "npm": 21.39
+        },
+        "nojit": {
+          "score": 2336.0,
+          "peakMiB": 177.7,
+          "micro": 32.32,
+          "jet": 137.61,
+          "packages": 100,
+          "npm": 32.23
+        },
+        "ng": {
+          "score": 1180.5,
+          "peakMiB": 155.4,
+          "micro": 52.87,
+          "jet": 224.91,
+          "packages": 100,
+          "npm": 42.27
+        },
+        "bellard": {
+          "score": 1370.7,
+          "peakMiB": 146.6,
+          "micro": 60.84,
+          "jet": 200.71,
+          "packages": 99,
+          "npm": 37.64
+        }
+      }
+    },
+    "android-arm64": {
+      "label": "Android ARM64",
+      "host": "AWS Graviton2 (Neoverse-N1) · static Bionic · CPU 1",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "90/100",
+      "engines": {
+        "turbo": {
+          "score": 2252.8,
+          "peakMiB": 199.5,
+          "micro": 25.8,
+          "jet": 158.58,
+          "packages": 100,
+          "npm": 38.99
+        },
+        "nojit": {
+          "score": 1280.0,
+          "peakMiB": 177.5,
+          "micro": 51.28,
+          "jet": 224.02,
+          "packages": 100,
+          "npm": 52.79
+        },
+        "ng": {
+          "score": 751.3,
+          "peakMiB": 155.4,
+          "micro": 80.84,
+          "jet": 335.15,
+          "packages": 100,
+          "npm": 62.1
+        },
+        "bellard": {
+          "score": 858.3,
+          "peakMiB": 146.5,
+          "micro": 100.82,
+          "jet": 299.63,
+          "packages": 99,
+          "npm": 55.3
+        }
+      }
+    },
+    "win64-msvc": {
+      "label": "Windows x64 MSVC",
+      "host": "AMD Ryzen 3 3300X · Windows · CPU 2",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "96/98",
+      "engines": {
+        "turbo": {
+          "score": 3558.2,
+          "peakMiB": 204.2,
+          "micro": 23.44,
+          "jet": 81.51,
+          "packages": 99,
+          "npm": 21.94
+        },
+        "nojit": {
+          "score": 2179.7,
+          "peakMiB": 180.6,
+          "micro": 38.61,
+          "jet": 136.24,
+          "packages": 99,
+          "npm": 33.77
+        },
+        "ng": {
+          "score": 883.4,
+          "peakMiB": 191.2,
+          "micro": 96.65,
+          "jet": null,
+          "packages": 98,
+          "npm": 59.39
+        },
+        "bellard": {
+          "score": 1222.9,
+          "peakMiB": 178.3,
+          "micro": 71.97,
+          "jet": 218.35,
+          "packages": 98,
+          "npm": 43.81
+        }
+      }
+    },
+    "win64-mingw": {
+      "label": "Windows x64 MinGW",
+      "host": "AMD Ryzen 3 3300X · Windows · CPU 2",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "97/99",
+      "engines": {
+        "turbo": {
+          "score": 3841.8,
+          "peakMiB": 205.3,
+          "micro": 20.17,
+          "jet": 73.26,
+          "packages": 99,
+          "npm": 19.62
+        },
+        "nojit": {
+          "score": 2294.4,
+          "peakMiB": 180.6,
+          "micro": 35.67,
+          "jet": 127.89,
+          "packages": 99,
+          "npm": 30.19
+        },
+        "ng": {
+          "score": 1071.2,
+          "peakMiB": 190.4,
+          "micro": 74.31,
+          "jet": 246.62,
+          "packages": 99,
+          "npm": 48.3
+        },
+        "bellard": {
+          "score": 1204.5,
+          "peakMiB": 178.6,
+          "micro": 72.05,
+          "jet": 219.09,
+          "packages": 98,
+          "npm": 43.59
+        }
+      }
+    },
+    "wasm-wasmtime": {
+      "label": "WASI · Wasmtime 48",
+      "host": "AMD Ryzen 3 3300X · WSL2 · CPU 2",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "96/100",
+      "engines": {
+        "turbo": {
+          "score": 1052.0,
+          "peakMiB": null,
+          "micro": 68.18,
+          "jet": 162.65,
+          "packages": 100,
+          "npm": 55.42
+        },
+        "nojit": {
+          "score": 1055.0,
+          "peakMiB": null,
+          "micro": 68.17,
+          "jet": 163.59,
+          "packages": 100,
+          "npm": 55.52
+        },
+        "ng": {
+          "score": 752.0,
+          "peakMiB": null,
+          "micro": 98.91,
+          "jet": 259.92,
+          "packages": 100,
+          "npm": 71.54
+        },
+        "bellard": {
+          "score": 798.0,
+          "peakMiB": null,
+          "micro": 102.87,
+          "jet": 244.87,
+          "packages": 99,
+          "npm": 69.07
+        }
+      }
+    },
+    "wasm-node": {
+      "label": "WASI · Node.js 24",
+      "host": "AMD Ryzen 3 3300X · Windows · CPU 2",
+      "commit": "61fc72b19f715a79bb5ea832dac1a67f8a9b288c",
+      "report": "MULTIPLATFORM-turbo.6.md",
+      "wins": "69/99",
+      "engines": {
+        "turbo": {
+          "score": 1319.0,
+          "peakMiB": null,
+          "micro": 46.42,
+          "jet": 144.23,
+          "packages": 99,
+          "npm": 79.05
+        },
+        "nojit": {
+          "score": 1272.0,
+          "peakMiB": null,
+          "micro": 60.3,
+          "jet": 142.77,
+          "packages": 99,
+          "npm": 72.67
+        },
+        "ng": {
+          "score": 943.0,
+          "peakMiB": null,
+          "micro": 79.5,
+          "jet": 218.78,
+          "packages": 99,
+          "npm": 96.84
+        },
+        "bellard": {
+          "score": 979.0,
+          "peakMiB": null,
+          "micro": 82.55,
+          "jet": 202.19,
+          "packages": 97,
+          "npm": 91.64
+        }
+      }
+    },
+    "macos-arm64": {
+      "label": "macOS ARM64",
+      "host": "Apple M1",
+      "commit": "f74ea02a0301e764e0e3998b09ede3cf0a86de79",
+      "report": "macos-arm64.md",
+      "engines": {
+        "turbo": {
+          "score": 5251.7,
+          "peakMiB": 210.9,
+          "micro": 13.45,
+          "jet": 59.44
+        },
+        "nojit": {
+          "score": 2860.9,
+          "peakMiB": 164.8,
+          "micro": 22.86,
+          "jet": 91.64
+        },
+        "ng": {
+          "score": 1562.4,
+          "peakMiB": 160.8,
+          "micro": 41.41,
+          "jet": 155.97
+        },
+        "bellard": {
+          "score": 1773.6,
+          "peakMiB": 152.0,
+          "micro": 39.74,
+          "jet": 143.96
+        },
+        "portable": {
+          "score": 2183.2,
+          "peakMiB": 161.1,
+          "micro": 34.14,
+          "jet": 104.8
+        }
+      }
+    },
+    "macos-x86_64": {
+      "label": "macOS x86-64",
+      "host": "Intel Core i5-7360U",
+      "commit": "f74ea02a0301e764e0e3998b09ede3cf0a86de79",
+      "report": "macos-x86_64.md",
+      "engines": {
+        "turbo": {
+          "score": 3260.1,
+          "peakMiB": 205.1,
+          "micro": 26.83,
+          "jet": 94.61
+        },
+        "nojit": {
+          "score": 2075.9,
+          "peakMiB": 179.3,
+          "micro": 42.36,
+          "jet": 148.97
+        },
+        "ng": {
+          "score": 1017.8,
+          "peakMiB": 170.7,
+          "micro": 78.1,
+          "jet": 258.04
+        },
+        "bellard": {
+          "score": 1201.5,
+          "peakMiB": 159.3,
+          "micro": 72.89,
+          "jet": 236.48
+        },
+        "portable": {
+          "score": 1413.2,
+          "peakMiB": 159.0,
+          "micro": 63.41,
+          "jet": 183.77
+        }
+      }
+    }
   }
 }

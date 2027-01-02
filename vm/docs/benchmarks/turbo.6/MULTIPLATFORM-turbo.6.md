@@ -1,8 +1,8 @@
-# QuickJS-Turbo v0.18.0-turbo.6 seven-platform full-suite report
+# QuickJS-Turbo v0.18.0-turbo.6 across Linux, Android, Windows and WASI
 
-We measured [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c) on January 2, 2027 across **7 hardware targets (8 runtime configurations)**, **4 engines** (`default` JIT enabled, `--no-jit` same-binary TVM/Tier-0, stock QuickJS-NG `0.18.0`, and Bellard QuickJS `2026-06-04`), and **5 suites** (**V8-v7**, **Micro56**, **JetStream-17/11**, **C → JS**, and **Real-World npm100**).
+On January 2, 2027, we tested [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/61fc72b19f715a79bb5ea832dac1a67f8a9b288c) in six native configurations and two WASI hosts. Each row compares the same Turbo binary with its default settings and with JIT disabled, alongside QuickJS-NG `0.18.0` and Bellard QuickJS `2026-06-04`. The [release report](BENCHMARK-turbo.6.md) also covers macOS and a separate execution-mode test.
 
-[Machine-readable summary & hashes](multiplatform-summary.json) · [Main turbo.6 release-mode report](BENCHMARK-turbo.6.md)
+[Measurements and native binary hashes](multiplatform-summary.json) · [Workload data](workload-samples.json)
 
 ## Test hardware and toolchains
 
@@ -17,28 +17,40 @@ We measured [`61fc72b1`](https://github.com/rowanellis-113/quickjs-turbo/commit/
 | WASM · Wasmtime 48 | `WASM32_TURBO` | AMD Ryzen 3 3300X · WSL2 · CPU 2 | WASI SDK 34.0 Clang 23.1 · Wasmtime 48.0.11 (standalone `AUTO` Tier-0) |
 | WASM · Node.js 24 L2 | `WASM32_TURBO` | AMD Ryzen 3 3300X · Windows · CPU 2 | WASI SDK 34.0 Clang 23.1 · Node.js `v24.13.0` + `wasi-jit-host.mjs` (Layer-2) |
 
-Native targets ran 4 alternating V8-v7 blocks, 4 alternating Micro56 blocks (56 cases excluding `sort_bench`), 2 alternating JetStream-17 blocks, 8 alternating C → JS blocks (`nsh_root_jscall_microbench.c`), and 2 alternating npm100 blocks on a single pinned core with zero overlapping jobs. WASI targets ran `bench_wasm32.py` (3-run medians across V8-v7, Micro56, and JetStream-11), 6 alternating Wasmtime C → JS blocks, and 2 alternating npm100 blocks.
+## How to read the results
 
-## Seven-platform headline summary (Turbo `default` & speedups)
+| Workload | Native blocks | WASI blocks | Unit |
+| --- | ---: | ---: | --- |
+| V8-v7 | 4 | 3 | Median score, higher is better |
+| Micro 56 | 4 | 3 | ns/op, excluding `sort_bench` |
+| JetStream | 2 | 3 | ms, 17 cases on native targets and 11 on WASI |
+| Call harness | 8 | 6 on Wasmtime only | ns, including the JS loop |
+| 100 npm packages | 2 | 2 | ms, geometric mean over matching outputs |
 
-| Target | V8-v7 ↑ | vs `--no-jit` / NG / Bel | Micro56 ns/op ↓ | vs `--no-jit` / NG / Bel | JetStream ms ↓ | vs `--no-jit` / NG / Bel | C → JS ns/call ↓ | vs `--no-jit` / NG / Bel | npm100 ms ↓ | vs `--no-jit` / NG / Bel | V8 RSS MiB ↓ |
-| --- | ---: | --- | ---: | --- | ---: | --- | ---: | --- | ---: | --- | ---: |
-| **Linux x86-64** | **3,839.8** | 1.68× / 3.31× / 2.90× | **19.24** | 1.76× / 3.20× / 3.10× | **79.94** | 1.69× / 2.79× / 2.51× | **66.61** | 1.29× / 1.58× / 1.43× | **21.09** | 1.58× / 2.14× / 1.93× | 208.5 |
-| **Linux ARM64 (Graviton2)** | **2,288.0** | 1.77× / 3.21× / 2.73× | **27.31** | 1.96× / 3.80× / 3.53× | **154.27** | 1.41× / 2.24× / 1.94× | **113.11** | 1.31× / 1.53× / 1.41× | **38.03** | 1.39× / 1.73× / 1.50× | 209.3 |
-| **Android x86-64** | **3,764.5** | 1.61× / 3.19× / 2.75× | **19.94** | 1.62× / 2.65× / 3.05× | **81.95** | 1.68× / 2.74× / 2.45× | **63.76** | 1.27× / 1.71× / 1.39× | **21.39** | 1.51× / 1.98× / 1.76× | 199.1 |
-| **Android ARM64 (Graviton2)** | **2,252.8** | 1.76× / 3.00× / 2.62× | **25.80** | 1.99× / 3.13× / 3.91× | **158.58** | 1.41× / 2.11× / 1.89× | **117.12** | 1.32× / 1.38× / 1.23× | **38.99** | 1.35× / 1.59× / 1.42× | 199.5 |
-| **Windows x64 MSVC** | **3,558.2** | 1.63× / 4.03× / 2.91× | **23.44** | 1.65× / 4.12× / 3.07× | **81.51** | 1.67× / 3.57×* / 2.68× | **99.81** | 1.22× / 1.57× / 1.18× | **21.94** | 1.54× / 2.71× / 2.00× | 204.2 |
-| **Windows x64 MinGW** | **3,841.8** | 1.67× / 3.59× / 3.19× | **20.17** | 1.77× / 3.68× / 3.57× | **73.26** | 1.75× / 3.37× / 2.99× | **75.40** | 1.26× / 1.66× / 1.57× | **19.62** | 1.54× / 2.46× / 2.22× | 205.3 |
-| **WASM · Wasmtime 48 (`AUTO`)** | **1,052.0** | 1.00× / 1.40× / 1.32× | **68.18** | 1.00× / 1.45× / 1.51× | **162.65** *(JS11)* | 1.01× / 1.60× / 1.51× | **158.00** | 1.00× / 1.04× / 0.93× | **55.42** | 1.00× / 1.29× / 1.25× | — |
-| **WASM · Node 24 (`L2`)** | **1,319.0** | 1.04× / 1.40× / 1.35× | **46.42** | 1.30× / 1.71× / 1.78× | **144.23** *(JS11)* | 0.99× / 1.52× / 1.40× | — | — | **79.05** | 0.92× / 1.23× / 1.16× | — |
+We alternated engine order on each host. The Android runs used static Bionic binaries on Linux hosts. They measure those builds on the listed CPUs, not performance on a phone. Peak memory covers the whole process during V8-v7. The WASI suite did not record peak memory.
 
-> `*` On Windows x64 MSVC, stock QuickJS-NG `0.18.0` hit its stack limit on `prettier-wtb` (16/17 completed, matching `turbo.4`); the `*` ratio compares the geometric mean of the 16 shared workloads (`73.93 ms` Turbo vs `264.16 ms` NG).
+## Default mode versus JIT off
 
-## Four-engine breakdown by platform
+| Target | V8-v7 ↑ | Default / off | Micro 56 ns/op ↓ | JetStream ms ↓ | Peak MiB ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 3,839.8 | 1.676× | 19.24 | 79.94 | 208.5 |
+| Linux ARM64 (Graviton2) | 2,288.0 | 1.770× | 27.31 | 154.27 | 209.3 |
+| Android x86-64 | 3,764.5 | 1.612× | 19.94 | 81.95 | 199.1 |
+| Android ARM64 (Graviton2) | 2,252.8 | 1.760× | 25.80 | 158.58 | 199.5 |
+| Windows x64 MSVC | 3,558.2 | 1.632× | 23.44 | 81.51 | 204.2 |
+| Windows x64 MinGW | 3,841.8 | 1.674× | 20.17 | 73.26 | 205.3 |
+| WASI · Wasmtime 48 (AUTO Tier-0) | 1,052.0 | 0.997× | 68.18 | 162.65 | — |
+| WASI · Node.js 24 (wasi-jit-host L2) | 1,319.0 | 1.037× | 46.42 | 144.23 | — |
+
+Across the six native rows, the default V8-v7 score was 1.61–1.77× the score with JIT off. Peak memory rose by 21.4–27.2 MiB. Within WASI, the effect depended on the host and workload.
+
+On Windows MSVC, NG reached its stack limit on `prettier-wtb`. On the 16 shared JetStream cases, Turbo took 73.93 ms and NG took 264.16 ms. The 17-case Turbo figure includes `prettier-wtb`.
+
+## Results by platform
 
 ### Six native and Android targets
 
-| Target | Engine | V8-v7 ↑ (min–max) | Peak RSS MiB ↓ | Micro56 ns/op ↓ | JetStream-17 ms ↓ | C → JS ns/call ↓ | npm100 ms ↓ (pkgs) |
+| Target | Engine | V8-v7 ↑ (min–max) | Peak RSS MiB ↓ | Micro56 ns/op ↓ | JetStream-17 ms ↓ | Six cases ns ↓ | 100 npm packages ms ↓ (pkgs) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Linux x86-64 | **default (TJIT+RJIT)** | 3,839.8 (3795-3856) | 208.5 | 19.24 | 79.94 | 66.61 | 21.09 (100) |
 | Linux x86-64 | `--no-jit` (TVM) | 2,291.3 (2276-2309) | 182.6 | 33.95 | 134.86 | 85.97 | 33.36 (100) |
@@ -67,7 +79,7 @@ Native targets ran 4 alternating V8-v7 blocks, 4 alternating Micro56 blocks (56 
 
 ### WebAssembly WASI (Wasmtime 48 standalone `AUTO` vs Node.js 24 Layer-2)
 
-| Host | Engine | V8-v7 ↑ | Micro56 ns/op ↓ | JetStream-11 ms ↓ | C → JS ns/call ↓ | npm100 ms ↓ (pkgs) |
+| Host | Engine | V8-v7 ↑ | Micro56 ns/op ↓ | JetStream-11 ms ↓ | Six cases ns ↓ | 100 npm packages ms ↓ (pkgs) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Wasmtime 48.0.11 | **default (`AUTO` Tier-0)** | 1,052.0 | 68.18 | 162.65 | 158.00 | 55.42 (100) |
 | Wasmtime 48.0.11 | `--no-jit` (`QJS_WASM_JIT=0`) | 1,055.0 | 68.17 | 163.59 | 157.23 | 55.52 (100) |
@@ -113,7 +125,9 @@ Native targets ran 4 alternating V8-v7 blocks, 4 alternating Micro56 blocks (56 
 | `richards` | 71.11 / 131.76 / 235.59 | 159.77 / 245.15 / 382.39 | 72.17 / 113.48 / 208.45 | 160.80 / 245.25 / 304.61 | 76.10 / 117.84 / 267.49 |
 | `typescript-octane` | 1660.31 / 2317.96 / 2607.36 | 3428.85 / 3631.92 / 3612.28 | 1633.99 / 2228.68 / 2721.06 | 3409.57 / 3624.86 / 3637.70 | 1428.91 / 2085.99 / 2748.34 |
 
-## C → JS calls across targets (`nsh_root_jscall_microbench`, ns/call ↓)
+## C → JS calls and the JavaScript loop
+
+The first six numeric columns show Turbo defaults in ns. The last column includes all six cases, including `js_loop`, which stays inside JavaScript. For the five calls that cross the C boundary, see the [separate 32-block Linux test](BENCHMARK-turbo.6.md#calls-from-c-into-javascript).
 
 | Target | `leaf_floor` | `closure_leaf` | `reactive_thunk` | `prop_getter` | `mount_component` | `js_loop` | **Geomean** (`def` / `off` / `NG` / `Bel`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -125,7 +139,23 @@ Native targets ran 4 alternating V8-v7 blocks, 4 alternating Micro56 blocks (56 
 | **Windows x64 MinGW** | 25.70 | 26.60 | 213.95 | 255.45 | 303.85 | 16.05 | **75.40** / 95.00 / 125.48 / 118.06 |
 | **WASM · Wasmtime 48** | 43.90 | 45.00 | 348.85 | 462.40 | 882.00 | 55.25 | **158.00** / 157.23 / 164.27 / 146.70 |
 
-## Real-World npm100 correctness and win rates
+### Five calls across the C boundary
+
+The [workload data](workload-samples.json) records all six case times in each block. We exclude `js_loop_closure_leaf`, take the geometric mean of the five remaining times in each block and report the median across blocks. The Linux x86-64 result uses eight blocks here. The [32-block test](BENCHMARK-turbo.6.md#calls-from-c-into-javascript) ran separately.
+
+| Target · ns/call ↓ | Default | JIT off | NG 0.18.0 | Bellard | Blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 88.17 | 114.97 | 126.15 | 114.98 | 8 |
+| Linux ARM64 | 148.41 | 189.23 | 206.17 | 190.61 | 8 |
+| Android x86-64 | 83.57 | 106.70 | 130.76 | 105.43 | 8 |
+| Android ARM64 | 155.60 | 198.17 | 195.83 | 172.77 | 8 |
+| Windows x64 MSVC | 143.94 | 170.45 | 184.16 | 140.72 | 8 |
+| Windows x64 MinGW | 102.74 | 126.72 | 150.81 | 141.06 | 8 |
+| WASI · Wasmtime 48 | 195.13 | 193.46 | 194.08 | 170.06 | 6 |
+
+## 100 npm packages
+
+We checked output digests against Node.js. Win counts use packages with matching output on both engines. Each time covers matching packages with positive timings for that engine. The counts in parentheses above show how many timings contributed.
 
 | Target | Digest parity vs Node | Turbo `default` ms ↓ | Turbo `--no-jit` ms ↓ | NG 0.18.0 ms ↓ | Bellard ms ↓ | `default` faster than NG | `default` faster than Bellard |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -138,11 +168,14 @@ Native targets ran 4 alternating V8-v7 blocks, 4 alternating Micro56 blocks (56 
 | **WASM · Wasmtime 48** | 100/100 | **55.42** | 55.52 | 71.54 | 69.07 | 96/100 | 94/99 |
 | **WASM · Node.js 24 L2** | 99/100 (`ini` Win `os.EOL`) | **79.05** | 72.67 | 96.84 | 91.64 | 69/99 | 52/97 |
 
-## Notes and compatibility observations
+## WASI and compatibility notes
 
-- **Standalone Wasmtime vs Node.js WASI Layer-2**: Under standalone Wasmtime 48 without a host bridge, default `QJS_WASM_JIT=AUTO` stays on the `WASM32_TURBO` Tier-0 split-loop interpreter and tracks `--no-jit` at exact parity across all five suites (`1,052` vs `1,055` V8-v7, `68.18` vs `68.17 ns/op` Micro56, `162.65` vs `163.59 ms` JetStream-11, `158.00` vs `157.23 ns/call` C → JS, `55.42` vs `55.52 ms` npm100) while outperforming stock NG (`1.29×–1.60×`) and Bellard (`1.25×–1.51×`). Binding `wasi-jit-host.mjs` under Node.js 24 activates Layer-2 dynamic `.wasm` compilation, speeding up Micro56 by **1.30×** (`46.42` vs `60.30 ns/op`, **1.71×** vs NG) and V8-v7 by **+3.7%** (`1,319.0` vs `1,272.0`, `Crypto` **+21.9%**), whereas one-shot cold-start bundles (`npm100`: `79.05` vs `72.67 ms`) favor Tier-0 due to synchronous dynamic module compilation overhead.
-- **Windows MSVC stock QuickJS-NG**: Stock NG `0.18.0` hit its stack limit on JetStream `prettier-wtb` (16/17) and npm100 `ajv` (98/100); QuickJS-Turbo passed all cases on MSVC.
-- **Bellard QuickJS `2026-06-04`**: Failed `p-queue` in `npm100` across all targets with `ReferenceError: DOMException is not defined` (99/100).
-- **Windows `npm100` `ini` package**: Windows Node.js defaults to `os.EOL = "\r\n"`, whereas `shim.mjs` simulates Linux `\n` across all four QuickJS engines; all four engines matched each other 100% (`t=121440:h=1449f8a4`), differing from the Windows Node oracle solely by 1 CR byte per line. Linux, Android (`--tz UTC` for static Bionic), and Wasmtime matched 100/100.
-- **Peak RSS delta**: Across all six native and Android targets, default TJIT+RJIT adds **+21.4 to +27.2 MiB** V8-v7 peak RSS over `--no-jit` for the JIT arena and code buffers.
+- **Wasmtime 48.** Without a host bridge, both modes ran Tier-0. V8-v7 scored 1,052 by default and 1,055 with JIT off. Bellard led the six-case call harness at 146.70 ns versus 158.00 ns for Turbo.
+- **Node.js 24 WASI.** With `wasi-jit-host.mjs` bound, Layer 2 raised V8-v7 from 1,272 to 1,319 and cut Micro 56 from 60.30 to 46.42 ns/op. JetStream-11 took 144.23 ms versus 142.77 ms with JIT off. The package suite also took longer, 79.05 versus 72.67 ms.
+- **Windows.** The `ini` package writes LF in the QuickJS shim and CRLF in the Windows Node.js reference. All four configurations agreed with each other. The mismatch accounts for Turbo’s 99/100 on both Windows builds and Node.js WASI on Windows. MSVC NG also reached its stack limit on `ajv`.
+- **Bellard.** `p-queue` requires `DOMException` and failed on every target. On Node.js WASI, 98 packages matched the reference. The timer returned zero for `arktype`. The geometric mean and win count use the 97 positive timings.
 
+
+## Workload data
+
+[workload-samples.json](workload-samples.json) contains native Micro 56 medians, per-block call times in ns, package body medians in ms and hashes of the original result files. Matrix columns follow `engines`. The `bodyMs` rows follow `packages`. A null marks an unavailable timing. The two WASI controls used separate interpreter runs for the package suite. The [summary](multiplatform-summary.json) holds V8-v7 and JetStream cases. The WASI runner recorded only aggregate Micro 56 results.

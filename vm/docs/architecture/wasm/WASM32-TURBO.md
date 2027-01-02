@@ -49,7 +49,16 @@ When a generator, async method or async generator resumes, the call argument can
 
 ## WASI benchmarks for turbo.6
 
-The [release comparison](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md) measures the same `WASM32_TURBO` module in standalone Wasmtime (default `AUTO` Tier-0 vs `--no-jit`) and with the Node.js WASI [host bridge](../../../src/wasm/wasi-jit-bridge.h) (`wasi-jit-host.mjs` / `QJS_WasmJitBindHost`, enabling Layer-2 Wasm emission). Standalone `WASM32_TURBO` default `AUTO` stays on Tier-0 `qjs_wasm_hot_loop` with zero L1 overhead unless a host Layer-2 compiler callback is bound or `QJS_WASM_JIT=1` is passed explicitly.
+The [cross-platform test](../../benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) ran the guest on two hosts. Standalone Wasmtime 48 used Tier-0 in both modes. Node.js 24 bound the [Layer 2 compiler](../../../src/wasm/wasi-jit-bridge.h) with `QJS_WasmJitBindHost`.
+
+| Host | Mode | V8-v7 ↑ | Micro 56 ns/op ↓ | JetStream-11 ms ↓ | 100 npm packages ms ↓ |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Wasmtime | AUTO | 1,052 | 68.18 | 162.65 | 55.42 |
+| Wasmtime | JIT off | 1,055 | 68.17 | 163.59 | 55.52 |
+| Node.js WASI | Layer 2 | 1,319 | 46.42 | 144.23 | 79.05 |
+| Node.js WASI | JIT off | 1,272 | 60.30 | 142.77 | 72.67 |
+
+The Node.js WASI run used Windows. Its `ini` output differed from the reference by line endings, so package times cover 99 matches. Wasmtime matched all 100. Compare modes on the same host.
 
 ```sh
 wasmtime --dir=. qjs.wasm --std app.js
@@ -57,7 +66,7 @@ wasmtime --dir=. qjs.wasm --no-jit --std app.js
 wasmtime --dir=. --env=QJS_WASM_JIT=0 qjs.wasm --std app.js
 ```
 
-Wasmtime can compile the guest in both runs. Its process RSS includes the host engine. Compare the linear memory figures separately.
+Wasmtime can compile the guest in all three runs. Its process RSS includes the host engine. Compare the linear memory figures separately.
 
 ## WASI benchmarks for turbo.4
 

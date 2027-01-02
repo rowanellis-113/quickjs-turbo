@@ -1780,6 +1780,21 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             self.assertNotEqual(res2.returncode, 0)
             self.assertIn("latest summary mismatch", res2.stderr)
 
+            # A score from the separate execution-mode test cannot stand in for the full suite.
+            data = json.loads(site_data.read_text(encoding="utf-8"))
+            linux = data["releaseSuite"]["linux-x86_64"]["engines"]["turbo"]
+            linux["score"] = data["releaseComparison"]["linux"]["default"]["score"]
+            bad_suite = tmp_dir / "benchmarks_mixed_runs.json"
+            bad_suite.write_text(json.dumps(data), encoding="utf-8")
+            mismatch = subprocess.run(
+                [sys.executable, "-B", str(script), "--site-data", str(bad_suite)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("generate_release_suite.py", mismatch.stderr)
+
             # Release notes generator must embed curated notes for current vm/VERSION when present.
             notes_out = tmp_dir / "release-notes.md"
             res3 = subprocess.run(
