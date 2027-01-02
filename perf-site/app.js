@@ -969,16 +969,6 @@ function renderHistoryChart() {
     .join(" ");
   const stock = items.map((d, i) => `${i ? "L" : "M"}${xAt(i)},${yAt(stockScore(d))}`).join(" ");
 
-  const firstJitIdx = items.findIndex((d) => !!d.offScore);
-  const regimeSplit =
-    firstJitIdx > 0
-      ? (() => {
-          const sx = (xAt(firstJitIdx - 1) + xAt(firstJitIdx)) / 2;
-          return `<line x1="${sx}" y1="${top - 6}" x2="${sx}" y2="${bottom}" stroke="var(--accent-border)" stroke-width="1.2" stroke-dasharray="4 3" />
-            <text x="${sx + 5}" y="${top + 4}" fill="var(--accent-bright)" font-size="10" font-weight="700" font-family="var(--font-mono)">JIT default</text>`;
-        })()
-      : "";
-
   const groups = [];
   for (let first = 0; first < items.length; ) {
     const version = items[first].baselineVersion;
@@ -1013,7 +1003,7 @@ function renderHistoryChart() {
     .join("");
 
   chart.innerHTML = `<svg class="chart-svg" width="${width}" height="${height}" role="radiogroup" aria-label="Release to inspect">
-    ${grid}${regimeSplit}
+    ${grid}
     <path d="${stock}" fill="none" stroke="var(--chart-base-dot)" stroke-width="1.5" stroke-dasharray="4 4" />
     <text x="${xAt(items.length - 1)}" y="${yAt(stockScore(items[items.length - 1])) - 6}" text-anchor="end" fill="var(--chart-base-dot)" font-size="11">Stock NG</text>
     <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" />
