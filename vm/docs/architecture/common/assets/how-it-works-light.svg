@@ -1,21 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="148" viewBox="0 0 880 148" role="img" aria-label="C interpreter, native register dispatch, and strict-W^X baseline JIT with fallback.">
-  <rect x="0.5" y="0.5" width="879" height="147" rx="12" fill="#ffffff" stroke="#d0d7de"/>
-  <rect x="32" y="30" width="216" height="88" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2"/>
-  <text x="140" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#1f2328">QuickJS-NG VM</text>
-  <text x="140" y="92" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" fill="#59636e">C interpreter</text>
-  <rect x="332" y="30" width="216" height="88" rx="10" fill="#f6f8fa" stroke="#d97706" stroke-width="1.8"/>
-  <text x="440" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#b45309">QuickJS-Turbo VM</text>
-  <text x="440" y="92" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" fill="#59636e">Native register frames</text>
-  <rect x="632" y="30" width="216" height="88" rx="10" fill="#f6f8fa" stroke="#0969da" stroke-width="1.6"/>
-  <text x="740" y="68" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#0969da">Baseline JIT</text>
-  <text x="740" y="92" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="12.5" fill="#59636e">Strict W^X (TJIT)</text>
-  <line x1="248" y1="58" x2="323" y2="58" stroke="#d97706" stroke-width="2"/>
-  <polygon points="331,58 321,53 321,63" fill="#d97706"/>
-  <text x="290" y="48" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#b45309">Eligible</text>
-  <line x1="332" y1="90" x2="257" y2="90" stroke="#59636e" stroke-width="1.6"/>
-  <polygon points="249,90 259,85 259,95" fill="#59636e"/>
-  <text x="290" y="110" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" fill="#59636e">Fallback</text>
-  <line x1="548" y1="74" x2="623" y2="74" stroke="#0969da" stroke-width="1.8"/>
-  <polygon points="631,74 621,69 621,79" fill="#0969da"/>
-  <text x="590" y="63" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#0969da">Hot / OSR</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="176" viewBox="0 0 880 176" role="img" aria-label="QuickJS-Turbo execution architecture: QuickJS-NG ABI, QBC v2, Tier-0 TVM, TJIT+RJIT, and WASM32_TURBO.">
+  <rect x="0.5" y="0.5" width="879" height="175" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="24" y="22" width="232" height="92" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.2"/>
+  <text x="140" y="50" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#59636e">ABI &amp; BYTECODE</text>
+  <text x="140" y="74" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15.5" font-weight="700" fill="#1f2328">quickjs.h + QBC v2</text>
+  <text x="140" y="96" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#59636e">NG 0.18.0 ABI · On-demand load</text>
+  <rect x="324" y="22" width="232" height="92" rx="10" fill="#f6f8fa" stroke="#0284c7" stroke-width="1.7"/>
+  <text x="440" y="50" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#0284c7">TIER-0 INTERPRETER (--no-jit)</text>
+  <text x="440" y="74" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15.5" font-weight="700" fill="#1f2328">Turbo Register VM</text>
+  <text x="440" y="96" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#59636e">Native register frames · No W^X</text>
+  <rect x="624" y="22" width="232" height="92" rx="10" fill="#f6f8fa" stroke="#d97706" stroke-width="1.8"/>
+  <text x="740" y="50" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#b45309">DEFAULT NATIVE JIT</text>
+  <text x="740" y="74" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15.5" font-weight="700" fill="#b45309">TJIT + RJIT</text>
+  <text x="740" y="96" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#59636e">Strict W^X · CET-IBT · OSR</text>
+  <line x1="256" y1="56" x2="315" y2="56" stroke="#0284c7" stroke-width="1.8"/>
+  <polygon points="323,56 313,51 313,61" fill="#0284c7"/>
+  <text x="290" y="47" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#0284c7">Eligible</text>
+  <line x1="324" y1="84" x2="265" y2="84" stroke="#59636e" stroke-width="1.5"/>
+  <polygon points="257,84 267,79 267,89" fill="#59636e"/>
+  <text x="290" y="101" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">Fallback</text>
+  <line x1="556" y1="56" x2="615" y2="56" stroke="#d97706" stroke-width="1.8"/>
+  <polygon points="623,56 613,51 613,61" fill="#d97706"/>
+  <text x="590" y="47" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#b45309">Hot / OSR</text>
+  <line x1="624" y1="84" x2="565" y2="84" stroke="#59636e" stroke-width="1.5"/>
+  <polygon points="557,84 567,79 567,89" fill="#59636e"/>
+  <text x="590" y="101" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">Deopt</text>
+  <rect x="24" y="128" width="832" height="28" rx="7" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="440" y="146" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,SF Mono,Menlo,Consolas,monospace" font-size="10.4" fill="#59636e">Disable JIT: qjs --no-jit or QJS_TURBO_OPT_JIT_OFF  ·  WASI: WASM32_TURBO Tier-0 AUTO + optional Layer 2 bridge (QJS_WasmJitBindHost)</text>
 </svg>

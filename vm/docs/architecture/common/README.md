@@ -6,7 +6,7 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 
 | Document | Summary |
 | --- | --- |
-| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | SDKs, runtime APIs and migration to `v0.18.0-turbo.5` |
+| [Release Guide](../../../../docs/docs/quickjs-turbo.md) | SDKs, runtime APIs and migration to `v0.18.0-turbo.6` |
 | [Build & Embed Guide](BUILDING.md) | Platform builds, `quickjs-turbo::qjs`, `quickjs-turbo.h`, `QJS_USE_PREGEN_ASM` and Test262 |
 | [Chrome DevTools / CDP Inspector](CDP-DEBUGGING.md) | `qjs --inspect-brk`, source maps, CPU profiles, heap snapshots and the CDP API |
 | [Apple CMake Integration](APPLE-CMAKE.md) | Mach-O builds and XCFrameworks for macOS, iOS, iPadOS, tvOS and visionOS |
@@ -58,7 +58,8 @@ Build instructions, ABI contracts and measurements for the backends under `vm/do
 
 | Document | Summary |
 | --- | --- |
-| [v0.18.0-turbo.5 benchmarks](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) | Default execution vs runtime opt-out, stock NG, C → JS calls and reproducibility |
+| [v0.18.0-turbo.6 benchmarks](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md) | Default execution vs runtime opt-out, stock NG, C → JS calls and reproducibility |
+| [v0.18.0-turbo.5 benchmarks](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) | Previous release execution-mode comparison and PR #64 development builds |
 | [v0.18.0-turbo.4 benchmarks](../../benchmarks/turbo.4/BENCHMARK-turbo.4.md) | Eight platforms, [measurement checks](../../benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) and same-host comparisons with turbo.3. |
 | [`v0.18.0-turbo.3` benchmark archive](../../benchmarks/turbo.3/BENCHMARK-turbo.3.md) | `nsh_jscall`, npm100, Node `--jitless`, Bellard and raw measurements for eight targets |
 | [`v0.18.0-turbo.3` audit archive](../../benchmarks/turbo.3/AUDIT-SUMMARY-turbo.3.md) | Release checks and earlier audit results for `turbo.13` and `turbo.12` |

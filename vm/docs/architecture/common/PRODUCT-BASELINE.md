@@ -1,15 +1,23 @@
 # QuickJS-Turbo performance baseline
 
-## v0.18.0-turbo.5 · execution modes
+## v0.18.0-turbo.6 · January 2, 2027
 
-[Release build `519b40b5`](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) · December 31, 2026 · Ryzen 3 3300X · WSL2 · CPU 2
+[Linux, Android, Windows and WASI](../../benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) used `61fc72b1`. [Apple M1](../../benchmarks/turbo.6/macos-arm64.md) and [Intel Mac](../../benchmarks/turbo.6/macos-x86_64.md) used `f74ea02a`. Each row compares two runtime settings of one binary. Native medians cover four blocks and WASI medians cover three.
 
-| V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
+| V8-v7 ↑ | Default | JIT off | NG 0.18.0 | Default / off | Default / NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 3,231.5 | 2,067.5 | 1,007.5 | 1.56× | 3.21× |
-| WASI · Wasmtime 48 | 946.5 | 950.5 | 685.5 | 0.996× | 1.38× |
+| Linux x86-64 | 3,839.8 | 2,291.3 | 1,160.6 | 1.68× | 3.31× |
+| Linux ARM64 | 2,288.0 | 1,292.7 | 712.4 | 1.77× | 3.21× |
+| macOS ARM64 | 5,251.7 | 2,860.9 | 1,562.4 | 1.84× | 3.36× |
+| macOS x86-64 | 3,260.1 | 2,075.9 | 1,017.8 | 1.57× | 3.20× |
+| Windows x64 MSVC | 3,558.2 | 2,179.7 | 883.4 | 1.63× | 4.03× |
+| Windows x64 MinGW | 3,841.8 | 2,294.4 | 1,071.2 | 1.67× | 3.59× |
+| Android x86-64 | 3,764.5 | 2,336.0 | 1,180.5 | 1.61× | 3.19× |
+| Android ARM64 | 2,252.8 | 1,280.0 | 751.3 | 1.76× | 3.00× |
+| WASI · Wasmtime 48 | 1,052.0 | 1,055.0 | 752.0 | 0.997× | 1.40× |
+| WASI · Node.js 24 | 1,319.0 | 1,272.0 | 943.0 | 1.04× | 1.40× |
 
-The Linux CLI used 208.7 MiB peak RSS by default and 182.8 MiB with native JIT disabled. Wasmtime used 114.7 and 114.5 MiB respectively, including host memory. The Wasmtime comparison covers WJIT L1. Read the [case results](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md#calls-from-c-into-javascript) for the C → JS measurement.
+The Android builds ran on Linux with static Bionic. Wasmtime used Tier-0 in both modes. Node.js WASI bound the Layer 2 compiler for the default run. The [execution-mode test](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md#v8-v7-and-peak-memory) used a separate run on Linux and Wasmtime. Its five-case C → JS result excludes the JavaScript loop.
 
 ## Interpreter archive · v0.18.0-turbo.4
 
@@ -82,6 +90,12 @@ The following measurements come from [the turbo.9 archive](../../benchmarks/turb
 | `typescript-compiler.js` | 1,228.6 KiB | 2,726,872 B (-54.0% NG / -56.4% Bellard) | 5,932,392 B | 6,259,424 B | 3,992 / 8,160 / 9,228 KiB | 54.17 / 59.32 / 67.53 |
 
 ## Release SDKs and verification
+
+### `v0.18.0-turbo.6`
+
+- [SDKs and checksums](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [Release notes](../../releases/v0.18.0-turbo.6.md) · [Build and ABI checks](BUILDING.md)
+- Runtime JIT opt-out via `qjs --no-jit` and `QJS_TURBO_OPT_JIT_OFF` / `QJS_TURBO_OPT_JIT_ON` (#80), Valgrind folded-frame `stack_buf` / `TJitState.pc` hardening and standalone `WASM32_TURBO` `AUTO` Tier-0 + WASI bridge installation (#82 & `61fc72b1`), plus the 5-PR refactoring and low-ROI retirement series (#74–#78: 4-backend `tjit_bc_analysis.inc`, 4-layer JSON unification, `-172.0 KB` `LINUX_X86_64` `.text`, `-12 KiB/thread` ARM64 TLS, `-37.6k` net LOC).
+- [Release measurements](../../benchmarks/turbo.6/BENCHMARK-turbo.6.md) · [Linux, Android, Windows and WASI](../../benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) · [Summary JSON](../../benchmarks/turbo.6/multiplatform-summary.json) · [macOS ARM64](../../benchmarks/turbo.6/macos-arm64.md) · [macOS x86-64](../../benchmarks/turbo.6/macos-x86_64.md)
 
 ### `v0.18.0-turbo.5`
 
@@ -291,3 +305,4 @@ Cold-Worker Heap (`cold_heap_probe_t4` on `6ed860a` `libqjs.a`, exact binary KiB
 | `v0.18.0-turbo.3` | 2026-12-16 | 2,433.0 | 2.09× (0.18.0) | Unified QBC v2 lazy mmap bytecode & multi-entry closures (#41, #45, `0.57 ms` / `-61.3%` boot heap), Capsid v0.6.1 density & embedder guards (#44), and 2026-12-16 audit closures (#43) on Linux x86-64 (`60cf9195`, `105.4%` vs Node `--jitless`, micro56 `35.54 ns/op`, JetStream-17 `124.08 ms` [`-0.60%` vs t.2], `nsh_jscall` `73.29 ns`, Native npm100 `31.75 ms` [`1.40×` NG]) |
 | `v0.18.0-turbo.4` | 2026-12-19 | 2,397.2 | 2.08× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.4/linux-x86_64.md) (`faa017e4`) reached 104.9% of Node `--jitless`. In the same session, turbo.3 scored 2,387.9. Turbo.4 took 35.15 ns/op on Micro 56 and 126.13 ms on JetStream-17. |
 | `v0.18.0-turbo.5` | 2026-12-31 | 3,231.5 | 3.21× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) (`519b40b5`) with TJIT and RJIT enabled. The same CLI scored 2,067.5 with `QJS_BASELINE_JIT=0`. |
+| `v0.18.0-turbo.6` | 2027-01-02 | 3,839.8 | 3.31× (0.18.0) | [Linux x86-64](../../benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) (`61fc72b1`) scored 2,291.3 with JIT off. Peak RSS was 208.5 MiB by default and 182.6 MiB with JIT off. |

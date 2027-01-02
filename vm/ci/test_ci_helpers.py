@@ -1780,6 +1780,21 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             self.assertNotEqual(res2.returncode, 0)
             self.assertIn("latest summary mismatch", res2.stderr)
 
+            # A score from the separate execution-mode test cannot stand in for the full suite.
+            data = json.loads(site_data.read_text(encoding="utf-8"))
+            linux = data["releaseSuite"]["linux-x86_64"]["engines"]["turbo"]
+            linux["score"] = data["releaseComparison"]["linux"]["default"]["score"]
+            bad_suite = tmp_dir / "benchmarks_mixed_runs.json"
+            bad_suite.write_text(json.dumps(data), encoding="utf-8")
+            mismatch = subprocess.run(
+                [sys.executable, "-B", str(script), "--site-data", str(bad_suite)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("generate_release_suite.py", mismatch.stderr)
+
             # Release notes generator must embed curated notes for current vm/VERSION when present.
             notes_out = tmp_dir / "release-notes.md"
             res3 = subprocess.run(
@@ -1798,16 +1813,15 @@ class UnifiedBenchAndChartTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 0, res3.stderr)
             notes_text = notes_out.read_text(encoding="utf-8")
-            self.assertIn("## Highlights in `v0.18.0-turbo.5`", notes_text)
+            self.assertIn("## Highlights in `v0.18.0-turbo.6`", notes_text)
             self.assertNotIn("Draft release notes", notes_text)
-            self.assertIn("v0.18.0-turbo.4...v0.18.0-turbo.5", notes_text)
-            self.assertIn("BENCHMARK-turbo.4.md", notes_text)
+            self.assertIn("v0.18.0-turbo.5...v0.18.0-turbo.6", notes_text)
+            self.assertIn("BENCHMARK-turbo.6.md", notes_text)
             self.assertNotIn("](../benchmarks/", notes_text)
             self.assertIn("d7215b0ad3fc2c562e8317fd9bca058fd4863804", notes_text)
+            self.assertIn("QJS_TURBO_OPT_JIT_OFF", notes_text)
+            self.assertIn("--no-jit", notes_text)
             self.assertIn("QJS_BASELINE_JIT=AUTO", notes_text)
-            self.assertIn("ANDROID_X86_64", notes_text)
-            self.assertIn("QJS_WASM_JIT=AUTO", notes_text)
-            self.assertIn("QJS_READ_OBJ_LAZY_METHODS", notes_text)
             self.assertIn("WASM32_TURBO", notes_text)
 
         dbg_wf = (repo_root / ".github" / "workflows" / "debugger.yml").read_text(encoding="utf-8")
@@ -2282,7 +2296,7 @@ class DockerBenchEnvTests(unittest.TestCase):
         self.assertIn("trusted, integrity-verified writer", prod_doc)
         self.assertIn("verify bytecode origin", prod_doc)
         self.assertIn("qjs_lre_compile_cached", prod_doc)
-        self.assertIn("v0.18.0-turbo.5", prod_doc)
+        self.assertIn("v0.18.0-turbo.6", prod_doc)
 
         bs_path = bench_dir / "bootstrap.py"
         spec = importlib.util.spec_from_file_location("qjs_bench_bootstrap", bs_path)

@@ -3,11 +3,11 @@ sidebar_position: 2.5
 sidebar_label: QuickJS-Turbo
 ---
 
-# QuickJS-Turbo (`v0.18.0-turbo.5`)
+# QuickJS-Turbo (`v0.18.0-turbo.6`)
 
-QuickJS-Turbo keeps the public C ABI of QuickJS-NG `0.18.0`. Two defaults change in `turbo.5`. Supported builds now compile hot code, and `qjsc` writes QBC v2 for both scripts and ES modules.
+QuickJS-Turbo keeps the QuickJS-NG `0.18.0` C ABI. In `turbo.6` you can run the same executable with or without JIT. The host controls memory limits, allocation and when to load bytecode.
 
-[Release SDKs (`v0.18.0-turbo.5`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.5.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
+[Release SDKs (`v0.18.0-turbo.6`)](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [Release Notes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/releases/v0.18.0-turbo.6.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/)
 
 ## Quick Start
 
@@ -24,21 +24,35 @@ Check `interpreter-backend.json` after configuration or call `QJS_GetTurboInfo(r
 
 [Building](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/BUILDING.md) · [Apple CMake](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/APPLE-CMAKE.md) · [Android NDK](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/ANDROID-NDK.md) · [WASM32](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [CDP Inspector](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/CDP-DEBUGGING.md) · [Docs Index](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/common/README.md)
 
-## Embedding `v0.18.0-turbo.5`
+## Embedding `v0.18.0-turbo.6`
 
 The SDK keeps the upstream `quickjs.h` interface. Include `quickjs-turbo.h` for the extensions below.
 
-### Upgrading from `turbo.4`
+### Upgrading from `turbo.4` / `turbo.5`
 
-Choose an execution mode before starting the process. The SDK can still run scripts with the interpreter alone.
+Run `qjs --no-jit app.js` for an interpreter-only process. You can also select the policy in C. For a host that forbids executable allocations, set the process default before the first `JS_NewRuntime()`.
 
-| Target | Default | Interpreter only |
+```c
+#include "quickjs-turbo.h"
+
+int disable_jit_for_new_runtimes(void) {
+    QJSTurboOptions options;
+    QJS_TurboOptionsInit(&options);
+    options.flags = QJS_TURBO_OPT_JIT_OFF;
+    return QJS_SetTurboDefaults(&options);
+}
+```
+
+Check for a negative return value before creating a runtime. To change a single runtime, pass a `QJSTurboOptions` to `JS_SetRuntimeTurboOptions`. Leave `own_bytecode_tail` at `QJS_TURBO_DEFAULT` and omit process-wide fast pool flags. Use one JIT flag per call. `QJS_TURBO_OPT_JIT_DEFAULT` restores the default policy.
+
+| Build | Default behavior | Interpreter control |
 | --- | --- | --- |
-| Native 64-bit Linux, Windows, macOS and Android TVM | `QJS_BASELINE_JIT=AUTO` enables TJIT and RJIT | Build with `-DQJS_BASELINE_JIT=OFF` or set `QJS_BASELINE_JIT=0` at launch |
-| Wasm32, including `PORTABLE` | `QJS_WASM_JIT=AUTO` enables adaptive WJIT | Set `QJS_WASM_JIT=0` in the guest environment |
-| Native `PORTABLE`, iOS devices and simulators | Interpreter | No change needed |
+| Native 64-bit TVM | TJIT compiles hot JavaScript and RJIT compiles regular expressions | `QJS_BASELINE_JIT=0` or build with `-DQJS_BASELINE_JIT=OFF` |
+| `WASM32_TURBO` | Tier-0 until a host binds a Layer 2 compiler | `QJS_WASM_JIT=0` in the guest |
+| Wasm32 `PORTABLE` with WJIT | Layer 1 register interpreter | `QJS_WASM_JIT=0` in the guest |
+| Native `PORTABLE` and iOS | Interpreter | No change needed |
 
-Native JIT pages alternate between writable and executable access. A host that forbids executable allocations should disable the native JIT. On Wasm32, disabling WJIT affects QuickJS-Turbo inside the guest. Standalone WASI runs the L1 register interpreter. L2 module generation requires a host compiler callback. The WebAssembly host controls its own compiler.
+Native JIT pages alternate between writable and executable access. On Wasm32, the guest setting leaves the host compiler unchanged. Set `QJS_WASM_JIT=1` for Layer 1 on a standalone WJIT build.
 
 The Android SDK now includes native TVM for `x86_64` and `arm64-v8a`. The `x86` and `armeabi-v7a` libraries use the C interpreter.
 
@@ -70,18 +84,34 @@ With a custom allocator (`JS_NewRuntime2`), opt into fast pools with `QJS_TURBO_
 - `QJS_SetAllowDynamicCode` and `QJS_GetAllowDynamicCode` control dynamic compilation. `QJS_GetErrorSourceLocation` reads the engine's error location.
 - `QJS_SetGCScheduler(sync_free_budget > 0)` requires both Hybrid GC and Fast RC. `hybrid_max_deferred_objs` also applies when a single object releases many children.
 
-## Performance of turbo.5
+## Performance of turbo.6
 
-We ran [`519b40b5`](https://github.com/rowanellis-113/quickjs-turbo/commit/519b40b5670ac7618e271c2d1d8ac7c211759b82) with the default settings and with the JIT disabled in the same binary. Each score is the median of four alternating V8-v7 runs.
+Each row compares the same Turbo binary with its default settings and with JIT disabled. The numbers are median V8-v7 scores from four blocks on native targets and three on WASI. Compare modes within a row.
 
-| V8-v7 ↑ | Turbo default | Turbo JIT off | NG 0.18.0 | Default / off | Default / NG |
+| V8-v7 ↑ | Default | JIT off | NG 0.18.0 | Default / off | Default / NG |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux x86-64 | 3,231.5 | 2,067.5 | 1,007.5 | 1.56× | 3.21× |
-| WASI · Wasmtime 48 | 946.5 | 950.5 | 685.5 | 0.996× | 1.38× |
+| Linux x86-64 | 3,839.8 | 2,291.3 | 1,160.6 | 1.68× | 3.31× |
+| Linux ARM64 | 2,288.0 | 1,292.7 | 712.4 | 1.77× | 3.21× |
+| macOS ARM64 | 5,251.7 | 2,860.9 | 1,562.4 | 1.84× | 3.36× |
+| macOS x86-64 | 3,260.1 | 2,075.9 | 1,017.8 | 1.57× | 3.20× |
+| Windows x64 MSVC | 3,558.2 | 2,179.7 | 883.4 | 1.63× | 4.03× |
+| Windows x64 MinGW | 3,841.8 | 2,294.4 | 1,071.2 | 1.67× | 3.59× |
+| Android x86-64 | 3,764.5 | 2,336.0 | 1,180.5 | 1.61× | 3.19× |
+| Android ARM64 | 2,252.8 | 1,280.0 | 751.3 | 1.76× | 3.00× |
+| WASI · Wasmtime 48 | 1,052.0 | 1,055.0 | 752.0 | 0.997× | 1.40× |
+| WASI · Node.js 24 | 1,319.0 | 1,272.0 | 943.0 | 1.04× | 1.40× |
 
-On Linux, peak process RSS was 208.7 MiB with TJIT and RJIT enabled, 182.8 MiB with them disabled and 154.5 MiB for NG. The five C → JS cases took 93.20, 124.62 and 135.54 ns/call respectively across 32 blocks. The JavaScript loop is excluded.
+### Memory and calls
 
-Wasmtime 48 ran the L1 path without a host bridge. The WASI results include host memory and do not measure L2. The [report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) has individual cases, score ranges, build flags and hashes. It also separates the earlier PR #64 Mac results from this release run.
+On Linux x86-64, peak process RSS rose from 182.6 to 208.5 MiB with JIT enabled. On Apple M1 it rose from 164.8 to 210.9 MiB. RSS includes the entire process. Use the allocator and runtime memory limit to track an individual runtime.
+
+In a separate [32-block test](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md#calls-from-c-into-javascript), the five-case C → JS result was 87.36 ns/call with JIT enabled, 113.75 ns with it disabled and 124.97 ns on NG. The statistic is the median of per-block geometric means. It excludes the JavaScript loop.
+
+### Host differences
+
+The Android binaries used static Bionic on Linux hosts. Standalone Wasmtime ran Tier-0 in both modes. Node.js WASI bound the Layer 2 compiler. This reduced Micro 56 from 60.30 to 46.42 ns/op, while the package suite took 79.05 ms versus 72.67 ms with JIT off.
+
+[Linux, Android, Windows and WASI](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) · [Apple M1](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/macos-arm64.md) · [Intel Mac](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.6/macos-x86_64.md) · [Interactive results](https://rowanellis-113.github.io/quickjs-turbo/#benchmarks)
 
 <a id="performance-of-turbo4"></a>
 
@@ -108,7 +138,7 @@ JetStream-17 body time fell 0.23–1.07% relative to turbo.3 across seven native
 
 Percentages compare JetStream body time against turbo.3 on the same host. Native builds ran 17 workloads and WASI ran 11. Micro 56 excludes `sort_bench`. Android used static Bionic binaries on Linux (Graviton2). Both WASI hosts ran the same module. Linear memory and host RSS are separate metrics.
 
-[Eight-platform turbo.4 report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [Interactive charts](https://rowanellis-113.github.io/quickjs-turbo/#platforms)
+[Eight-platform turbo.4 report](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/BENCHMARK-turbo.4.md) · [Measurement checks](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/AUDIT-SUMMARY-turbo.4.md) · [Interactive archive](https://rowanellis-113.github.io/quickjs-turbo/#archive)
 
 ### Calls from C into JavaScript
 
@@ -140,7 +170,7 @@ Read each pair as Node.js 24 WASI / Wasmtime 48. We timed the original modules. 
 
 To select `PORTABLE`, set `-DQJS_WASM_TAILCALL=OFF` in CMake or define `-DQJS_WASM_TAILCALL=0` when compiling the generated C source.
 
-[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) · [Interactive Charts](https://rowanellis-113.github.io/quickjs-turbo/#wasm)
+[Architecture Guide](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/architecture/wasm/WASM32-TURBO.md) · [WASI Report & Hashes](https://github.com/rowanellis-113/quickjs-turbo/blob/main/vm/docs/benchmarks/turbo.4/wasm32-wasi.md) · [Interactive WASI charts](https://rowanellis-113.github.io/quickjs-turbo/#wasi)
 
 ### 100 npm packages
 

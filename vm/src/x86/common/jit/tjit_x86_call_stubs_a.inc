@@ -175,6 +175,7 @@ static __maybe_unused void tjit_emit_thin_state_fields(TJitBuf *c, int32_t st_of
     if (set_arg_buf)
         x_mov_mr(c, X_RSP, st_off + (int32_t)offsetof(TJitState, arg_buf), X_R9);
     x_mov_mr(c, X_RSP, st_off + (int32_t)offsetof(TJitState, sp), X_RSP);
+    x_mov_mi32(c, X_RSP, st_off + (int32_t)offsetof(TJitState, pc), 0);
     x_mov_mr(c, X_RSP, st_off + (int32_t)offsetof(TJitState, stack_buf), X_RSP);
     x_mov_rm(c, X_RCX, X_R10, offsetof(JSObject, u.func.var_refs));
     x_mov_mr(c, X_RSP, st_off + (int32_t)offsetof(TJitState, var_refs), X_RCX);

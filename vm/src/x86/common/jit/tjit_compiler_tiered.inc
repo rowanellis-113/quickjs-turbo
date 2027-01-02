@@ -913,6 +913,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
     x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_R14);
     x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
     x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+    x_mov_mi32(c, X_RBX, offsetof(TJitState, pc), 0);
     x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_R13);
     if (b->cpool_count > 0) {
         x_mov_rm(c, X_RAX, X_R11, offsetof(JSFunctionBytecode, cpool));
@@ -1067,6 +1068,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_R14);
             x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
             x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+            x_mov_mi32(c, X_RBX, offsetof(TJitState, pc), 0);
             x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_R13);
             if (b->cpool_count > 0) {
                 x_mov_ri64(c, X_RAX, (uint64_t)(uintptr_t)b->cpool);
@@ -1115,6 +1117,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             }
             x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
             x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+            x_mov_mi32(c, X_RBX, offsetof(TJitState, pc), 0);
             x_lea(c, X_RAX, X_RBX, -cst_off);
             x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_RAX);
             x_alu64_ri(c, 6, X_RAX, -1);

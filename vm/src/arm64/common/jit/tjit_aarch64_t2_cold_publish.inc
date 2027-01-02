@@ -2037,7 +2037,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                     a64_stp64(c, A64_X12, A64_TJIT_ARG, A64_TJIT_ST,
                               (int32_t)offsetof(TJitState, var_buf));
                 }
-                a64_str64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, sp));
+                a64_stp64(c, A64_TJIT_SP, A64_XZR, A64_TJIT_ST, (int32_t)offsetof(TJitState, sp));
                 a64_sub_ri(c, 1, A64_X12, A64_TJIT_ST, cst_off);
                 a64_add_ri(c, 1, A64_X13, A64_X12, stk_off);
                 a64_str64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));

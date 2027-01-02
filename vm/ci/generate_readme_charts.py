@@ -776,50 +776,289 @@ def build_realworld_wasm_svg(rw: dict, theme_name: str, candidate: bool = False)
     return "\n".join(lines)
 
 
+def build_overview_svg(bench: dict, theme_name: str) -> str:
+    """Build the v0.18.0-turbo.6+ cross-platform overview SVG from releaseSuite."""
+    t = THEMES[theme_name]
+    suite = bench["releaseSuite"]
+    calls = bench["releaseComparison"]["calls"]["aggregate"]
+    ver = bench["latestVersion"]
+    ng_ver = _short_version(bench.get("upstream", {}).get("version"))
+
+    native_order = [
+        ("win64-msvc", "Win64 MSVC"),
+        ("win64-mingw", "Win64 MinGW"),
+        ("macos-arm64", "macOS ARM64"),
+        ("linux-x86_64", "Linux x86-64"),
+        ("linux-arm64", "Linux ARM64"),
+        ("macos-x86_64", "macOS x86-64"),
+        ("android-x86_64", "Android x64"),
+        ("android-arm64", "Android ARM64"),
+    ]
+    native_rows = []
+    for key, short_label in native_order:
+        eng = suite[key]["engines"]
+        r_jit = eng["turbo"]["score"] / eng["ng"]["score"]
+        r_off = eng["nojit"]["score"] / eng["ng"]["score"]
+        native_rows.append((short_label, r_jit, r_off))
+
+    lx = suite["linux-x86_64"]["engines"]
+    linux_suites = [
+        ("V8-v7", lx["turbo"]["score"] / lx["ng"]["score"], f"{lx['turbo']['score']:,.0f} pts"),
+        ("Micro 56", lx["ng"]["micro"] / lx["turbo"]["micro"], f"{lx['turbo']['micro']:.1f} ns"),
+        ("JetStream-17", lx["ng"]["jet"] / lx["turbo"]["jet"], f"{lx['turbo']['jet']:.1f} ms"),
+        ("100 npm pkgs", lx["ng"]["npm"] / lx["turbo"]["npm"], suite["linux-x86_64"]["wins"]),
+        ("C → JS (5)", calls[2] / calls[0], f"{calls[0]:.1f} ns"),
+    ]
+
+    wt = suite["wasm-wasmtime"]["engines"]
+    nv = suite["wasm-node"]["engines"]
+
+    w, h = 880, 396
+    pad = 12
+    gap = 12
+    top_y = 38.0
+    left_w = 516.0
+    right_w = w - 2 * pad - gap - left_w
+    left_h = 314.0
+    r1_h = 186.0
+    r2_h = left_h - r1_h - gap
+
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
+        f'role="img" aria-label="QuickJS-Turbo {escape(ver)} benchmark overview">',
+        f'  <rect width="{w}" height="{h}" rx="12" fill="{t["bg"]}"/>',
+        f'  <text x="{pad + 2}" y="24" fill="{t["text"]}" font-family="{FONT_SANS}" '
+        f'font-size="13.5" font-weight="700">QuickJS-Turbo {escape(ver)} · V8-v7 and suites</text>',
+        # Legend dots in top right
+        f'  <rect x="536" y="14" width="10" height="10" rx="2.5" fill="{t["turbo"]}"/>',
+        f'  <text x="551" y="23" fill="{t["muted"]}" font-family="{FONT_SANS}" font-size="10.5" font-weight="600">Default (JIT)</text>',
+        f'  <rect x="640" y="14" width="10" height="10" rx="2.5" fill="{t["portable"]}"/>',
+        f'  <text x="655" y="23" fill="{t["muted"]}" font-family="{FONT_SANS}" font-size="10.5" font-weight="600">JIT off (--no-jit)</text>',
+        f'  <line x1="764" y1="14" x2="764" y2="24" stroke="{t["text"]}" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="2,2"/>',
+        f'  <text x="771" y="23" fill="{t["muted"]}" font-family="{FONT_SANS}" font-size="10.5">1.0× NG {escape(ng_ver)}</text>',
+    ]
+
+    # Left Card: 8 Native Targets V8-v7 Speedup vs NG
+    min_r = min(r for _, r, _ in native_rows)
+    max_r = max(r for _, r, _ in native_rows)
+    lines += _card(
+        pad,
+        top_y,
+        left_w,
+        left_h,
+        "Native V8-v7 vs QuickJS-NG",
+        "Same-host median · amber: default · cyan: same binary --no-jit",
+        f"{min_r:.2f}× – {max_r:.2f}× NG",
+        t,
+    )
+    lbl_w = 104.0
+    val_w = 96.0
+    bx = pad + 14.0 + lbl_w
+    bmax = left_w - 28.0 - lbl_w - val_w - 8.0
+    scale_max = max(4.2, max_r * 1.05)
+    row_y0 = top_y + 54.0
+    row_h = 30.0
+    x_1x = bx + (1.0 / scale_max) * bmax
+
+    for idx, (label, r_jit, r_off) in enumerate(native_rows):
+        ry = row_y0 + idx * row_h
+        w_jit = max(6.0, (r_jit / scale_max) * bmax)
+        w_off = max(6.0, (r_off / scale_max) * bmax)
+        lines.append(
+            f'  <text x="{pad + 14:.1f}" y="{ry + 14:.1f}" fill="{t["text"]}" '
+            f'font-family="{FONT_SANS}" font-size="11.2" font-weight="600">{escape(label)}</text>'
+        )
+        lines.append(
+            f'  <rect x="{bx:.1f}" y="{ry + 1:.1f}" width="{bmax:.1f}" height="8.5" rx="3" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{bx:.1f}" y="{ry + 1:.1f}" width="{w_jit:.1f}" height="8.5" rx="3" fill="{t["turbo"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{bx:.1f}" y="{ry + 11.5:.1f}" width="{bmax:.1f}" height="7.0" rx="2.5" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{bx:.1f}" y="{ry + 11.5:.1f}" width="{w_off:.1f}" height="7.0" rx="2.5" fill="{t["portable"]}"/>'
+        )
+        lines.append(
+            f'  <text x="{pad + left_w - 54:.1f}" y="{ry + 13.5:.1f}" fill="{t["turbo_text"]}" '
+            f'font-family="{FONT_MONO}" font-size="11" font-weight="700" text-anchor="end">{r_jit:.2f}×</text>'
+        )
+        lines.append(
+            f'  <text x="{pad + left_w - 14:.1f}" y="{ry + 13.5:.1f}" fill="{t["wasm_text"]}" '
+            f'font-family="{FONT_MONO}" font-size="10" font-weight="600" text-anchor="end">{r_off:.2f}×</text>'
+        )
+    ref_y1 = row_y0 + len(native_rows) * row_h - 6.0
+    lines.append(
+        f'  <line x1="{x_1x:.1f}" y1="{row_y0 - 2:.1f}" x2="{x_1x:.1f}" y2="{ref_y1:.1f}" '
+        f'stroke="{t["text"]}" stroke-opacity="0.38" stroke-width="1.1" stroke-dasharray="2.5,2.5"/>'
+    )
+    lines.append(
+        f'  <text x="{x_1x:.1f}" y="{ref_y1 + 12:.1f}" fill="{t["muted"]}" '
+        f'font-family="{FONT_MONO}" font-size="9.2" text-anchor="middle">1.0× NG</text>'
+    )
+
+    # Right Top Card: Linux x86-64 5-Suite Breakdown
+    rx = pad + left_w + gap
+    lines += _card(
+        rx,
+        top_y,
+        right_w,
+        r1_h,
+        "Linux x86-64 · five suites",
+        "Ratio vs NG 0.18.0 (higher is faster ↑)",
+        f"{suite['linux-x86_64']['wins']} npm",
+        t,
+    )
+    s_lbl_w = 88.0
+    s_val_w = 46.0
+    sbx = rx + 14.0 + s_lbl_w
+    sbmax = right_w - 28.0 - s_lbl_w - s_val_w - 6.0
+    s_max = max(r for _, r, _ in linux_suites) * 1.08
+    sy0 = top_y + 52.0
+    for idx, (name, ratio, note_val) in enumerate(linux_suites):
+        sy = sy0 + idx * 25.0
+        bw = max(6.0, (ratio / s_max) * sbmax)
+        lines.append(
+            f'  <text x="{rx + 14:.1f}" y="{sy + 12:.1f}" fill="{t["text"]}" '
+            f'font-family="{FONT_SANS}" font-size="11" font-weight="600">{escape(name)}</text>'
+        )
+        lines.append(
+            f'  <rect x="{sbx:.1f}" y="{sy + 2.5:.1f}" width="{sbmax:.1f}" height="10" rx="3.5" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{sbx:.1f}" y="{sy + 2.5:.1f}" width="{bw:.1f}" height="10" rx="3.5" fill="{t["turbo"]}"/>'
+        )
+        lines.append(
+            f'  <text x="{rx + right_w - 14:.1f}" y="{sy + 11.5:.1f}" fill="{t["turbo_text"]}" '
+            f'font-family="{FONT_MONO}" font-size="10.8" font-weight="700" text-anchor="end">{ratio:.2f}×</text>'
+        )
+
+    # Right Bottom Card: WebAssembly / WASI Dual Mode
+    r2_y = top_y + r1_h + gap
+    lines += _card(
+        rx,
+        r2_y,
+        right_w,
+        r2_h,
+        "WebAssembly · WASM32_TURBO",
+        "Wasmtime AUTO (Tier-0) · Node 24 (Layer 2)",
+        f"{wt['turbo']['score'] / wt['ng']['score']:.2f}× NG",
+        t,
+    )
+    wt_v8 = wt["turbo"]["score"] / wt["ng"]["score"]
+    nv_micro = nv["ng"]["micro"] / nv["turbo"]["micro"]
+    wt_npm = wt["ng"]["npm"] / wt["turbo"]["npm"]
+    wasi_rows = [
+        ("Wasmtime V8-v7", wt_v8, f"{wt_v8:.2f}×", "portable", True),
+        ("Node L2 Micro56", nv_micro, f"{nv_micro:.2f}×", "turbo", True),
+        ("Wasmtime npm100", wt_npm, f"{wt_npm:.2f}×", "portable", False),
+    ]
+    w_max = max(r for _, r, _, _, _ in wasi_rows) * 1.12
+    wy0 = r2_y + 50.0
+    for idx, (label, val, vstr, ckey, bold) in enumerate(wasi_rows):
+        wy = wy0 + idx * 21.0
+        wbx = rx + 14.0 + 104.0
+        wbmax = right_w - 28.0 - 104.0 - 46.0 - 4.0
+        bw = max(6.0, (val / w_max) * wbmax)
+        vc = t["turbo_text"] if ckey == "turbo" else t["wasm_text"]
+        lines.append(
+            f'  <text x="{rx + 14:.1f}" y="{wy + 11:.1f}" fill="{t["text"] if bold else t["muted"]}" '
+            f'font-family="{FONT_SANS}" font-size="10.5" font-weight="{"600" if bold else "500"}">{escape(label)}</text>'
+        )
+        lines.append(
+            f'  <rect x="{wbx:.1f}" y="{wy + 2.5:.1f}" width="{wbmax:.1f}" height="8.5" rx="3" fill="{t["track"]}"/>'
+        )
+        lines.append(
+            f'  <rect x="{wbx:.1f}" y="{wy + 2.5:.1f}" width="{bw:.1f}" height="8.5" rx="3" fill="{t[ckey]}"/>'
+        )
+        lines.append(
+            f'  <text x="{rx + right_w - 14:.1f}" y="{wy + 11:.1f}" fill="{vc}" '
+            f'font-family="{FONT_MONO}" font-size="10.4" font-weight="700" text-anchor="end">{escape(vstr)}</text>'
+        )
+
+    # Bottom footer strip
+    fy = top_y + left_h + 10.0
+    rss_deltas = [
+        suite[k]["engines"]["turbo"]["peakMiB"] - suite[k]["engines"]["nojit"]["peakMiB"]
+        for k, _ in native_order
+    ]
+    strip = (
+        f"QuickJS-NG {ng_ver} C ABI  ·  same binary with --no-jit  ·  "
+        f"native JIT RSS delta +{min(rss_deltas):.1f} to +{max(rss_deltas):.1f} MiB  ·  "
+        f"Wasmtime npm100 {suite['wasm-wasmtime']['wins']}"
+    )
+    lines += [
+        f'  <rect x="{pad}" y="{fy:.1f}" width="{w - 2 * pad}" height="24" rx="6" '
+        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
+        f'  <text x="{w / 2:.1f}" y="{fy + 15.5:.1f}" fill="{t["muted"]}" '
+        f'font-family="{FONT_MONO}" font-size="9.6" text-anchor="middle">{escape(strip)}</text>',
+        "</svg>",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def build_how_it_works_svg(theme: str) -> str:
     t = THEMES[theme]
     lines = [
-        '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="148" '
-        'viewBox="0 0 880 148" role="img" '
-        'aria-label="C interpreter, native register dispatch, and strict-W^X baseline JIT with fallback.">',
-        f'  <rect x="0.5" y="0.5" width="879" height="147" rx="12" '
+        '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="176" '
+        'viewBox="0 0 880 176" role="img" '
+        'aria-label="QuickJS-Turbo execution architecture: QuickJS-NG ABI, QBC v2, Tier-0 TVM, TJIT+RJIT, and WASM32_TURBO.">',
+        f'  <rect x="0.5" y="0.5" width="879" height="175" rx="12" '
         f'fill="{t["bg"]}" stroke="{t["border"]}"/>',
-        # Left card: QuickJS-NG VM
-        f'  <rect x="32" y="30" width="216" height="88" rx="10" '
+        # Card 1: ABI & Bytecode
+        f'  <rect x="24" y="22" width="232" height="92" rx="10" '
         f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1.2"/>',
-        f'  <text x="140" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="16" font-weight="700" fill="{t["text"]}">QuickJS-NG VM</text>',
-        f'  <text x="140" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12.5" fill="{t["muted"]}">C interpreter</text>',
-        # Center card: QuickJS-Turbo VM
-        f'  <rect x="332" y="30" width="216" height="88" rx="10" '
+        f'  <text x="140" y="50" text-anchor="middle" font-family="{FONT_MONO}" '
+        f'font-size="10.5" font-weight="700" fill="{t["muted"]}">ABI &amp; BYTECODE</text>',
+        f'  <text x="140" y="74" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="15.5" font-weight="700" fill="{t["text"]}">quickjs.h + QBC v2</text>',
+        f'  <text x="140" y="96" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="11.5" fill="{t["muted"]}">NG 0.18.0 ABI · On-demand load</text>',
+        # Card 2: Tier-0 TVM
+        f'  <rect x="324" y="22" width="232" height="92" rx="10" '
+        f'fill="{t["card"]}" stroke="{t["portable"]}" stroke-width="1.7"/>',
+        f'  <text x="440" y="50" text-anchor="middle" font-family="{FONT_MONO}" '
+        f'font-size="10.5" font-weight="700" fill="{t["wasm_text"]}">TIER-0 INTERPRETER (--no-jit)</text>',
+        f'  <text x="440" y="74" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="15.5" font-weight="700" fill="{t["text"]}">Turbo Register VM</text>',
+        f'  <text x="440" y="96" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="11.5" fill="{t["muted"]}">Native register frames · No W^X</text>',
+        # Card 3: Tier-1/2 TJIT + RJIT
+        f'  <rect x="624" y="22" width="232" height="92" rx="10" '
         f'fill="{t["card"]}" stroke="{t["turbo"]}" stroke-width="1.8"/>',
-        f'  <text x="440" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="16" font-weight="700" fill="{t["turbo_text"]}">QuickJS-Turbo VM</text>',
-        f'  <text x="440" y="92" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12.5" fill="{t["muted"]}">Native register frames</text>',
-        # Right card: Baseline JIT (strict W^X)
-        f'  <rect x="632" y="30" width="216" height="88" rx="10" '
-        f'fill="{t["card"]}" stroke="{t["node"]}" stroke-width="1.6"/>',
-        f'  <text x="740" y="68" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="16" font-weight="700" fill="{t["node"]}">Baseline JIT</text>',
-        f'  <text x="740" y="92" text-anchor="middle" font-family="{FONT_MONO}" '
-        f'font-size="12.5" fill="{t["muted"]}">Strict W^X (TJIT)</text>',
-        # Fast path arrow (Left -> Center)
-        f'  <line x1="248" y1="58" x2="323" y2="58" stroke="{t["turbo"]}" stroke-width="2"/>',
-        f'  <polygon points="331,58 321,53 321,63" fill="{t["turbo"]}"/>',
-        f'  <text x="290" y="48" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12" font-weight="600" fill="{t["turbo_text"]}">Eligible</text>',
-        # Fallback arrow (Center -> Left)
-        f'  <line x1="332" y1="90" x2="257" y2="90" stroke="{t["muted"]}" stroke-width="1.6"/>',
-        f'  <polygon points="249,90 259,85 259,95" fill="{t["muted"]}"/>',
-        f'  <text x="290" y="110" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12" fill="{t["muted"]}">Fallback</text>',
-        # Tier-up arrow (Center -> Right)
-        f'  <line x1="548" y1="74" x2="623" y2="74" stroke="{t["node"]}" stroke-width="1.8"/>',
-        f'  <polygon points="631,74 621,69 621,79" fill="{t["node"]}"/>',
-        f'  <text x="590" y="63" text-anchor="middle" font-family="{FONT_SANS}" '
-        f'font-size="12" font-weight="600" fill="{t["node"]}">Hot / OSR</text>',
+        f'  <text x="740" y="50" text-anchor="middle" font-family="{FONT_MONO}" '
+        f'font-size="10.5" font-weight="700" fill="{t["turbo_text"]}">DEFAULT NATIVE JIT</text>',
+        f'  <text x="740" y="74" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="15.5" font-weight="700" fill="{t["turbo_text"]}">TJIT + RJIT</text>',
+        f'  <text x="740" y="96" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="11.5" fill="{t["muted"]}">Strict W^X · CET-IBT · OSR</text>',
+        # Arrows 1 <-> 2
+        f'  <line x1="256" y1="56" x2="315" y2="56" stroke="{t["portable"]}" stroke-width="1.8"/>',
+        f'  <polygon points="323,56 313,51 313,61" fill="{t["portable"]}"/>',
+        f'  <text x="290" y="47" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="11" font-weight="600" fill="{t["wasm_text"]}">Eligible</text>',
+        f'  <line x1="324" y1="84" x2="265" y2="84" stroke="{t["muted"]}" stroke-width="1.5"/>',
+        f'  <polygon points="257,84 267,79 267,89" fill="{t["muted"]}"/>',
+        f'  <text x="290" y="101" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="10.5" fill="{t["muted"]}">Fallback</text>',
+        # Arrows 2 <-> 3
+        f'  <line x1="556" y1="56" x2="615" y2="56" stroke="{t["turbo"]}" stroke-width="1.8"/>',
+        f'  <polygon points="623,56 613,51 613,61" fill="{t["turbo"]}"/>',
+        f'  <text x="590" y="47" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="11" font-weight="600" fill="{t["turbo_text"]}">Hot / OSR</text>',
+        f'  <line x1="624" y1="84" x2="565" y2="84" stroke="{t["muted"]}" stroke-width="1.5"/>',
+        f'  <polygon points="557,84 567,79 567,89" fill="{t["muted"]}"/>',
+        f'  <text x="590" y="101" text-anchor="middle" font-family="{FONT_SANS}" '
+        f'font-size="10.5" fill="{t["muted"]}">Deopt</text>',
+        # Bottom strip: Runtime controls & WASI
+        f'  <rect x="24" y="128" width="832" height="28" rx="7" '
+        f'fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>',
+        f'  <text x="440" y="146" text-anchor="middle" font-family="{FONT_MONO}" '
+        f'font-size="10.4" fill="{t["muted"]}">'
+        "Disable JIT: qjs --no-jit or QJS_TURBO_OPT_JIT_OFF  ·  "
+        "WASI: WASM32_TURBO Tier-0 AUTO + optional Layer 2 bridge (QJS_WasmJitBindHost)</text>",
         "</svg>",
         "",
     ]
@@ -860,6 +1099,8 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     outputs = {
+        OUT_DIR / "bench-overview-dark.svg": build_overview_svg(bench, "dark"),
+        OUT_DIR / "bench-overview-light.svg": build_overview_svg(bench, "light"),
         OUT_DIR / "how-it-works-dark.svg": build_how_it_works_svg("dark"),
         OUT_DIR / "how-it-works-light.svg": build_how_it_works_svg("light"),
         OUT_DIR / "bench-native-dark.svg": build_native_svg(bench, "dark", candidate),

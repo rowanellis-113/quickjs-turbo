@@ -178,6 +178,7 @@ static __maybe_unused uint8_t *tjit_ensure_light_call_stub(TJitRuntime *jrt)
         x_mov_mi32(c, X_RSP, 352 + (int32_t)offsetof(TJitState, sf), 0);
         x_mov_mr(c, X_RSP, 352 + (int32_t)offsetof(TJitState, arg_buf), X_R9);
         x_mov_mr(c, X_RSP, 352 + (int32_t)offsetof(TJitState, sp), X_RSP);
+        x_mov_mi32(c, X_RSP, 352 + (int32_t)offsetof(TJitState, pc), 0);
         x_mov_mr(c, X_RSP, 352 + (int32_t)offsetof(TJitState, stack_buf), X_RSP);
         x_mov_rm(c, X_RCX, X_R10, offsetof(JSObject, u.func.var_refs));
         x_mov_mr(c, X_RSP, 352 + (int32_t)offsetof(TJitState, var_refs), X_RCX);
@@ -1269,6 +1270,7 @@ static __maybe_unused uint8_t *tjit_ensure_folded_prologues(TJitRuntime *jrt)
         x_mov_mr(c, X_RBX, offsetof(TJitState, var_buf), X_R14);
         x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
         x_mov_mr(c, X_RBX, offsetof(TJitState, sp), X_R13);
+        x_mov_mi32(c, X_RBX, offsetof(TJitState, pc), 0);
         x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_R13);
         x_mov_rm(c, X_RAX, X_R11, offsetof(JSFunctionBytecode, cpool));
         x_mov_mr(c, X_RBX, offsetof(TJitState, cpool), X_RAX);

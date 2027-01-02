@@ -2,7 +2,7 @@
 
 `vm/` contains the interpreter, JIT compilers, assembly generators, build rules, tests and ABI checks. The 19 pinned QuickJS-NG `0.18.0` (`d7215b0ad3`) files at the repository root retain their upstream hashes. See the [README](../README.md) for embedding examples.
 
-[SDKs for `v0.18.0-turbo.5`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.5) · [Release notes](docs/releases/v0.18.0-turbo.5.md)
+[SDKs for `v0.18.0-turbo.6`](https://github.com/rowanellis-113/quickjs-turbo/releases/tag/v0.18.0-turbo.6) · [Release notes](docs/releases/v0.18.0-turbo.6.md)
 
 ## Backend selection
 
@@ -17,7 +17,7 @@ Configure from the repository root with `-S vm` and `-DQJS_FRAME_BACKEND=AUTO`. 
 | Apple `ARM64` | `MACOS_ARM64` | Apple Clang 14+, `161` native opcodes, default-ON `QJS_BASELINE_JIT=AUTO` on macOS (`TARGET_OS_OSX`); Mach-O XCFrameworks for iOS, iPadOS, tvOS, watchOS, visionOS, and Mac Catalyst (`0` JIT / `0 RWX`) |
 | Android `arm64-v8a` | `ANDROID_ARM64` | NDK Clang, Bionic, `161` native opcodes, PIC TLS, reserved `x18`, 16 KiB ELF alignment, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
 | Android `x86_64` | `ANDROID_X86_64` | NDK Clang, Bionic, native register-frame ASM VM + CVM, PIC TLS, 16 KiB ELF alignment, default-ON `QJS_BASELINE_JIT=AUTO` (`TJIT+RJIT`) |
-| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena, default-ON dual-layer `QJS_WASM_JIT=AUTO` (`WJIT`) |
+| WebAssembly `wasm32` | `WASM32_TURBO` | `wasi-sdk` or Emscripten, separate hot and cold loops, 256 KiB arena, `AUTO` uses Tier-0 until the host binds the Layer 2 compiler |
 
 `AUTO` selects `PORTABLE` for shared libraries, single-pass universal builds, Debug builds without `-DNDEBUG`, 32-bit Android `armeabi-v7a`/`x86`, TSan/MSan and `FORCE_GC_AT_MALLOC`.
 
@@ -108,7 +108,7 @@ bash vm/tools/x86/linux/build/product-linux.sh build/linux-native out/sdk-linux-
 QJS_EXPERIMENT_ALLOCATOR=512 ./out/sdk-linux-native/bin/qjs -e 'print(1 + 2)'
 ```
 
-See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [turbo.5 Linux benchmark](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md).
+See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.md](docs/architecture/x86/linux/LINUX-RELEASE.md), and the [turbo.6 Linux benchmark](docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md).
 
 ### macOS x86-64 (`MACOS_X86_64`)
 
@@ -116,7 +116,7 @@ See [LINUX-PORT.md](docs/architecture/x86/linux/LINUX-PORT.md), [LINUX-RELEASE.m
 bash vm/tools/x86/macos/build/product-macos.sh build/macos-x86_64 out/sdk-macos-x86_64
 ```
 
-See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md) and [turbo.4 macOS x86-64 interpreter measurements](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
+See [MACOS-X86-64.md](docs/architecture/x86/macos/MACOS-X86-64.md), the [turbo.6 macOS x86-64 5-engine benchmark](docs/benchmarks/turbo.6/macos-x86_64.md), and the [turbo.4 interpreter archive](docs/benchmarks/turbo.4/macos-x86_64-pr56.md).
 
 ### macOS ARM64 & Apple Targets (`MACOS_ARM64`)
 
@@ -128,7 +128,7 @@ bash vm/tools/arm64/build/product-macos-arm64.sh build/macos-arm64 out/sdk-macos
 bash vm/tools/arm64/build/product-ios-arm64.sh build/apple-arm64 out/xcframework --with-macos
 ```
 
-See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), and [turbo.4 macOS ARM64 interpreter measurements](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
+See [APPLE-CMAKE.md](docs/architecture/common/APPLE-CMAKE.md), [MACOS-ARM64-RELEASE.md](docs/architecture/arm64/MACOS-ARM64-RELEASE.md), the [turbo.6 macOS ARM64 5-engine benchmark](docs/benchmarks/turbo.6/macos-arm64.md), and the [turbo.4 interpreter archive](docs/benchmarks/turbo.4/macos-arm64-pr56.md).
 
 ### Linux ARM64 (`LINUX_AARCH64`)
 
@@ -169,7 +169,9 @@ See [WASM32-TURBO.md](docs/architecture/wasm/WASM32-TURBO.md) for the interprete
 
 ## Benchmarking execution modes
 
-The [turbo.5 comparison](docs/benchmarks/turbo.5/BENCHMARK-turbo.5.md) keeps the binary fixed. Run the same workload in a fresh process for each mode. On Linux, set `QJS_BASELINE_JIT=0` for the interpreter. For a WASI module, pass `--env=QJS_WASM_JIT=0` to Wasmtime. Keep backend selection and JIT selection separate. Both `WASM32_TURBO` and Wasm32 `PORTABLE` support WJIT.
+Run `qjs --std app.js` and `qjs --no-jit --std app.js` in fresh processes with the same executable. In Wasmtime, pass `--no-jit` after the module name. Standalone `WASM32_TURBO` already uses Tier-0 under `AUTO`. To measure Layer 2, bind the host compiler and keep the host fixed.
+
+The [turbo.6 report](docs/benchmarks/turbo.6/BENCHMARK-turbo.6.md) covers ten configurations. The [cross-platform suite](docs/benchmarks/turbo.6/MULTIPLATFORM-turbo.6.md) includes a JavaScript loop in its six-case call statistic. The separate Linux test measures five calls across the C boundary.
 
 The [benchmark runner](tools/common/bench/README.md) also supports separate builds of TJIT, TVM and PORTABLE. It defaults to NG `0.19.0`. Pass `--ng-src .` from the repository root for the pinned `0.18.0` control.
 
