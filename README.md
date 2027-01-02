@@ -55,16 +55,16 @@ On Linux x86-64, JIT raises the median V8-v7 score from 2,291.3 to **3,839.8** (
 | WASI · Wasmtime 48 | 1,052.0 | 1,055.0 | 752.0 | 0.997× | 1.40× |
 | WASI · Node.js 24 | 1,319.0 | 1,272.0 | 943.0 | 1.04× | 1.40× |
 
-Standalone `WASM32_TURBO` runs Tier-0 under `AUTO`. A host can bind a Layer 2 compiler via `QJS_WasmJitBindHost` (used by Node.js 24 above: `Micro 56` drops from 60.30 to 46.42 ns/op, `1.30×` vs JIT off). Without a bridge, set `QJS_WASM_JIT=1` to run the Layer 1 register interpreter.
+Standalone `WASM32_TURBO` runs Tier-0 under `AUTO`. Hosts can bind a Layer 2 compiler via `QJS_WasmJitBindHost`. On Node.js 24 above, Layer 2 cut `Micro 56` from 60.30 to 46.42 ns/op (`1.30×` vs JIT off). Without a bridge, set `QJS_WASM_JIT=1` to run the Layer 1 register interpreter.
 
-Native medians use four runs per mode and WASI medians use three. Android binaries ran on Linux with static Bionic.
+Native medians use four runs per mode; WASI uses three. Android binaries ran on Linux with static Bionic.
 
 <a id="real-world-js--100-npm-packages"></a>
 <a id="npm100"></a>
 
 ### 100 npm packages
 
-Geometric mean runtime across packages whose output digest matched Node.js. On Node.js WASI, JIT off was faster on this short-lived suite. Windows CRLF line endings changed the `ini` digest on Windows and Node.js WASI, leaving 99 matches.
+Geometric mean across packages matching Node.js digests. On Node.js WASI, JIT off ran faster on this short-lived suite. Windows CRLF line endings changed the `ini` digest on Windows and Node.js WASI (99 matches).
 
 | Host | Default ms ↓ | JIT off ms ↓ | NG ms ↓ | Faster than NG |
 | --- | ---: | ---: | ---: | ---: |
@@ -77,7 +77,7 @@ Geometric mean runtime across packages whose output digest matched Node.js. On N
 
 ## Quick Start
 
-Run a script via Docker (POSIX shells and PowerShell):
+Run with Docker (POSIX shells and PowerShell):
 
 ```sh
 docker run --rm -v "${PWD}:/work" ghcr.io/rowanellis-113/quickjs-turbo app.js

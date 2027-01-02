@@ -136,7 +136,7 @@
             </div>
             <div id="overview-matrix" class="overview-matrix" aria-live="polite"></div>
             <div class="overview-foot">
-              <span>Select a target to inspect its memory profile and per-workload timings below.</span>
+              <span>Select a target to inspect memory and per-workload timings.</span>
               <a id="overview-report-link" class="link-accent mono" target="_blank" rel="noopener">Full report ↗</a>
             </div>
           </div>
@@ -150,7 +150,7 @@
             <div class="section-head">
               <div class="section-kicker">turbo.6 · Per-target measurements</div>
               <h2>Benchmarks by target</h2>
-              <p>Same-host medians across V8-v7, Micro 56, JetStream, C → JS, and peak process memory.</p>
+              <p>Same-host medians for V8-v7, Micro 56, JetStream, C → JS, and peak memory.</p>
             </div>
             <div class="target-select-wrap">
               <label class="suite-picker sr-only-desktop" for="suite-target">
@@ -197,14 +197,14 @@
           <!-- Separate Same-Binary C->JS & Wasmtime RSS Verification -->
           <details class="compact-details metric-details" id="mode-study">
             <summary>
-              <span>Same-binary session receipt · 32-block Linux C → JS &amp; Wasmtime host RSS</span>
+              <span>Separate test · 32-block Linux C → JS and Wasmtime peak RSS</span>
               <span class="mono details-hint">Expand ▾</span>
             </summary>
             <div class="details-body">
               <div class="comparison-heading">
                 <div>
                   <span id="release-build" class="mono muted-mono"></span>
-                  <h3 id="release-heading" class="panel-title">Four alternating blocks per mode</h3>
+                  <h3 id="release-heading" class="panel-title">Four blocks per mode</h3>
                 </div>
                 <div class="segmented-tabs" role="group" aria-label="Execution target">
                   <button type="button" class="seg-btn active" id="release-linux" aria-pressed="true">Linux x86-64</button>
@@ -213,8 +213,8 @@
               </div>
               <div id="release-results" aria-live="polite"></div>
               <div class="comparison-footer">
-                <span>Ryzen 3 3300X · WSL2 · CPU 2 · Median of fresh-process peaks</span>
-                <a id="release-report" class="link-accent mono" target="_blank" rel="noopener">Report, raw samples &amp; hashes ↗</a>
+                <span>Ryzen 3 3300X · WSL2 · CPU 2 · Median of process peaks</span>
+                <a id="release-report" class="link-accent mono" target="_blank" rel="noopener">Report and hashes ↗</a>
               </div>
             </div>
           </details>
@@ -371,7 +371,7 @@
             <div class="panel-header compact">
               <div>
                 <h3 class="panel-title">Peak process memory during V8-v7</h3>
-                <p class="panel-subtitle">Median across 4 runs (MiB ↓). Cyan = JIT off · Amber = extra memory used with JIT on.</p>
+                <p class="panel-subtitle">Median of 4 runs (MiB ↓). Cyan: JIT off · Amber: JIT overhead.</p>
               </div>
               <span class="badge">Peak RSS / Working Set</span>
             </div>
@@ -383,25 +383,25 @@
 
           <details class="compact-details" id="abi-jit" style="margin-top: 14px">
             <summary>
-              <span>ABI contract &amp; Baseline JIT details (TJIT / RJIT / WJIT)</span>
+              <span>ABI and JIT modes (TJIT / RJIT / WJIT)</span>
               <span class="mono details-hint">Expand ▾</span>
             </summary>
             <div class="details-body">
               <div class="two-col">
                 <div>
-                  <h4 class="details-heading">Native VM &amp; ABI</h4>
+                  <h4 class="details-heading">Native VM and ABI</h4>
                   <ul class="inspector-list">
                     <li>The <span class="mono">quickjs.h</span> ABI matches QuickJS-NG 0.18.0. RegExp literals with 255–65,535 captures need an updated v29 reader.</li>
-                    <li>Before calls, finalizers and GC safepoints, the VM writes register state back to the frame.</li>
+                    <li>Before calls, finalizers, and GC safepoints, the VM writes register state back to the frame.</li>
                     <li>Build with <code>-DQJS_BASELINE_JIT=OFF</code> to omit native JIT code. CET-enabled Linux x86-64 builds emit <span class="mono">endbr64</span> at indirect targets.</li>
                   </ul>
                 </div>
                 <div>
                   <h4 class="details-heading">Execution modes in turbo.6</h4>
                   <ul class="inspector-list">
-                    <li>On supported native targets, TJIT compiles hot JavaScript and RJIT compiles regular expressions. Code pages alternate strictly between writable and executable.</li>
-                    <li>Pass <code>--no-jit</code>, set <code>QJS_TURBO_OPT_JIT_OFF</code> via <code>QJS_SetTurboDefaults</code> / <code>JS_SetRuntimeTurboOptions</code>, or set <code>QJS_BASELINE_JIT=0</code> when your host disallows executable allocations.</li>
-                    <li>Standalone <code>WASM32_TURBO</code> runs Tier-0 until a host binds the Layer 2 compiler. Set <code>QJS_WASM_JIT=0</code> in the guest to disable WJIT.</li>
+                    <li>Native builds compile hot JS with TJIT and regular expressions with RJIT. Code pages switch between writable and executable access.</li>
+                    <li>Pass <code>--no-jit</code>, set <code>QJS_TURBO_OPT_JIT_OFF</code> via <code>QJS_SetTurboDefaults</code> / <code>JS_SetRuntimeTurboOptions</code>, or set <code>QJS_BASELINE_JIT=0</code> where executable allocations are disallowed.</li>
+                    <li>Standalone <code>WASM32_TURBO</code> runs Tier-0 until a host binds Layer 2. Set <code>QJS_WASM_JIT=0</code> in the guest to disable WJIT.</li>
                   </ul>
                   <a
                     id="abi-doc-link"

@@ -316,8 +316,8 @@ function renderOverviewMatrix() {
   };
 
   el.innerHTML =
-    renderGroup("Native backends · 8 targets (V8-v7 speedup vs QuickJS-NG)", NATIVE_ORDER) +
-    renderGroup("WebAssembly · WASM32_TURBO (Wasmtime AUTO Tier-0 · Node.js 24 Layer 2)", WASI_ORDER);
+    renderGroup("Native · 8 targets (V8-v7 vs NG)", NATIVE_ORDER) +
+    renderGroup("WebAssembly · WASM32_TURBO", WASI_ORDER);
 
   const reportLink = document.getElementById("overview-report-link");
   if (reportLink && DATA.releaseSuite["linux-x86_64"]) {
@@ -459,15 +459,15 @@ function renderSuite(key) {
     portable: "Turbo Portable",
   };
   const notes = {
-    "wasm-wasmtime": "Without a host compiler bridge, both modes run Tier-0. See the receipt below for host RSS.",
+    "wasm-wasmtime": "Both modes run Tier-0 without a host bridge. See the receipt below for host RSS.",
     "wasm-node": "Node.js hosts the WASI guest. Layer 2 cut Micro 56 time (1.30×), but added compile time on short packages.",
-    "win64-msvc": "NG completed 16 of 17 JetStream cases. Bellard used MinGW on the same host.",
+    "win64-msvc": "NG hit its stack limit on 1 of 17 JetStream cases. Bellard used MinGW on the same host.",
   };
   const note =
     notes[key] ||
     (key.startsWith("android-")
-      ? "Static Bionic binaries ran on Linux hosts. Peak RSS covers the full process."
-      : "Default and JIT off run the same binary. Peak RSS covers the whole process during V8-v7.");
+      ? "Static Bionic binaries on Linux hosts. Peak RSS covers the full process."
+      : "Same binary in both modes. Peak RSS covers the full process during V8-v7.");
 
   const ratio = turbo.score / nojit.score;
   const scoreChart = modeChart(
@@ -732,8 +732,8 @@ function renderReleaseTables() {
     wasiVisual.innerHTML =
       `<div class="panel-header compact">
         <div>
-          <h3 class="panel-title">Speedup vs WASI QuickJS-NG 0.18.0</h3>
-          <p class="panel-subtitle">Amber = Node 24 Layer 2 · Cyan = Node 24 JIT off · Slate = Wasmtime AUTO</p>
+          <h3 class="panel-title">Ratio vs WASI NG 0.18.0</h3>
+          <p class="panel-subtitle">Amber: Node L2 · Cyan: Node off · Slate: Wasmtime AUTO</p>
         </div>
       </div>` +
       wasiMetrics
