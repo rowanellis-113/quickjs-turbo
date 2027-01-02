@@ -2784,6 +2784,16 @@ static void test_jit_toggle_api(void)
     /* 2. Process-wide QJS_TURBO_OPT_JIT_OFF disables JIT while keeping native/WASM VM active. */
     QJSTurboInfo base_info = {0};
     assert(QJS_GetTurboInfo(NULL, &base_info) == 0);
+    if (base_info.jit_compiled && getenv("QJS_BASELINE_JIT") == NULL &&
+        getenv("QJS_WASM_JIT") == NULL && getenv("QJS_WASM_JIT_LAYER") == NULL &&
+        getenv("QJS_DISABLE_INTERP_FRAME") == NULL &&
+        getenv("QJS_DISABLE_REGISTER_INTERP") == NULL &&
+        (def_before.flags & QJS_TURBO_OPT_JIT_MASK) == 0u) {
+        if (strcmp(base_info.backend_name, "WASM32_TURBO") == 0)
+            assert(base_info.jit_enabled == 0u);
+        else if (base_info.native_vm_active || strcmp(base_info.backend_name, "C_FALLBACK") == 0)
+            assert(base_info.jit_enabled == 1u);
+    }
 
     QJSTurboOptions opts;
     QJS_TurboOptionsInit(&opts);

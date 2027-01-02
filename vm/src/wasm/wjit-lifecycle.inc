@@ -238,6 +238,8 @@ static QJS_WASM_TLS uint32_t qjs_wjit_call_depth = 0;
 static QJS_WASM_TLS int32_t qjs_wjit_host_compile_cb = 0;
 static QJS_WASM_TLS int8_t qjs_wjit_env_mode = -1; /* -1=uninit, 0=off, 1=auto, 2=force_l1 */
 static QJS_WASM_TLS uint8_t qjs_wjit_env_layer1 = 0;
+static QJS_WASM_TLS uint8_t qjs_wjit_env_explicit_on = 0;
+static QJS_WASM_TLS uint8_t qjs_wjit_proc_can_tier = 1u;
 static QJS_WASM_TLS uint8_t qjs_wjit_env_need_refresh = 0;
 static QJS_WASM_TLS uint16_t qjs_wjit_hot_thresh = QJS_WJIT_DEFAULT_HOT;
 static QJS_WASM_TLS uint32_t qjs_wjit_next_uid = 1u;
@@ -263,9 +265,12 @@ static void qjs_wjit_init_env_slow(void)
     }
     const char *e = getenv("QJS_WASM_JIT");
     if (e && (e[0] == '0' || e[0] == 'n' || e[0] == 'N')) {
+        qjs_wjit_env_explicit_on = 0u;
         qjs_wjit_env_mode = 0;
         return;
     }
+    qjs_wjit_env_explicit_on =
+        (qjs_wjit_env_layer1 || (e && (e[0] == '1' || e[0] == 'y' || e[0] == 'Y'))) ? 1u : 0u;
     qjs_wjit_env_mode = qjs_wjit_env_layer1 ? 2 : 1;
 }
 
@@ -295,6 +300,28 @@ static inline bool qjs_wjit_is_force_all(void)
 {
     const char *e = getenv("QJS_WASM_JIT_ALL");
     return (e != NULL && e[0] == '1');
+}
+
+/* Under WASM32_TURBO, `qjs_wasm_hot_loop` outperforms the Layer-1 C register-IR loop when no
+ * Layer-2 host compiler is bound (`QJS_WasmJitBindHost`). Stay on Tier-0 in default AUTO mode
+ * until a Layer-2 host bridge is bound, unless explicitly forced via QJS_WASM_JIT=1 / LAYER=1 /
+ * QJS_TURBO_OPT_JIT_ON (PORTABLE always benefits from Layer-1). */
+static inline bool qjs_wjit_allow_standalone_l1(JSRuntime *rt)
+{
+#ifdef QJS_WASM_PORTABLE_WJIT
+    (void)rt;
+    return true;
+#else
+    if (qjs_wjit_host_compile_cb > 0)
+        return true;
+    if (qjs_wjit_env_explicit_on)
+        return true;
+    if (rt && rt->jit_policy == 1u)
+        return true;
+    if (qjs_turbo_default_jit_disabled() == 0)
+        return true;
+    return false;
+#endif
 }
 
 static inline QJSWasmJitRuntime *qjs_wjit_find_rt(JSRuntime *rt)
@@ -342,9 +369,29 @@ static inline int qjs_wjit_mode_rt(JSRuntime *rt)
     return qjs_wjit_mode();
 }
 
+static inline void qjs_wjit_sync_proc_gate(void)
+{
+    qjs_wjit_proc_can_tier = (qjs_wjit_mode() != 0 && qjs_wjit_allow_standalone_l1(NULL)) ? 1u : 0u;
+}
+
+static bool qjs_wjit_fast_gate(JSRuntime *rt)
+{
+    if (unlikely(rt->jit_policy != 0u))
+        return rt->jit_policy == 1u;
+    return qjs_wjit_proc_can_tier != 0u;
+}
+
+static bool qjs_wjit_sync_entry_gate(JSRuntime *rt)
+{
+    qjs_wjit_sync_proc_gate();
+    return qjs_wjit_fast_gate(rt);
+}
+
 int qjs_wjit_is_rt_enabled(JSRuntime *rt)
 {
-    return (rt ? qjs_wjit_mode_rt(rt) : qjs_wjit_mode()) != 0 ? 1 : 0;
+    return ((rt ? qjs_wjit_mode_rt(rt) : qjs_wjit_mode()) != 0 && qjs_wjit_allow_standalone_l1(rt))
+               ? 1
+               : 0;
 }
 
 static inline void qjs_wjit_release_l2_slot(int32_t slot)

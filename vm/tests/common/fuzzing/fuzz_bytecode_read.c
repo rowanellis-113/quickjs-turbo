@@ -478,6 +478,10 @@ int main(int argc, char **argv)
                                    "globalThis.__lazyCalcRun = function(n) {\n"
                                    "  const c = new LazyCalc(7);\n"
                                    "  return c.step(n);\n"
+                                   "};\n"
+                                   "globalThis.__lazyTailSum = function tailSum(n, acc) {\n"
+                                   "  'use strict';\n"
+                                   "  return n <= 0 ? acc : tailSum(n - 1, (acc + n) | 0);\n"
                                    "};\n";
             JSValue compiled = JS_Eval(ctx, lazy_src, strlen(lazy_src), "lazy_methods.js",
                                        JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
@@ -515,14 +519,29 @@ int main(int argc, char **argv)
 
             const char *hot_call =
                 "let acc = 0;\n"
-                "for (let k = 0; k < 25; k++) acc += __lazyCalcRun(10) + __qbcLazyGlobalFn(k);\n"
+                "for (let k = 0; k < 25; k++) acc += __lazyCalcRun(10) + __qbcLazyGlobalFn(k) + __lazyTailSum(30, 0);\n"
                 "acc;\n";
             JSValue hres =
                 JS_Eval(ctx, hot_call, strlen(hot_call), "lazy_hot.js", JS_EVAL_TYPE_GLOBAL);
             STAB_CHECK(!JS_IsException(hres));
             int32_t hv = 0;
-            STAB_CHECK(JS_ToInt32(ctx, &hv, hres) == 0 && hv == 3350);
+            STAB_CHECK(JS_ToInt32(ctx, &hv, hres) == 0 && hv == 14975);
             JS_FreeValue(ctx, hres);
+
+            /* Also exercise top-level C JS_Call -> tjit_try_exec -> self_tco_lbl under Valgrind. */
+            JSValue gobj = JS_GetGlobalObject(ctx);
+            JSValue tail_fn = JS_GetPropertyStr(ctx, gobj, "__lazyTailSum");
+            STAB_CHECK(JS_IsFunction(ctx, tail_fn));
+            for (int k = 0; k < 8; k++) {
+                JSValue targs[2] = {JS_NewInt32(ctx, 30), JS_NewInt32(ctx, k)};
+                JSValue tres = JS_Call(ctx, tail_fn, JS_UNDEFINED, 2, targs);
+                STAB_CHECK(!JS_IsException(tres));
+                int32_t tv = 0;
+                STAB_CHECK(JS_ToInt32(ctx, &tv, tres) == 0 && tv == 465 + k);
+                JS_FreeValue(ctx, tres);
+            }
+            JS_FreeValue(ctx, tail_fn);
+            JS_FreeValue(ctx, gobj);
         }
         JS_FreeContext(ctx);
         JS_RunGC(rt);

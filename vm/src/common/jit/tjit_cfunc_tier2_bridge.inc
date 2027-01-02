@@ -714,6 +714,7 @@ static __maybe_unused void tjit_materialize_thin_self_chain(TJitState *leaf_st)
             uint8_t *lfsp = lraw - lcst;
             leaf_st->ctx = lb->realm;
             leaf_st->b = lb;
+            leaf_st->pc = lb->byte_code_buf;
             leaf_st->var_buf = (lb->var_count > 0)
                                    ? (JSValue *)(lraw - sf_bytes - (int32_t)lb->var_count * 16)
                                    : (JSValue *)(lraw - sf_bytes);
@@ -752,6 +753,7 @@ static __maybe_unused void tjit_materialize_thin_self_chain(TJitState *leaf_st)
             uint8_t *fsp = praw - cst_off;
             p->ctx = pb->realm;
             p->b = pb;
+            p->pc = pb->byte_code_buf;
             p->var_buf =
                 (pb->var_count > 0) ? *(JSValue **)(craw + 168) : (JSValue *)(praw - sf_bytes);
             p->arg_buf = *(JSValue **)(craw + 176);
@@ -799,9 +801,9 @@ static __maybe_unused void tjit_lazy_init_leaf_sf(TJitState *st)
             hof->linked = 1;
         }
     } else if (caller_st && caller_pc) {
+        caller_st->pc = caller_pc;
         if (caller_st->sf == NULL)
             tjit_lazy_init_leaf_sf(caller_st);
-        caller_st->pc = caller_pc;
         caller_st->sf->cur_pc = caller_pc + 1;
     }
     JSStackFrame *sf = (JSStackFrame *)(raw - sizeof(JSStackFrame));

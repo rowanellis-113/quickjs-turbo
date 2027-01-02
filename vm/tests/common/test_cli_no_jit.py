@@ -48,11 +48,12 @@ def main():
     help_text = help_res.stdout + help_res.stderr
     assert "--no-jit" in help_text, f"--no-jit missing from qjs --help:\n{help_text}"
 
-    # Under QJS_BASELINE_JIT_VERBOSE=1, --no-jit must not emit any TJIT compilation messages.
+    # Under QJS_BASELINE_JIT_VERBOSE=1 / QJS_WASM_JIT=1, --no-jit must still take
+    # precedence and suppress TJIT/WJIT compilation.
     no_jit_res = run_qjs(
         cmd_prefix,
         ["--no-jit", "-e", HOT_WORKLOAD],
-        extra_env={"QJS_BASELINE_JIT_VERBOSE": "1"},
+        extra_env={"QJS_BASELINE_JIT_VERBOSE": "1", "QJS_WASM_JIT": "1"},
     )
     assert no_jit_res.returncode == 0, (
         f"qjs --no-jit failed rc={no_jit_res.returncode}\n"

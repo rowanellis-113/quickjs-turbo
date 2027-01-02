@@ -2686,3 +2686,196 @@ static int test_u93_elide_args_loop_proto_and_call_parity(void)
     printf("U93 elide_args hot-loop proto getter/delete/throw/ctor/call parity: PASS\n");
     return 0;
 }
+
+static int test_u94_folded_frame_tco_and_mixed_entry_parity(void)
+{
+    static const char *src =
+        "'use strict';\n"
+        "function leafTiny(a) { return (a * 3 + 1) | 0; }\n"
+        "function slimFold(x, y) { return (x + y * 2) | 0; }\n"
+        "function loopFold(n, k) {\n"
+        "  let s = k | 0;\n"
+        "  for (let i = 0; i < n; i++) s = (s + i) | 0;\n"
+        "  return s;\n"
+        "}\n"
+        "function inlFold(a, b) {\n"
+        "  let s = 0;\n"
+        "  for (let i = 0; i < 4; i++) s = (s + leafTiny((a + i) | 0) + leafTiny((b + i) | 0)) | 0;\n"
+        "  return s;\n"
+        "}\n"
+        "function wideBucket(a, b, c, d, e, f) {\n"
+        "  let l0 = a + b, l1 = c + d, l2 = e + f;\n"
+        "  let l3 = l0 + l1, l4 = l1 + l2, l5 = l2 + l0;\n"
+        "  let l6 = l3 ^ l4, l7 = l4 ^ l5, l8 = l5 ^ l6;\n"
+        "  return (l0 + l1 + l2 + l3 + l4 + l5 + l6 + l7 + l8) | 0;\n"
+        "}\n"
+        "function cleanOrThrow(x, doThrow) {\n"
+        "  let a = x + 1, b = x + 2;\n"
+        "  if (doThrow) throw new Error('u94_' + x);\n"
+        "  return (a + b) | 0;\n"
+        "}\n"
+        "function tailSum(n, acc) {\n"
+        "  if (n <= 0) return acc;\n"
+        "  return tailSum(n - 1, (acc + n) | 0);\n"
+        "}\n"
+        "function thinSelf(n, throwAt) {\n"
+        "  if (n === throwAt) throw new Error('thin_' + n);\n"
+        "  if (n <= 0) return 1;\n"
+        "  return (thinSelf(n - 1, throwAt) + n) | 0;\n"
+        "}\n"
+        "globalThis.__u94_slim = slimFold;\n"
+        "globalThis.__u94_loop = loopFold;\n"
+        "globalThis.__u94_inl = inlFold;\n"
+        "globalThis.__u94_wide = wideBucket;\n"
+        "globalThis.__u94_throw = cleanOrThrow;\n"
+        "globalThis.__u94_tail = tailSum;\n"
+        "globalThis.__u94_thin = thinSelf;\n"
+        "let out = [];\n"
+        "let acc = 0;\n"
+        "for (let i = 0; i < 64; i++) {\n"
+        "  acc = (acc + slimFold(i, 3) + loopFold(5, i) + inlFold(i, i + 1)\n"
+        "         + wideBucket(i, 1, 2, 3, 4, 5) + tailSum(20, i) + thinSelf(6, -1)) | 0;\n"
+        "}\n"
+        "out.push('loop=' + acc);\n"
+        "let caught = 0;\n"
+        "for (let i = 0; i < 40; i++) {\n"
+        "  try { caught += cleanOrThrow(i, (i & 3) === 3); } catch (e) { caught += e.message.length; }\n"
+        "  try { caught += thinSelf(6, (i & 7) === 7 ? 2 : -1); } catch (e) { caught += e.message.length; }\n"
+        "}\n"
+        "out.push('exc=' + caught);\n"
+        "out.join('|');\n";
+
+    char ref_buf[512];
+    ref_buf[0] = '\0';
+    for (int mode = 0; mode < 2; mode++) {
+        const char *prev_jit = getenv("QJS_BASELINE_JIT");
+        char saved_jit[32];
+        int had_prev = 0;
+        if (prev_jit) {
+            snprintf(saved_jit, sizeof(saved_jit), "%s", prev_jit);
+            had_prev = 1;
+        }
+        if (mode == 0)
+            setenv("QJS_BASELINE_JIT", "0", 1);
+        JSRuntime *rt = JS_NewRuntime();
+        if (mode == 0) {
+            if (had_prev)
+                setenv("QJS_BASELINE_JIT", saved_jit, 1);
+            else
+                unsetenv("QJS_BASELINE_JIT");
+        }
+        if (!rt)
+            return 1;
+        JSContext *ctx = JS_NewContext(rt);
+        if (!ctx) {
+            JS_FreeRuntime(rt);
+            return 1;
+        }
+        JSValue rv = JS_Eval(ctx, src, strlen(src), "<u94>", JS_EVAL_TYPE_GLOBAL);
+        int bad = 0;
+        char run_buf[512];
+        run_buf[0] = '\0';
+        if (JS_IsException(rv)) {
+            JSValue exc = JS_GetException(ctx);
+            const char *es = JS_ToCString(ctx, exc);
+            fprintf(stderr, "U94 eval exception (mode=%d): %s\n", mode, es ? es : "<null>");
+            if (es)
+                JS_FreeCString(ctx, es);
+            JS_FreeValue(ctx, exc);
+            bad = 1;
+        } else {
+            const char *cs = JS_ToCString(ctx, rv);
+            /* Also exercise direct top-level C JS_Call (non-folded tjit_try_exec entry)
+             * into every compiled folded-frame, self-TCO, thin-self, and throwing function. */
+            JSValue g = JS_GetGlobalObject(ctx);
+            JSValue fn_slim = JS_GetPropertyStr(ctx, g, "__u94_slim");
+            JSValue fn_loop = JS_GetPropertyStr(ctx, g, "__u94_loop");
+            JSValue fn_inl = JS_GetPropertyStr(ctx, g, "__u94_inl");
+            JSValue fn_wide = JS_GetPropertyStr(ctx, g, "__u94_wide");
+            JSValue fn_thr = JS_GetPropertyStr(ctx, g, "__u94_throw");
+            JSValue fn_tail = JS_GetPropertyStr(ctx, g, "__u94_tail");
+            JSValue fn_thin = JS_GetPropertyStr(ctx, g, "__u94_thin");
+            int32_t c_acc = 0;
+            for (int k = 0; k < 48 && !bad; k++) {
+                JSValue a2[2] = {JS_NewInt32(ctx, k), JS_NewInt32(ctx, 5)};
+                JSValue a6[6] = {JS_NewInt32(ctx, k), JS_NewInt32(ctx, 1), JS_NewInt32(ctx, 2),
+                                 JS_NewInt32(ctx, 3), JS_NewInt32(ctx, 4), JS_NewInt32(ctx, 5)};
+                JSValue t2[2] = {JS_NewInt32(ctx, 25), JS_NewInt32(ctx, k)};
+                JSValue th2[2] = {JS_NewInt32(ctx, 6), JS_NewInt32(ctx, (k & 7) == 7 ? 2 : -1)};
+                JSValue tr2[2] = {JS_NewInt32(ctx, k), JS_NewBool(ctx, (k & 7) == 7)};
+                JSValue r1 = JS_Call(ctx, fn_slim, JS_UNDEFINED, 2, a2);
+                JSValue r2 = JS_Call(ctx, fn_loop, JS_UNDEFINED, 2, a2);
+                JSValue r3 = JS_Call(ctx, fn_inl, JS_UNDEFINED, 2, a2);
+                JSValue r4 = JS_Call(ctx, fn_wide, JS_UNDEFINED, 6, a6);
+                JSValue r5 = JS_Call(ctx, fn_tail, JS_UNDEFINED, 2, t2);
+                JSValue r6 = JS_Call(ctx, fn_thin, JS_UNDEFINED, 2, th2);
+                JSValue r7 = JS_Call(ctx, fn_thr, JS_UNDEFINED, 2, tr2);
+                int32_t v = 0;
+                if (JS_IsException(r1) || JS_IsException(r2) || JS_IsException(r3) ||
+                    JS_IsException(r4) || JS_IsException(r5)) {
+                    bad = 1;
+                } else {
+                    if (JS_ToInt32(ctx, &v, r1) == 0)
+                        c_acc += v;
+                    if (JS_ToInt32(ctx, &v, r2) == 0)
+                        c_acc += v;
+                    if (JS_ToInt32(ctx, &v, r3) == 0)
+                        c_acc += v;
+                    if (JS_ToInt32(ctx, &v, r4) == 0)
+                        c_acc += v;
+                    if (JS_ToInt32(ctx, &v, r5) == 0)
+                        c_acc += v;
+                }
+                if (JS_IsException(r6)) {
+                    JSValue ex = JS_GetException(ctx);
+                    JS_FreeValue(ctx, ex);
+                    c_acc += 100;
+                } else if (JS_ToInt32(ctx, &v, r6) == 0) {
+                    c_acc += v;
+                }
+                if (JS_IsException(r7)) {
+                    JSValue ex = JS_GetException(ctx);
+                    JS_FreeValue(ctx, ex);
+                    c_acc += 200;
+                } else if (JS_ToInt32(ctx, &v, r7) == 0) {
+                    c_acc += v;
+                }
+                JS_FreeValue(ctx, r1);
+                JS_FreeValue(ctx, r2);
+                JS_FreeValue(ctx, r3);
+                JS_FreeValue(ctx, r4);
+                JS_FreeValue(ctx, r5);
+                JS_FreeValue(ctx, r6);
+                JS_FreeValue(ctx, r7);
+            }
+            JS_FreeValue(ctx, fn_slim);
+            JS_FreeValue(ctx, fn_loop);
+            JS_FreeValue(ctx, fn_inl);
+            JS_FreeValue(ctx, fn_wide);
+            JS_FreeValue(ctx, fn_thr);
+            JS_FreeValue(ctx, fn_tail);
+            JS_FreeValue(ctx, fn_thin);
+            JS_FreeValue(ctx, g);
+            if (!cs) {
+                bad = 1;
+            } else {
+                snprintf(run_buf, sizeof(run_buf), "%s|c_call=%d", cs, c_acc);
+                if (mode == 0) {
+                    snprintf(ref_buf, sizeof(ref_buf), "%s", run_buf);
+                } else if (strcmp(run_buf, ref_buf) != 0) {
+                    fprintf(stderr, "U94 mismatch:\n  jit  ='%s'\n  tier0='%s'\n", run_buf,
+                            ref_buf);
+                    bad = 1;
+                }
+                JS_FreeCString(ctx, cs);
+            }
+        }
+        JS_FreeValue(ctx, rv);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+        if (bad)
+            return 1;
+    }
+    printf("U94 folded-frame/self-TCO/thin-self mixed C+JS entry parity: PASS\n");
+    return 0;
+}

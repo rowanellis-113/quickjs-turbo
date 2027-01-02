@@ -43,13 +43,13 @@ When a generator, async method or async generator resumes, the call argument can
 - **Unified Benchmark, Size & Memory Runner**:
   Run performance (`V8-v7`, `micro56`, `JetStream-11` on Wasmtime + Node `node:wasi`), binary size (`llvm-strip` → `wasm-opt --all-features -Oz` → GNU `gzip -n -9` + `qjs_wasm_hot_loop` WAT audit), and runtime memory (exact Wasm linear memory peak in 64 KiB pages + Wasmtime Peak RSS) in a single command:
   `python3 vm/tools/wasm/bench_wasm32.py --wasi-sdk "$WASI_SDK" --wasmtime "$WASMTIME" --binaryen "$BINARYEN/bin" --v8-dir /path/to/v8 --jetstream-dir /path/to/prepared-jet --out /tmp/wasm32-bench.json`
-- **Adaptive WJIT.** `QJS_WASM_JIT=AUTO` enables WJIT on both `WASM32_TURBO` and Wasm32 `PORTABLE`. Set `QJS_WASM_JIT=0` inside the guest to disable it. The default hotness threshold is 24 (`QJS_WJIT_DEFAULT_HOT` in [wjit-ir.inc](../../../src/wasm/wjit-ir.inc)). `QJS_WASM_JIT_HOT` overrides the threshold.
+- **Adaptive WJIT.** `QJS_WASM_JIT=AUTO` compiles WJIT into both `WASM32_TURBO` and Wasm32 `PORTABLE`. Under `WASM32_TURBO` default `AUTO`, standalone guests without a bound Layer-2 host bridge (`QJS_WasmJitBindHost`) stay on Tier-0 `qjs_wasm_hot_loop` with zero JIT overhead; binding the host bridge automatically activates Layer-1 -> Layer-2 tiering, while `QJS_WASM_JIT=1`, `QJS_WASM_JIT_LAYER=1`, or `QJS_TURBO_OPT_JIT_ON` explicitly opts into standalone Layer-1. Wasm32 `PORTABLE` activates Layer-1 by default. Set `QJS_WASM_JIT=0`, `qjs --no-jit`, or `QJS_TURBO_OPT_JIT_OFF` to disable WJIT unconditionally. The default hotness threshold is 24 (`QJS_WJIT_DEFAULT_HOT` in [wjit-lifecycle.inc](../../../src/wasm/wjit-lifecycle.inc)); `QJS_WASM_JIT_HOT` overrides it.
 - **Runtime Fallback**:
   Set `QJS_DISABLE_INTERP_FRAME=1` (or `QJS_SetTurboDefaults`) to dispatch through the preserved `JS_CallInternalPortableFallback` without rebuilding.
 
 ## WASI benchmarks for turbo.5
 
-The [release comparison](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) runs the same `WASM32_TURBO` module in Wasmtime with WJIT enabled and disabled. The standalone CLI uses L1 register IR. L2 emits new Wasm modules and needs the [host bridge](../../../src/wasm/wasi-jit-bridge.h). A host must register the compiler callback with `QJS_WasmJitBindHost` to use that path.
+The [release comparison](../../benchmarks/turbo.5/BENCHMARK-turbo.5.md) ran the same `WASM32_TURBO` module in Wasmtime with standalone L1 WJIT enabled versus disabled (`QJS_WASM_JIT=0`). Starting in `turbo.6`, standalone `WASM32_TURBO` default `AUTO` stays on Tier-0 `qjs_wasm_hot_loop` unless a Layer-2 host compiler callback is registered via `QJS_WasmJitBindHost` in the [host bridge](../../../src/wasm/wasi-jit-bridge.h) (or standalone L1 is explicitly forced via `QJS_WASM_JIT=1`).
 
 ```sh
 wasmtime --dir=. qjs.wasm --std app.js

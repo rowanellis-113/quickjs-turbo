@@ -382,6 +382,8 @@ int main(int argc, char **argv)
          test_u92_elide_mapped_args_and_fncall_peeling, NULL},
         {"U93", "test_u93_elide_args_loop_proto_and_call_parity",
          test_u93_elide_args_loop_proto_and_call_parity, NULL},
+        {"U94", "test_u94_folded_frame_tco_and_mixed_entry_parity",
+         test_u94_folded_frame_tco_and_mixed_entry_parity, NULL},
     };
     size_t ran = 0;
     for (size_t i = 0; i < sizeof(kTests) / sizeof(kTests[0]); i++) {

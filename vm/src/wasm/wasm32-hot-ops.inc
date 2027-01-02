@@ -2174,7 +2174,7 @@ qjs_enter_frame:;
     do_poll_slow:;
         {
 #if QJS_WASM_JIT_ACTIVE
-            if (unlikely(b->wjit_state != QJS_WJIT_DECLINED))
+            if (unlikely(qjs_wjit_fast_gate(wf->rt) && b->wjit_state != QJS_WJIT_DECLINED))
                 goto do_wjit_poll_osr;
 #endif
             /* pc points to the first byte of the jump target opcode; QuickJS's
@@ -2373,7 +2373,7 @@ qjs_enter_frame:;
                 sp = sbuf;
                 wf = cwf;
 #if QJS_WASM_JIT_ACTIVE
-                if (unlikely(b->wjit_state != QJS_WJIT_DECLINED))
+                if (unlikely(qjs_wjit_fast_gate(wf->rt) && b->wjit_state != QJS_WJIT_DECLINED))
                     goto do_wjit_arena_entry;
 #endif
                 goto qjs_enter_frame;
@@ -2450,7 +2450,8 @@ qjs_enter_frame:;
                     else
                         *sp++ = ret_val;
 #if QJS_WASM_JIT_ACTIVE
-                    if (unlikely(b->wjit_state == QJS_WJIT_COLD && ctx->interrupt_counter > 64))
+                    if (unlikely(qjs_wjit_fast_gate(wf->rt) && b->wjit_state == QJS_WJIT_COLD &&
+                                 ctx->interrupt_counter > 64))
                         ctx->interrupt_counter = 64;
 #endif
                     goto qjs_next_op;
@@ -2616,7 +2617,8 @@ qjs_enter_frame:;
                 if (unlikely(_wrc == QJS_WJIT_RET_EXC))
                     goto do_cold_exc;
             }
-            if (unlikely(b->wjit_state == QJS_WJIT_COLD && ctx->interrupt_counter > 64))
+            if (unlikely(qjs_wjit_fast_gate(wf->rt) && b->wjit_state == QJS_WJIT_COLD &&
+                         ctx->interrupt_counter > 64))
                 ctx->interrupt_counter = 64;
             goto qjs_next_op;
         }

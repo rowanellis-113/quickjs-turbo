@@ -1045,6 +1045,7 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_mov_mr(c, X_RBX, 208, X_RAX);
             x_mov_mi32(c, X_RBX, offsetof(TJitState, ctx), 0);
             x_mov_mr(c, X_RBX, offsetof(TJitState, arg_buf), X_R15);
+            x_mov_mr(c, X_RBX, offsetof(TJitState, stack_buf), X_R13);
             x_mov32_mi32(c, X_RBX, 160, (int32_t)(uint16_t)cst_off);
             x_or32_ri(c, X_RDX, TJIT_CALL_MODE_THIN_SELF);
             x_mov32_mr(c, X_RBX, 164, X_RDX);
@@ -1154,6 +1155,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
             x_lea(c, X_RAX, X_RSP, cst_off);
             x_cmp64_rr(c, X_RBX, X_RAX);
             x_jcc(c, X_CC_NE, tco_call_fb);
+            x_cmp64_mr(c, X_RBX, (int32_t)offsetof(TJitState, stack_buf), X_RSP);
+            x_jcc(c, X_CC_NE, tco_call_fb);
             x_mov_rr(c, X_RAX, X_RSP);
             x_alu64_ri(c, 6, X_RAX, -1);
             x_cmp64_rm(c, X_RAX, X_RBX, 208);
@@ -1234,6 +1237,8 @@ static void tc_try_emit_folded_direct_frame(TJitCompileCtx *cu, int eff_max_stk,
         cu->fast_ret_dispatch_lbl = -1;
         x_lea(c, X_RCX, X_RSP, cst_off);
         x_cmp64_rr(c, X_RBX, X_RCX);
+        x_jcc(c, X_CC_NE, fr_not_fold);
+        x_cmp64_mr(c, X_RBX, (int32_t)offsetof(TJitState, stack_buf), X_RSP);
         x_jcc(c, X_CC_NE, fr_not_fold);
         x_mov_rr(c, X_RCX, X_RSP);
         x_alu64_ri(c, 6, X_RCX, -1);

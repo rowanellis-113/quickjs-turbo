@@ -118,8 +118,8 @@ if(QJS_WASM_JIT_EFFECTIVE)
     add_test(NAME interpreter-wasm-jit-l1 COMMAND interpreter-test-wasm_jit)
     set_tests_properties(
         interpreter-wasm-jit-l1
-        PROPERTIES PASS_REGULAR_EXPRESSION "WASM_JIT_TEST_PASS .*live_allocs=0 live_bytes=0" LABELS
-                   "wasm-jit")
+        PROPERTIES ENVIRONMENT "QJS_WASM_JIT=1" PASS_REGULAR_EXPRESSION
+                   "WASM_JIT_TEST_PASS .*live_allocs=0 live_bytes=0" LABELS "wasm-jit")
     if(CMAKE_SYSTEM_NAME STREQUAL "WASI" AND QJS_WASI_NODE_EXECUTABLE)
         add_test(
             NAME interpreter-wasi-jit-host-l2

@@ -76,13 +76,17 @@ enum {
 
 /* Bind (`compile_cb_idx > 0`) or unbind (`compile_cb_idx <= 0`) the host `.wasm`
  * compiler callback slot in `__indirect_function_table`.
- * Returns the resulting active max layer (2 when bound, 1 when unbound, 0 if disabled). */
+ * Returns the resulting active max layer: 2 when bound (or 1 under QJS_WASM_JIT_LAYER=1),
+ * 0 when unbound under standalone WASM32_TURBO default AUTO (stays on Tier-0) or disabled,
+ * or 1 when unbound under PORTABLE+WJIT or explicit QJS_WASM_JIT=1 / QJS_TURBO_OPT_JIT_ON. */
 QJS_WJIT_EXTERN int32_t QJS_WasmJitBindHost(int32_t compile_cb_idx);
 
 /* Return a pointer to the static read-only WASM-JIT ABI descriptor in linear memory. */
 QJS_WJIT_EXTERN const QJSWasmJitAbiTable *QJS_WasmJitGetAbiTable(void);
 
-/* Query runtime WASM-JIT statistics (`out_stats8` may be NULL) and return active max layer. */
+/* Query runtime WASM-JIT statistics (`out_stats8` may be NULL) and return active max layer.
+ * Safe to invoke before `wasi.start()` / first JS execution (does not call `getenv()` before
+ * WASI environ init; reflects host binding and `QJS_SetTurboDefaults()` immediately). */
 QJS_WJIT_EXTERN uint32_t QJS_WasmJitGetStats(uint32_t *out_stats8);
 
 #ifdef __cplusplus

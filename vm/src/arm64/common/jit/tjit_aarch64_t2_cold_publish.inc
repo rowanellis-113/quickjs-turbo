@@ -10,10 +10,11 @@ static int a64_t2_emit_pass1(A64T2Ctx *cu)
     TJitBuf *c = &cu->code;
 
     cu->slim_std_frame = (cu->loop_cnt == 0 && !cu->has_inline_sites) ? 1 : 0;
-    cu->frame_bytes =
-        cu->slim_std_frame
-            ? a64_emit_tjit_tier1_prologue(c, 0u)
-            : a64_emit_tjit_prologue(c, cu->has_inline_sites ? A64_T2_INL_EXTRA_BYTES : 0u);
+    const uint32_t extra_bytes = cu->has_inline_sites ? (A64_T2_INL_EXTRA_BYTES + 16u) : 16u;
+    if (cu->slim_std_frame)
+        cu->frame_bytes = a64_emit_tjit_tier1_prologue(c, 0u);
+    else
+        cu->frame_bytes = a64_emit_tjit_prologue(c, extra_bytes);
     a64_mov_rr(c, 1, A64_TJIT_ST, A64_X0);
     a64_ldr64(c, A64_TJIT_CTX, A64_TJIT_ST, (int64_t)offsetof(TJitState, ctx));
     a64_ldr64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, sp));
@@ -1953,6 +1954,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_str64(c, A64_X12, A64_TJIT_ST, 200);
                 a64_str64(c, A64_XZR, A64_TJIT_ST, (int64_t)offsetof(TJitState, ctx));
                 a64_str64(c, A64_TJIT_ARG, A64_TJIT_ST, (int64_t)offsetof(TJitState, arg_buf));
+                a64_str64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
                 a64_mov_ri32(
                     c, A64_X12,
                     (int32_t)((uint32_t)(uint16_t)cst_off | ((uint32_t)(uint16_t)stk_off << 16)));
@@ -2079,6 +2081,10 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
                 a64_add_ri(c, 1, A64_X12, A64_SP, cst_off);
                 a64_cmp_rr(c, 1, A64_TJIT_ST, A64_X12);
                 a64_b_cond_lbl(c, A64_CC_NE, tco_call_fb);
+                a64_add_ri(c, 1, A64_X12, A64_SP, stk_off);
+                a64_ldr64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
+                a64_cmp_rr(c, 1, A64_X13, A64_X12);
+                a64_b_cond_lbl(c, A64_CC_NE, tco_call_fb);
                 a64_mov_sp(c, A64_X12, A64_SP);
                 a64_mvn_rr(c, 1, A64_X12, A64_X12);
                 a64_ldr64(c, A64_X13, A64_TJIT_ST, 200);
@@ -2164,6 +2170,10 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
             cu->fast_ret_dispatch_lbl = -1;
             a64_add_ri(c, 1, A64_X12, A64_SP, cst_off);
             a64_cmp_rr(c, 1, A64_TJIT_ST, A64_X12);
+            a64_b_cond_lbl(c, A64_CC_NE, fr_not_fold);
+            a64_add_ri(c, 1, A64_X12, A64_SP, stk_off);
+            a64_ldr64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
+            a64_cmp_rr(c, 1, A64_X13, A64_X12);
             a64_b_cond_lbl(c, A64_CC_NE, fr_not_fold);
             a64_mov_sp(c, A64_X12, A64_SP);
             a64_mvn_rr(c, 1, A64_X12, A64_X12);
@@ -2537,9 +2547,14 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
 
     tb_bind_label(c, cu->exit_return_lbl);
     if (cu->has_folded_entry) {
+        const int32_t exit_stk_off = cu->has_inline_sites ? 464 : ((cu->loop_cnt > 0) ? 160 : 48);
         int32_t not_fold = tb_new_label(c);
         a64_add_ri(c, 1, A64_X12, A64_SP, cu->folded_cst_off);
         a64_cmp_rr(c, 1, A64_TJIT_ST, A64_X12);
+        a64_b_cond_lbl(c, A64_CC_NE, not_fold);
+        a64_add_ri(c, 1, A64_X12, A64_SP, exit_stk_off);
+        a64_ldr64(c, A64_X13, A64_TJIT_ST, (int64_t)offsetof(TJitState, stack_buf));
+        a64_cmp_rr(c, 1, A64_X13, A64_X12);
         a64_b_cond_lbl(c, A64_CC_NE, not_fold);
         a64_mov_sp(c, A64_X12, A64_SP);
         a64_mvn_rr(c, 1, A64_X12, A64_X12);
@@ -2561,7 +2576,7 @@ static int a64_t2_emit_pass2_and_publish(A64T2Ctx *cu)
         if (cu->slim_std_frame)
             a64_emit_tjit_tier1_prologue(c, 0u);
         else
-            a64_emit_tjit_prologue(c, cu->has_inline_sites ? A64_T2_INL_EXTRA_BYTES : 0u);
+            a64_emit_tjit_prologue(c, cu->has_inline_sites ? (A64_T2_INL_EXTRA_BYTES + 16u) : 16u);
         a64_mov_rr(c, 1, A64_TJIT_ST, A64_X0);
         a64_ldr64(c, A64_TJIT_CTX, A64_TJIT_ST, (int64_t)offsetof(TJitState, ctx));
         a64_ldr64(c, A64_TJIT_SP, A64_TJIT_ST, (int64_t)offsetof(TJitState, sp));
